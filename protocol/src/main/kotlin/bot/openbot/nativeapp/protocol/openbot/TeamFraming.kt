@@ -1,14 +1,16 @@
 package bot.openbot.nativeapp.protocol.openbot
 
 import kotlinx.serialization.json.*
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 
 sealed class ProtocolError(message: String) : IllegalArgumentException(message) {
+    class MissingFingerprint : ProtocolError("Missing SDP SHA-256 fingerprint")
     class InvalidFrame : ProtocolError("Invalid Team frame")
     class UnknownFrameType : ProtocolError("Unknown Team frame type")
     class Oversize : ProtocolError("Team JSON frame exceeds 2 MiB")
 }
 
-/** Logical chunk only. The binary header is unspecified. */
 data class TeamFileChunk(val transferId: String, val offset: Long, val bytes: ByteArray)
 
 object TeamFraming {
@@ -41,6 +43,37 @@ object TeamFraming {
     }
 
     private fun malformed(): Nothing = throw ProtocolError.InvalidFrame()
+
+    private const val CHUNK_HEADER_BYTES = 2 + Long.SIZE_BYTES
+
+    fun encodeChunk(chunk: TeamFileChunk, maxMessageSize: Int = MAX_BINARY_FRAME_BYTES): ByteArray {
+        if (chunk.transferId.length !in 1..255 || chunk.offset !in 0..MAX_SAFE_INTEGER || chunk.bytes.isEmpty())
+            malformed()
+        val id = try {
+            chunk.transferId.encodeToByteArray(throwOnInvalidSequence = true)
+        } catch (_: CharacterCodingException) {
+            malformed()
+        }
+        val size = CHUNK_HEADER_BYTES + id.size + chunk.bytes.size.toLong()
+        if (id.size > 255 || size > minOf(MAX_BINARY_FRAME_BYTES, maxMessageSize)) malformed()
+        return ByteBuffer.allocate(size.toInt())
+            .put(VERSION.toByte()).put(id.size.toByte()).put(id).putLong(chunk.offset).put(chunk.bytes).array()
+    }
+
+    fun decodeChunk(frame: ByteArray): TeamFileChunk {
+        if (frame.size !in 12..MAX_BINARY_FRAME_BYTES || frame[0].toInt() != VERSION) malformed()
+        val idLength = frame[1].toInt() and 0xff
+        val payloadOffset = CHUNK_HEADER_BYTES + idLength
+        if (idLength == 0 || payloadOffset >= frame.size) malformed()
+        val id = try {
+            frame.decodeToString(2, 2 + idLength, throwOnInvalidSequence = true)
+        } catch (_: CharacterCodingException) {
+            malformed()
+        }
+        val offset = ByteBuffer.wrap(frame).getLong(2 + idLength)
+        if (offset !in 0..MAX_SAFE_INTEGER) malformed()
+        return TeamFileChunk(id, offset, frame.copyOfRange(payloadOffset, frame.size))
+    }
 
     // kotlinx can preserve unquoted non-JSON literals even in strict JsonElement mode.
     private fun checkLiterals(value: JsonElement, depth: Int = 0) {
