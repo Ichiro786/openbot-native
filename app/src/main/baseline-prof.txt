@@ -1,0 +1,15 @@
+# Baseline profile for duskbot-native: AOT-compiles the startup path, Home and Chat so the first frames and the first
+# scroll/flings don't run interpreted (jank at 120 Hz). Compose, Material 3 and Haze ship their own library profiles,
+# which profileinstaller merges in. Regenerate with a Macrobenchmark BaselineProfileRule on a device when one is
+# available; these rules are a hand-written superset of that path.
+HSPLbot/dusk/nativeapp/MainActivity;->**(**)**
+HSPLbot/dusk/nativeapp/AppModel;->**(**)**
+HSPLbot/dusk/nativeapp/data/**;->**(**)**
+HSPLbot/dusk/nativeapp/protocol/**;->**(**)**
+HSPLbot/dusk/nativeapp/ui/*;->**(**)**
+HSPLbot/dusk/nativeapp/ui/theme/**;->**(**)**
+HSPLbot/dusk/nativeapp/ui/common/**;->**(**)**
+HSPLbot/dusk/nativeapp/ui/home/**;->**(**)**
+HSPLbot/dusk/nativeapp/ui/chat/**;->**(**)**
+HSPLbot/dusk/nativeapp/ui/avatar/**;->**(**)**
+Lbot/dusk/nativeapp/**;

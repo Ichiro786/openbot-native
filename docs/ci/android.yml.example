@@ -1,0 +1,70 @@
+name: android native
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build, lint, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            **/*.gradle.kts
+            gradle/wrapper/gradle-wrapper.properties
+      - name: Resolve dependencies
+        run: ./gradlew --no-daemon --console=plain :app:dependencies --configuration debugRuntimeClasspath > deps.log 2>&1 || { tail -80 deps.log; python3 tools/ci-annotate.py "dependencies" deps.log; exit 1; }
+      - name: Assemble
+        run: ./gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest > assemble.log 2>&1 || { tail -120 assemble.log; python3 tools/ci-annotate.py "compile" assemble.log; exit 1; }
+      - name: Unit tests
+        if: always()
+        run: ./gradlew --no-daemon --console=plain :protocol:test :app:testDebugUnitTest > test.log 2>&1 || { tail -80 test.log; python3 tools/ci-annotate.py "unit tests" test.log protocol/build/test-results app/build/test-results; exit 1; }
+      - name: Lint
+        if: always()
+        run: ./gradlew --no-daemon --console=plain :app:lintDebug > lint.log 2>&1 || { tail -60 lint.log; python3 tools/ci-annotate.py "lint" lint.log app/build/reports; exit 1; }
+      - name: Signed with the shared debug key
+        run: |
+          want=$(keytool -list -v -keystore app/debug.keystore -storepass android -alias androiddebugkey | sed -n 's/.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          got=$("$signer" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          echo "APK certificate $got"
+          [ -n "$want" ] && [ "$got" = "$want" ] || { echo "::error::The debug APK is not signed with app/debug.keystore, so it would not install over earlier builds"; exit 1; }
+      - name: Collect apks
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk/"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/apk/"
+          sha256sum "$RUNNER_TEMP/apk/app-debug.apk" | sed 's|  .*/| |' | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: duskbot-native-debug-apk
+          path: ${{ runner.temp }}/apk/
+          retention-days: 14
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: build-reports
+          path: |
+            *.log
+            app/build/reports/
+            protocol/build/reports/
+          retention-days: 7
+          if-no-files-found: ignore

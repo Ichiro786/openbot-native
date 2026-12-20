@@ -1,0 +1,807 @@
+package bot.dusk.nativeapp.ui.chat
+
+import bot.dusk.nativeapp.ui.common.SettingRow
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import bot.dusk.nativeapp.data.Settings
+import bot.dusk.nativeapp.data.Workspace
+import bot.dusk.nativeapp.protocol.Bot
+import bot.dusk.nativeapp.protocol.FilteredModelCatalog
+import bot.dusk.nativeapp.protocol.HttpError
+import bot.dusk.nativeapp.protocol.Instance
+import bot.dusk.nativeapp.protocol.ModelCatalog
+import bot.dusk.nativeapp.protocol.ModelOption
+import bot.dusk.nativeapp.protocol.ModelSelection
+import bot.dusk.nativeapp.protocol.ReasoningControl
+import bot.dusk.nativeapp.protocol.str
+import bot.dusk.nativeapp.ui.LocalSnackbar
+import bot.dusk.nativeapp.ui.common.GlassSheet
+import bot.dusk.nativeapp.ui.common.Haptic
+import bot.dusk.nativeapp.ui.common.LoadingIndicator
+import bot.dusk.nativeapp.ui.common.rememberHaptic
+import bot.dusk.nativeapp.ui.theme.LocalDusk
+import bot.dusk.nativeapp.ui.theme.glass
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+
+internal fun modelStarKey(instanceId: String, modelId: String): String = "$instanceId::$modelId"
+
+/** What the composer's chip says: the model and its active reasoning level (effort or variant), or the engine's default. */
+internal fun modelLabel(selection: ModelSelection?, instances: List<Instance>? = null): String {
+    val id = selection?.model ?: return "Default"
+    val inst = selection.instanceId?.let { iid -> instances?.firstOrNull { it.id == iid } }
+    val option = inst?.models?.firstOrNull { it.id == id }
+        ?: instances?.firstNotNullOfOrNull { i -> i.models.firstOrNull { it.id == id } }
+    val label = option?.label ?: id
+    val reasoning = ModelCatalog.shortReasoningLabel(selection.variant ?: selection.effort, option?.variants.orEmpty())
+    return listOfNotNull(label, reasoning).joinToString(" · ")
+}
+
+private fun providerIconFor(kind: String, providerId: String?): ImageVector {
+    val key = (providerId ?: kind).lowercase()
+    return when {
+        "antigravity" in key || "gemini" in key || "google" in key -> Icons.Rounded.AutoAwesome
+        "claude" in key || "anthropic" in key -> Icons.Rounded.Psychology
+        "codex" in key || "openai" in key -> Icons.Rounded.Terminal
+        "grok" in key || "xai" in key -> Icons.Rounded.Bolt
+        "ollama" in key || "local" in key || "lmstudio" in key -> Icons.Rounded.Memory
+        "openrouter" in key || "acp" in key -> Icons.Rounded.Hub
+        else -> Icons.Rounded.Cloud
+    }
+}
+
+@Composable
+fun ModelChip(
+    selection: ModelSelection?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    instances: List<Instance>? = null,
+    compact: Boolean = false,
+) {
+    val haptic = rememberHaptic()
+    val scheme = MaterialTheme.colorScheme
+    val label = remember(selection, instances) { modelLabel(selection, instances) }
+    val activeInstance = remember(selection, instances) {
+        selection?.instanceId?.let { id -> instances?.firstOrNull { it.id == id } }
+    }
+    val icon = remember(activeInstance) {
+        if (activeInstance != null) providerIconFor(activeInstance.kind, activeInstance.providerId) else Icons.Rounded.AutoAwesome
+    }
+    val chipBg = if (compact) scheme.surfaceContainerHighest.copy(alpha = if (LocalDusk.current.dark) 0.55f else 0.8f) else Color.Transparent
+    Row(
+        modifier
+            .clip(CircleShape)
+            .let { if (compact) it.background(chipBg) else it.glass(CircleShape, elevated = false, style = LocalDusk.current.chat) }
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Change model") { haptic(Haptic.TAP); onClick() }
+            .padding(start = 10.dp, end = 6.dp, top = if (compact) 7.dp else 6.dp, bottom = if (compact) 7.dp else 6.dp)
+            .testTag("composer.model"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(15.dp), tint = scheme.primary)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = if (compact) 185.dp else 220.dp),
+        )
+        Spacer(Modifier.width(2.dp))
+        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
+    }
+}
+
+private sealed interface ModelsLoad {
+    data object Loading : ModelsLoad
+    data class Ready(val all: List<Instance>) : ModelsLoad
+    data class Failed(val reason: String) : ModelsLoad
+}
+
+/**
+ * Hermes-inspired model picker sheet backed strictly by installed/authenticated DuskBot providers
+ * and real provider/model capabilities (effort levels and Antigravity/ACP model variants).
+ */
+@Composable
+fun ModelSheet(
+    ws: Workspace,
+    bot: Bot,
+    threadId: String,
+    onDismiss: () -> Unit,
+    settings: Settings? = null,
+    onManageProviders: (() -> Unit)? = null,
+) {
+    val snackbar = LocalSnackbar.current
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalDusk.current.dark
+
+    var reload by remember { mutableIntStateOf(0) }
+    var load by remember { mutableStateOf<ModelsLoad>(ModelsLoad.Loading) }
+    var chosen by remember(bot.model) { mutableStateOf(bot.model ?: ModelSelection()) }
+    var previousModel by remember(bot.id, threadId) { mutableStateOf<ModelSelection?>(null) }
+    val persistedPrevious by remember(settings, ws.saved.place.id, bot.id, threadId) {
+        settings?.fastPreviousModel(ws.saved.place.id, bot.id, threadId)
+    }?.collectAsStateWithLifecycle(null) ?: remember { mutableStateOf<ModelSelection?>(null) }
+    var updateBotDefault by remember { mutableStateOf(true) }
+    var search by remember { mutableStateOf("") }
+
+    val sessionVariantMap by ws.modelVariants.collectAsStateWithLifecycle()
+    val starred by remember(settings, ws.saved.place.id) {
+        settings?.starredModels(ws.saved.place.id)
+    }?.collectAsStateWithLifecycle(emptySet()) ?: remember { mutableStateOf(emptySet<String>()) }
+
+    LaunchedEffect(reload, ws.client) {
+        load = ModelsLoad.Loading
+        load = try {
+            val list = (ws.client ?: throw IllegalStateException("${ws.saved.shown} isn't connected")).instances()
+            ModelsLoad.Ready(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val detail = (e as? HttpError)?.answer?.let { (it as? JsonObject)?.str("error") }
+            ModelsLoad.Failed(detail ?: if (e is HttpError) "The workspace answered ${e.status}" else e.message ?: "Couldn't load models")
+        }
+    }
+
+    fun save(next: ModelSelection) {
+        haptic(Haptic.CONFIRM)
+        val before = chosen
+        chosen = next
+        scope.launch {
+            try {
+                ws.client?.setModel(bot.id, threadId, next, updateBotDefault = updateBotDefault)
+                    ?: throw IllegalStateException("${ws.saved.shown} isn't connected")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                chosen = before
+                val detail = (e as? HttpError)?.answer?.let { (it as? JsonObject)?.str("error") }
+                snackbar.showSnackbar(detail ?: if (e is HttpError) "The workspace answered ${e.status}" else "Couldn't change the model")
+            }
+        }
+    }
+
+    fun toggleStar(instanceId: String, modelId: String) {
+        if (settings == null) return
+        haptic(Haptic.TAP)
+        scope.launch { settings.toggleStarredModel(ws.saved.place.id, modelStarKey(instanceId, modelId)) }
+    }
+
+    GlassSheet(onDismiss, tag = "model.sheet") { sheet ->
+        Column(Modifier.fillMaxWidth().imePadding()) {
+            // Header row
+            Row(
+                Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, top = 4.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Model", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Row(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                        haptic(Haptic.TAP); reload++
+                    }.padding(horizontal = 10.dp, vertical = 6.dp).testTag("model.refresh"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Rounded.Refresh, null, Modifier.size(16.dp), tint = scheme.primary)
+                    Text("Refresh", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                }
+                if (onManageProviders != null) {
+                    Row(
+                        Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                            haptic(Haptic.TAP)
+                            sheet.close { onManageProviders() }
+                        }.padding(horizontal = 10.dp, vertical = 6.dp).testTag("model.manageProviders"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Rounded.Settings, null, Modifier.size(16.dp), tint = scheme.primary)
+                        Text("Providers", style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+                    }
+                }
+            }
+
+            when (val m = load) {
+                ModelsLoad.Loading -> Row(Modifier.fillMaxWidth().padding(vertical = 40.dp), horizontalArrangement = Arrangement.Center) { LoadingIndicator() }
+                is ModelsLoad.Failed -> Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(m.reason, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+                    TextButton(onClick = { reload++ }) { Text("Try again") }
+                }
+                is ModelsLoad.Ready -> {
+                    val catalog: FilteredModelCatalog = remember(m.all, chosen.instanceId) {
+                        ModelCatalog.filter(m.all, chosen.instanceId)
+                    }
+                    val selectedInstance = catalog.ready.firstOrNull { it.id == chosen.instanceId } ?: catalog.selectedIssue
+                    val selectedOption = selectedInstance?.models?.firstOrNull { it.id == chosen.model }
+                    val liveSessionVariants = sessionVariantMap[threadId]
+                        ?.takeIf { it.instanceId == chosen.instanceId && it.model == chosen.model }
+                        ?.variants
+                    val reasoning = remember(selectedInstance, chosen, liveSessionVariants) {
+                        ModelCatalog.reasoningFor(selectedInstance, chosen.model, chosen, liveSessionVariants)
+                    }
+
+                    // Selected Model Hero Card
+                    SelectedModelCard(
+                        selection = chosen,
+                        instance = selectedInstance,
+                        option = selectedOption,
+                        issue = catalog.selectedIssue,
+                        isStarred = chosen.instanceId != null && chosen.model != null && modelStarKey(chosen.instanceId!!, chosen.model!!) in starred,
+                        onToggleStar = if (settings != null && chosen.instanceId != null && chosen.model != null) ({ toggleStar(chosen.instanceId!!, chosen.model!!) }) else null,
+                        onManageProviders = onManageProviders?.let { cb -> { sheet.close { cb() } } },
+                        dark = dark,
+                    )
+
+                    val engine = catalog.ready.find { it.id == chosen.instanceId }
+                    val defaultModel = engine?.defaultModel
+                    val fast = ModelCatalog.isFast(chosen.copy(model = chosen.model ?: defaultModel))
+                    val remembered = previousModel ?: persistedPrevious
+                    val alternative = engine?.let { eng ->
+                        remembered?.takeIf { old ->
+                            fast && old.instanceId == eng.id && eng.usableModels.any {
+                                it.id == (old.model ?: eng.defaultModel) && it.provider == selectedOption?.provider
+                            }
+                        }?.let { old ->
+                            // Restore exactly, dropping an effort the restored model no longer supports.
+                            val opt = eng.usableModels.firstOrNull { it.id == (old.model ?: eng.defaultModel) }
+                            if (opt != null) ModelCatalog.selectModel(old, eng, opt, liveSessionVariants) else old
+                        } ?: ModelCatalog.toggleFast(eng, chosen, liveSessionVariants)
+                    }
+                    val targetLabel = alternative?.let { alt ->
+                        val opt = engine?.usableModels?.firstOrNull { it.id == alt.model }
+                        listOfNotNull(opt?.label ?: alt.model, alt.variant).joinToString(" · ")
+                    }
+                    SettingRow("Fast model",
+                        alternative?.let { "Switch to $targetLabel" }
+                            ?: ModelCatalog.fastDisabledReason(engine, chosen, liveSessionVariants)
+                            ?: "No alternative from this provider") {
+                        androidx.compose.material3.Switch(checked = fast, enabled = alternative != null,
+                            onCheckedChange = { alternative?.let { next ->
+                                val restore = if (fast) null else chosen
+                                previousModel = restore
+                                scope.launch { settings?.saveFastPreviousModel(ws.saved.place.id, bot.id, threadId, restore) }
+                                save(next)
+                            } })
+                    }
+
+                    // Thinking / Reasoning Control (Effort levels OR Antigravity/ACP variants)
+                    if (reasoning != null) {
+                        ThinkingControl(
+                            reasoning = reasoning,
+                            onSelectEffort = { level ->
+                                if (chosen.effort != level) save(chosen.copy(effort = level, variant = null))
+                            },
+                            onSelectVariant = { variantId ->
+                                if (chosen.variant != variantId) save(chosen.copy(variant = variantId, effort = null))
+                            },
+                            dark = dark,
+                        )
+                    }
+
+                    // Scope toggle (real backend parameter: updateBotDefault on PATCH /api/bots/:id/tasks/:threadId)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ScopeChip(
+                            label = "Bot default",
+                            selected = updateBotDefault,
+                            onClick = { haptic(Haptic.TAP); updateBotDefault = true },
+                            dark = dark,
+                        )
+                        ScopeChip(
+                            label = "This chat only",
+                            selected = !updateBotDefault,
+                            onClick = { haptic(Haptic.TAP); updateBotDefault = false },
+                            dark = dark,
+                        )
+                    }
+
+                    if (catalog.ready.isEmpty()) {
+                        // Clean empty state when zero installed/ready providers exist
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Cloud, null, Modifier.size(32.dp), tint = scheme.onSurfaceVariant)
+                            Text("No installed providers ready", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Connect or sign in to an AI provider in Settings to pick models here.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            if (onManageProviders != null) {
+                                TextButton(onClick = { sheet.close { onManageProviders() } }) { Text("Open Provider Settings") }
+                            }
+                        }
+                    } else {
+                        // Search bar
+                        SearchField(
+                            query = search,
+                            onQueryChange = { search = it },
+                            dark = dark,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                        )
+
+                        val q = search.trim()
+                        val filteredProviders = remember(catalog.ready, q) { ModelCatalog.search(catalog.ready, q) }
+
+                        val favoritePairs = remember(filteredProviders, starred) {
+                            if (starred.isEmpty()) emptyList()
+                            else filteredProviders.flatMap { inst ->
+                                inst.models.filter { modelStarKey(inst.id, it.id) in starred }.map { inst to it }
+                            }
+                        }
+
+                        if (filteredProviders.isEmpty()) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text("No models match \"$q\"", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+                                TextButton(onClick = { search = "" }) { Text("Clear search") }
+                            }
+                        } else {
+                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp).padding(bottom = 6.dp)) {
+                                if (favoritePairs.isNotEmpty()) {
+                                    item(key = "section.favorites") {
+                                        Text(
+                                            "Favorites",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = scheme.primary,
+                                            modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 6.dp, bottom = 4.dp),
+                                        )
+                                    }
+                                    items(favoritePairs, key = { (inst, opt) -> "fav.${inst.id}.${opt.id}" }) { (inst, opt) ->
+                                        val isSelected = chosen.instanceId == inst.id && chosen.model == opt.id
+                                        ModelRow(
+                                            instance = inst,
+                                            option = opt,
+                                            selected = isSelected,
+                                            starred = true,
+                                            showProviderBadge = true,
+                                            onSelect = {
+                                                if (!isSelected) {
+                                                    val sv = sessionVariantMap[threadId]?.takeIf { it.instanceId == inst.id && it.model == opt.id }?.variants
+                                                    save(ModelCatalog.selectModel(chosen, inst, opt, sv))
+                                                }
+                                            },
+                                            onToggleStar = if (settings != null) ({ toggleStar(inst.id, opt.id) }) else null,
+                                        )
+                                    }
+                                }
+
+                                item(key = "section.all") {
+                                    Text(
+                                        "All models",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 2.dp),
+                                    )
+                                }
+
+                                filteredProviders.forEach { engine ->
+                                    item(key = "i.${engine.id}") {
+                                        ProviderHeader(engine)
+                                    }
+                                    items(engine.models, key = { "m.${engine.id}.${it.id}" }) { option ->
+                                        val isSelected = chosen.instanceId == engine.id && chosen.model == option.id
+                                        val isStarred = modelStarKey(engine.id, option.id) in starred
+                                        ModelRow(
+                                            instance = engine,
+                                            option = option,
+                                            selected = isSelected,
+                                            starred = isStarred,
+                                            showProviderBadge = false,
+                                            onSelect = {
+                                                if (!isSelected) {
+                                                    val sv = sessionVariantMap[threadId]?.takeIf { it.instanceId == engine.id && it.model == option.id }?.variants
+                                                    save(ModelCatalog.selectModel(chosen, engine, option, sv))
+                                                }
+                                            },
+                                            onToggleStar = if (settings != null) ({ toggleStar(engine.id, option.id) }) else null,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { sheet.close {} }, modifier = Modifier.testTag("model.done")) { Text("Done") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedModelCard(
+    selection: ModelSelection,
+    instance: Instance?,
+    option: ModelOption?,
+    issue: Instance?,
+    isStarred: Boolean,
+    onToggleStar: (() -> Unit)?,
+    onManageProviders: (() -> Unit)?,
+    dark: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val cardBg = if (dark) Color(0xFF141519) else scheme.surfaceContainerHigh
+    val borderColor = if (issue != null) scheme.error.copy(alpha = 0.55f) else scheme.outlineVariant.copy(alpha = 0.45f)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(22.dp)).background(cardBg).border(1.dp, borderColor, RoundedCornerShape(22.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(scheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (instance != null) providerIconFor(instance.kind, instance.providerId) else Icons.Rounded.AutoAwesome,
+                    null,
+                    Modifier.size(20.dp),
+                    tint = scheme.onPrimaryContainer,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    option?.label ?: selection.model ?: "Workspace default",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val subtitle = listOfNotNull(
+                    instance?.name,
+                    instance?.accountSubtitle,
+                    option?.provider?.takeIf { !it.equals(instance?.name, ignoreCase = true) },
+                ).joinToString(" · ")
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (onToggleStar != null) {
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onToggleStar),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        if (isStarred) "Unstar model" else "Star model",
+                        Modifier.size(20.dp),
+                        tint = if (isStarred) scheme.primary else scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        val warningText = when {
+            issue != null -> ModelCatalog.issueSummary(issue)
+            instance?.warningMessage != null -> instance.warningMessage
+            instance?.aiTestError != null -> instance.aiTestError
+            instance?.modelsUnconfirmed == true -> "Model list may be stale; verify in Providers if needed"
+            else -> null
+        }
+        if (warningText != null) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(if (issue != null) scheme.errorContainer.copy(alpha = 0.7f) else scheme.tertiaryContainer.copy(alpha = 0.55f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.WarningAmber,
+                    null,
+                    Modifier.size(16.dp),
+                    tint = if (issue != null) scheme.onErrorContainer else scheme.onTertiaryContainer,
+                )
+                Text(
+                    warningText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (issue != null) scheme.onErrorContainer else scheme.onTertiaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (issue != null && onManageProviders != null) {
+                    Text(
+                        "Fix",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.error,
+                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onManageProviders).padding(horizontal = 16.dp, vertical = 18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThinkingControl(
+    reasoning: ReasoningControl,
+    onSelectEffort: (String?) -> Unit,
+    onSelectVariant: (String?) -> Unit,
+    dark: Boolean,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val entries: List<Pair<String?, String>> = remember(reasoning) {
+        when (reasoning) {
+            is ReasoningControl.Effort -> listOf<Pair<String?, String>>(null to "Default") +
+                reasoning.levels.map { it to (ModelCatalog.shortReasoningLabel(it) ?: it) }
+            is ReasoningControl.Variant -> listOf<Pair<String?, String>>(null to "Default") +
+                reasoning.variants.map { it.id to (ModelCatalog.shortReasoningLabel(it.id, reasoning.variants) ?: it.label) }
+        }
+    }
+    val activeKey = when (reasoning) {
+        is ReasoningControl.Effort -> reasoning.current
+        is ReasoningControl.Variant -> reasoning.current
+    }
+    val activeLabel = entries.firstOrNull { it.first == activeKey }?.second ?: (activeKey ?: "Default")
+    val cardBg = if (dark) Color(0xFF141519) else scheme.surfaceContainerHigh
+
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(20.dp)).background(cardBg).padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("model.efforts"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Psychology, null, Modifier.size(16.dp), tint = scheme.primary)
+            Spacer(Modifier.width(6.dp))
+            Text("Thinking", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface, modifier = Modifier.weight(1f))
+            Text(activeLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = scheme.primary)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            entries.forEach { (key, label) ->
+                val selected = activeKey == key
+                val bg by animateColorAsState(
+                    if (selected) scheme.primary else scheme.surfaceContainerHighest.copy(alpha = if (dark) 0.55f else 0.75f),
+                    tween(160),
+                    label = "thinkingPill",
+                )
+                val fg by animateColorAsState(
+                    if (selected) scheme.onPrimary else scheme.onSurface,
+                    tween(160),
+                    label = "thinkingFg",
+                )
+                Row(
+                    Modifier.clip(CircleShape).background(bg)
+                        .selectable(selected, role = Role.RadioButton) {
+                            when (reasoning) {
+                                is ReasoningControl.Effort -> onSelectEffort(key)
+                                is ReasoningControl.Variant -> onSelectVariant(key)
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("model.effort.${key ?: "default"}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(if (selected) scheme.onPrimary else scheme.onSurfaceVariant.copy(alpha = 0.5f)))
+                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = fg)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScopeChip(label: String, selected: Boolean, onClick: () -> Unit, dark: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val bg = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHighest.copy(alpha = if (dark) 0.45f else 0.7f)
+    val fg = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+    Text(
+        label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        color = fg,
+        modifier = Modifier.clip(CircleShape).background(bg).selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun SearchField(query: String, onQueryChange: (String) -> Unit, dark: Boolean, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .background(if (dark) Color(0xFF141519) else scheme.surfaceContainerHigh)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("model.search"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Rounded.Search, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text("Search installed models…", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                cursorBrush = SolidColor(scheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            Icon(
+                Icons.Rounded.Close,
+                "Clear search",
+                Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onQueryChange("") }.padding(15.dp),
+                tint = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProviderHeader(engine: Instance) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(providerIconFor(engine.kind, engine.providerId), null, Modifier.size(15.dp), tint = scheme.primary)
+        Text(engine.name, style = MaterialTheme.typography.labelLarge, color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        engine.accountSubtitle?.let { sub ->
+            Text("· $sub", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        }
+        Spacer(Modifier.weight(1f))
+        Text("${engine.models.size}", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ModelRow(
+    instance: Instance,
+    option: ModelOption,
+    selected: Boolean,
+    starred: Boolean,
+    showProviderBadge: Boolean,
+    onSelect: () -> Unit,
+    onToggleStar: (() -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val supportsThinking = instance.modelVariants && option.variants.isNotEmpty() ||
+        (!instance.modelVariants && (if (instance.effortByModel) option.efforts.isNotEmpty() else option.efforts.isNotEmpty() || instance.efforts.isNotEmpty()))
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) scheme.secondaryContainer else Color.Transparent)
+            .selectable(selected, role = Role.RadioButton, onClick = onSelect)
+            .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp)
+            .testTag("model.pick.${option.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    option.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (supportsThinking) {
+                    Icon(Icons.Rounded.Psychology, "Supports thinking", Modifier.size(14.dp), tint = scheme.primary.copy(alpha = 0.8f))
+                }
+            }
+            val sub = buildList {
+                if (showProviderBadge) add(instance.name)
+                option.provider?.takeIf { !it.equals(instance.name, ignoreCase = true) }?.let { add(it) }
+            }.joinToString(" · ")
+            if (sub.isNotBlank()) {
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (onToggleStar != null) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onToggleStar),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (starred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    if (starred) "Remove favorite" else "Add favorite",
+                    Modifier.size(18.dp),
+                    tint = if (starred) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                )
+            }
+        }
+        if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = scheme.primary)
+    }
+}

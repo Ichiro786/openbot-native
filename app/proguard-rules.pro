@@ -1,0 +1,6 @@
+-keepattributes *Annotation*, InnerClasses
+-keep,includedescriptorclasses class bot.dusk.nativeapp.**$$serializer { *; }
+-keepclassmembers class bot.dusk.nativeapp.** { *** Companion; }
+-keepclasseswithmembers class bot.dusk.nativeapp.** { kotlinx.serialization.KSerializer serializer(...); }
+-dontwarn org.bouncycastle.**
+-dontwarn okhttp3.internal.platform.**

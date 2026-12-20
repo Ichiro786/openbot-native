@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A Mac's companion serves the phone over plain http on the local network or a tailnet (shared/pairing-link.ts):
+     those origins carry their own session token, so cleartext stays allowed for them and nowhere else is it needed. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

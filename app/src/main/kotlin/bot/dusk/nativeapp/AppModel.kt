@@ -1,0 +1,586 @@
+package bot.dusk.nativeapp
+
+import bot.dusk.nativeapp.data.replaceIdentity
+import bot.dusk.nativeapp.ui.chat.ComposerState
+import bot.dusk.nativeapp.data.draftKey
+import bot.dusk.nativeapp.data.Push
+import bot.dusk.nativeapp.data.pinIdentity
+import bot.dusk.nativeapp.protocol.exchangeSlack
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import android.os.Build
+import android.provider.Settings.Global
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import bot.dusk.nativeapp.data.AccountState
+import bot.dusk.nativeapp.data.Accounts
+import bot.dusk.nativeapp.data.Appearance
+import bot.dusk.nativeapp.data.SavedPlace
+import bot.dusk.nativeapp.data.SealedPlaceStore
+import bot.dusk.nativeapp.protocol.InstaBoxClient
+import bot.dusk.nativeapp.protocol.InstaBoxLink
+import bot.dusk.nativeapp.data.Settings
+import bot.dusk.nativeapp.data.Vault
+import bot.dusk.nativeapp.data.VaultContents
+import bot.dusk.nativeapp.data.Workspace
+import bot.dusk.nativeapp.protocol.AccountClient
+import bot.dusk.nativeapp.protocol.HomeLayout
+import bot.dusk.nativeapp.protocol.FolderOrder
+import bot.dusk.nativeapp.protocol.putSyncedPref
+import bot.dusk.nativeapp.protocol.syncedPrefs
+import bot.dusk.nativeapp.protocol.AccountDevice
+import bot.dusk.nativeapp.protocol.Codec
+import bot.dusk.nativeapp.protocol.DeviceInfo
+import bot.dusk.nativeapp.protocol.DeepLinkTarget
+import bot.dusk.nativeapp.protocol.DeepLinks
+import bot.dusk.nativeapp.protocol.Links
+import bot.dusk.nativeapp.protocol.PairException
+import bot.dusk.nativeapp.protocol.PairFailure
+import bot.dusk.nativeapp.protocol.Pairing
+import bot.dusk.nativeapp.protocol.Route
+import bot.dusk.nativeapp.protocol.Scanned
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class SharedDraft(val text: String, val files: List<android.net.Uri>, val destination: String? = null)
+
+data class OpenTarget(val botId: String? = null, val roomId: String? = null, val threadId: String? = null, val pluginId: String? = null, val openAccount: Boolean = false, val installUrl: String? = null, val environmentId: String? = null) {
+    fun resolve(snapshot: bot.dusk.nativeapp.data.WorkspaceState): OpenTarget? {
+        if (!snapshot.loaded) return null
+        if (threadId == null || botId != null || roomId != null) return this
+        val bot = snapshot.bots.firstOrNull { b -> b.threadId == threadId || b.tasks.any { it.threadId == threadId } }
+        if (bot != null) return copy(botId = bot.id)
+        return snapshot.rooms.firstOrNull { it.threadId == threadId }?.let { copy(roomId = it.id) }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppModel(application: Application) : AndroidViewModel(application) {
+    private val vault = Vault(application)
+    val settings = Settings(application)
+    private val drafts = mutableMapOf<String, ComposerState>()
+
+    internal fun composer(place: String, bot: String?, room: String?, thread: String): ComposerState {
+        val key = draftKey(place, bot, room, thread)
+        return drafts.getOrPut(key) { ComposerState() }
+    }
+
+
+    val appearance: StateFlow<Appearance?> = settings.appearance.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _vault = MutableStateFlow<VaultContents?>(null)
+    val places: StateFlow<VaultContents?> = _vault
+    private var loadingVault = false
+    val vaultUnavailable = MutableStateFlow(false)
+
+    private val accounts = Accounts(viewModelScope, vault, AccountClient(AccountClient.PRODUCTION, AccountDevice(deviceName(), BuildConfig.VERSION_NAME)))
+    val account: StateFlow<AccountState> = accounts.state
+
+    val instabox = InstaBoxClient()
+
+    private val _workspace = MutableStateFlow<Workspace?>(null)
+    val workspace: StateFlow<Workspace?> = _workspace
+
+    /** This phone's calendar, contacts, location and messages, offered to the current workspace's bots while on screen. */
+    val phone = bot.dusk.nativeapp.data.PhoneBridge(application, viewModelScope) { _workspace.value?.client }
+
+    init {
+        viewModelScope.launch {
+            _workspace.flatMapLatest { ws -> ws?.state?.map { ws to (it.link is bot.dusk.nativeapp.data.Link.Online) } ?: flowOf(null to false) }
+                .distinctUntilChanged()
+                .collect { (ws, online) -> if (ws != null && online) phone.reconnect() }
+        }
+    }
+
+    val pairDraft = bot.dusk.nativeapp.ui.pair.PairDraft()
+    private val session = PairSession()
+    val pair = session.state
+    private var pairing: Job? = null
+    private val attemptKeys = mutableMapOf<String, bot.dusk.nativeapp.protocol.RelaySecrets>()
+
+    private val _open = MutableSharedFlow<OpenTarget>(replay = 1, extraBufferCapacity = 4)
+    val open = _open.asSharedFlow()
+
+    private val _shared = MutableStateFlow<SharedDraft?>(null)
+    val shared: StateFlow<SharedDraft?> = _shared
+
+    private var shareJob: kotlinx.coroutines.Job? = null
+    fun share(draft: SharedDraft, shortcut: String? = null) {
+        shareJob?.cancel()
+        _shared.value = null
+        val safe = draft.copy(text = draft.text.take(20_000))
+        if (shortcut == null) { _shared.value = safe; return }
+        shareJob = viewModelScope.launch {
+            val place = places.first { it != null }?.places?.map { it.place.id }
+                ?.singleOrNull { shortcut.startsWith("share:$it:") }
+            if (place == null) {
+                _problems.tryEmit("That share target is unavailable.")
+                return@launch
+            }
+            switchTo(place)
+            val ws = workspace.value ?: return@launch
+            val selected = settings.shareBots(place).first()
+            val snapshot = ws.state.first { it.loaded }
+            val bot = snapshot.bots.firstOrNull {
+                !it.hidden && (selected == null || it.id in selected) && shareId(place, it.id) == shortcut
+            }
+            if (bot == null || workspace.value !== ws) {
+                _problems.tryEmit("That share target is unavailable. Choose a bot in Settings.")
+                return@launch
+            }
+            if (safe.files.isNotEmpty() || safe.text.isNotEmpty()) _shared.value = safe.copy(destination = shortcut)
+            _open.emit(OpenTarget(botId = bot.id, threadId = bot.threadId))
+        }
+    }
+    fun takeShared(draft: SharedDraft? = _shared.value) = _shared.compareAndSet(draft, null)
+    fun opened() { _open.resetReplayCache() }
+
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        private var current: Network? = null
+
+        override fun onAvailable(network: Network) {
+            val changed = current != null && current != network
+            current = network
+            _workspace.value?.nudge(networkChanged = changed)
+        }
+
+        override fun onLost(network: Network) {
+            if (current == network) current = null
+        }
+    }
+    @Volatile private var inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    private val foreground = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            inFront = true
+            _workspace.value?.nudge(networkChanged = false)
+            _workspace.value?.resumePresence()
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            inFront = false
+            _workspace.value?.away()
+        }
+    }
+
+    private val _wakeOnOpen = MutableStateFlow(true)
+    /** Whether opening dusk bot wakes the current place when it's a sleeping Cloud. */
+    val wakeOnOpen: StateFlow<Boolean> = _wakeOnOpen
+    private var wakeSetting: Job? = null
+
+    fun setWakeOnOpen(on: Boolean) {
+        val id = _workspace.value?.saved?.place?.id ?: return
+        viewModelScope.launch { settings.setWakeOnOpen(id, on) }
+    }
+
+    /** How this workspace's home is arranged on this phone. */
+    fun homeLayout(placeId: String): Flow<HomeLayout> = settings.homeLayout(placeId)
+    fun saveHomeLayout(placeId: String, layout: HomeLayout) {
+        viewModelScope.launch { settings.setHomeLayout(placeId, layout) }
+    }
+
+    /** The home's folder order for [placeId], as this phone keeps it. */
+    fun folderOrder(placeId: String): Flow<List<String>> = settings.folderOrder(placeId)
+
+    /**
+     * Reads the person's synced folder order (`duskbot.sidebarSectionOrder.v1`, the one the desktop sidebar keeps) and
+     * keeps it on the phone. A workspace that keeps no synced preferences for this session (403 or 404) leaves the phone's
+     * own order as it is.
+     */
+    suspend fun pullFolderOrder(ws: Workspace) {
+        val client = ws.client ?: return
+        val placeId = ws.saved.place.id
+        val prefs = runCatching { client.syncedPrefs() }.getOrNull() ?: return
+        val (value, _) = FolderOrder.fromPrefs(prefs) ?: return
+        val names = FolderOrder.names(value)
+        settings.saveFolderOrderSynced(placeId, value)
+        if (names.isNotEmpty()) settings.saveFolderOrder(placeId, names)
+    }
+
+    /** Keeps [names] as the folder order on this phone at once, then on the workspace where it keeps one, so the desktop follows. */
+    fun saveFolderOrder(ws: Workspace, names: List<String>) {
+        val placeId = ws.saved.place.id
+        viewModelScope.launch {
+            settings.saveFolderOrder(placeId, names)
+            val client = ws.client ?: return@launch
+            val value = FolderOrder.synced(settings.folderOrderSynced(placeId), names)
+            val kept = runCatching { client.putSyncedPref(FolderOrder.PREF, value, System.currentTimeMillis()) }.getOrNull()
+            if (kept == true) settings.saveFolderOrderSynced(placeId, value)
+        }
+    }
+
+    init {
+        runCatching { connectivity?.registerDefaultNetworkCallback(network) }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(foreground)
+        watchNotices(application)
+        watchTurns(application)
+        watchShareTargets(application)
+        loadVault()
+    }
+
+    fun loadVault(reset: Boolean = false) {
+        if (loadingVault || _vault.value != null) return
+        loadingVault = true
+        vaultUnavailable.value = false
+        viewModelScope.launch {
+            val contents = try {
+                if (reset) vault.reset()
+                vault.read()
+            } catch (_: java.io.IOException) {
+                vaultUnavailable.value = true
+                return@launch
+            } finally { loadingVault = false }
+            _vault.value = contents
+            accounts.restore(contents.account)
+            if (Push.configured && contents.places.isNotEmpty()) launch { Push.fetchToken(getApplication()) }
+            launch { accounts.state.map { it.clouds }.distinctUntilChanged().drop(1).collect { _workspace.value?.retry() } }
+            contents.places.firstOrNull { it.place.id == contents.active }?.let(::activate)
+                ?: contents.places.firstOrNull()?.let(::activate)
+        }
+    }
+
+    private fun activate(saved: SavedPlace) {
+        _workspace.value?.stop()
+        wakeSetting?.cancel()
+        val id = saved.place.id
+        val workspace = Workspace(
+            viewModelScope,
+            saved,
+            store = SealedPlaceStore(getApplication(), id),
+            wakeOnOpen = { _wakeOnOpen.value },
+            foreground = { inFront },
+            account = accounts.cloudAccount { _workspace.value?.saved?.place?.takeIf { it.id == id } ?: saved.place },
+            instabox = instabox,
+            pinIdentity = { identity ->
+                try {
+                    save { it.pinIdentity(saved, identity) } ?: throw bot.dusk.nativeapp.protocol.SealTrustError()
+                } catch (change: bot.dusk.nativeapp.data.IdentityChange) {
+                    throw bot.dusk.nativeapp.data.VerifyIdentity(saved.shown, change) {
+                        if (_workspace.value?.saved?.place?.id != id) throw bot.dusk.nativeapp.protocol.SealTrustError()
+                        save { it.replaceIdentity(saved, change) } ?: throw bot.dusk.nativeapp.protocol.SealTrustError()
+                    }
+                }
+            },
+        ) { updated ->
+            save { v -> v.copy(places = v.places.map { if (it.place.id == updated.place.id && it.token == updated.token) it.copy(place = updated.place) else it }) }
+        }
+        Push.activeId = id
+        _workspace.value = workspace
+        wakeSetting = viewModelScope.launch {
+            val setting = settings.wakeOnOpen(id)
+            _wakeOnOpen.value = setting.first()
+            workspace.start()
+            setting.collect { _wakeOnOpen.value = it }
+        }
+        viewModelScope.launch { save { it.copy(active = saved.place.id) } }
+        roomNames?.cancel()
+        roomNames = viewModelScope.launch {
+            workspace.state.collect { s -> bot.dusk.nativeapp.data.NoticeRules.rememberRooms(s.rooms.associate { it.id to it.name }) }
+        }
+        pushRegistration?.cancel()
+        if (Push.configured) pushRegistration = viewModelScope.launch { registerPush(workspace) }
+    }
+
+    val pushStatus = MutableStateFlow("Waiting for the workspace")
+    private var pushRegistration: kotlinx.coroutines.Job? = null
+    private var roomNames: kotlinx.coroutines.Job? = null
+
+    /**
+     * Each time the workspace comes online, and whenever Firebase refreshes the token, tells it where this phone's
+     * pushes go. Only in a build with a Firebase app (Push.configured); a refusal is left for the next time.
+     */
+    private suspend fun registerPush(workspace: Workspace) {
+        val app = getApplication<Application>()
+        kotlinx.coroutines.flow.combine(
+            workspace.state.map { it.link is bot.dusk.nativeapp.data.Link.Online }.distinctUntilChanged(),
+            Push.token,
+        ) { online, token -> online to token }.collect { (online, token) ->
+            pushStatus.value = if (online) "Registering this phone…" else "Waiting for the workspace"
+            if (!online) return@collect
+            val current = token ?: Push.fetchToken(app) ?: run {
+                pushStatus.value = "Firebase registration failed. Reconnect to retry."
+                return@collect
+            }
+            if (token == null) return@collect // fetchToken set it; the next emission registers
+            val delivering = runCatching {
+                workspace.client?.let { Push.register(vault, workspace.saved, current, it) }
+            }.getOrNull()
+            if (workspace === _workspace.value) pushStatus.value = when (delivering) {
+                true -> "Registered. The workspace can send notifications."
+                false -> "Registered, but the workspace sender isn’t configured."
+                null -> "Workspace registration failed. Reconnect to retry."
+            }
+        }
+    }
+
+    /** A vault change; one that cannot be written is said instead of crashing the app, and the pairings stay as they were. */
+    private suspend fun save(change: (VaultContents) -> VaultContents): VaultContents? =
+        try { vault.update(change).also { _vault.value = it } } catch (e: java.io.IOException) { _problems.tryEmit("This phone couldn't save that. Try again."); null }
+
+    /** The phone's own voice-call setup (a Gemini key), or null when calls aren't set up on this phone. */
+    val voiceCall: StateFlow<bot.dusk.nativeapp.data.VoiceCallConfig?> =
+        _vault.map { it?.voiceCall }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
+
+    suspend fun saveVoiceCall(config: bot.dusk.nativeapp.data.VoiceCallConfig?): Boolean =
+        save { it.copy(voiceCall = config) } != null
+
+    private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** One-line problems the app says once, in a snackbar. */
+    val problems = _problems.asSharedFlow()
+
+    fun signInEmail(email: String) = accounts.emailStart(email)
+    fun signInCode(code: String) = accounts.emailVerify(code)
+    fun signInPhoneCode(code: String) = accounts.phoneCode(code)
+    fun dismissSignIn() = accounts.dismiss()
+    fun signOut() = accounts.signOut()
+    fun refreshAccount() { viewModelScope.launch { accounts.refresh() } }
+
+    /** Opens a provider's sign-in in the browser; the deep link back ends it. */
+    fun signInWith(provider: String, open: (String) -> Unit) {
+        viewModelScope.launch {
+            val url = try { accounts.providerStart(provider) } catch (e: java.io.IOException) { _problems.tryEmit("This phone couldn't start the sign-in."); return@launch }
+            runCatching { open(url) }.onFailure { accounts.dismiss(); _problems.tryEmit("No browser could open the sign-in.") }
+        }
+    }
+
+    /** What this phone calls a workspace; blank goes back to the workspace's own name. Nothing is sent to it. */
+    fun rename(placeId: String, name: String) {
+        val clean = name.trim().take(40).ifEmpty { null }
+        viewModelScope.launch {
+            _workspace.value?.takeIf { it.saved.place.id == placeId }?.renamed(clean)
+            save { v -> v.copy(places = v.places.map { if (it.place.id == placeId) it.copy(name = clean) else it }) }
+        }
+    }
+
+    /** Links an InstaBox machine to a workspace on this phone, or unlinks it with null; the key stays in the sealed vault. */
+    suspend fun linkInstaBox(placeId: String, link: InstaBoxLink?): Boolean {
+        val saved = save { v -> v.copy(places = v.places.map { if (it.place.id == placeId) it.copy(instabox = link) else it }) }
+        if (saved?.places?.none { it.place.id == placeId } != false) return false
+        _workspace.value?.takeIf { it.saved.place.id == placeId }?.relink(link)
+        return true
+    }
+
+    fun switchTo(placeId: String) {
+        val saved = _vault.value?.places?.firstOrNull { it.place.id == placeId } ?: return
+        if (_workspace.value?.saved?.place?.id == placeId) return
+        activate(saved)
+    }
+
+    fun unavailableLink() {
+        opened()
+        _problems.tryEmit("This conversation isn’t available in the paired workspaces.")
+    }
+
+    class LinkPrompt(val slack: Boolean, val accept: (Workspace?) -> Unit)
+    val linkPrompt = MutableStateFlow<LinkPrompt?>(null)
+
+    fun handleLink(text: String, external: Boolean = false): Boolean {
+        if (external && (linkPrompt.value != null || !pair.value.editing) && Links.readScanned(text) != null) return true
+        if (text.startsWith(AccountClient.REDIRECT)) {
+            accounts.providerFinish(text)
+            return true
+        }
+        Links.parseOpenLink(text)?.let { target ->
+            _open.tryEmit(OpenTarget(target["bot"], target["group"], target["thread"], environmentId = target["env"]))
+            return true
+        }
+        DeepLinks.parse(text)?.let { dl ->
+            when (dl) {
+                is DeepLinkTarget.OpenBot -> _open.tryEmit(OpenTarget(botId = dl.botId, threadId = dl.threadId))
+                is DeepLinkTarget.OpenThread -> _open.tryEmit(OpenTarget(dl.botId, dl.roomId, dl.threadId))
+                is DeepLinkTarget.OpenPlugin -> _open.tryEmit(OpenTarget(pluginId = dl.appId))
+                is DeepLinkTarget.InstallGithub -> _open.tryEmit(OpenTarget(installUrl = dl.url))
+                DeepLinkTarget.CloudAccount -> _open.tryEmit(OpenTarget(openAccount = true))
+                is DeepLinkTarget.SlackOAuth -> if (linkPrompt.value == null && pair.value.editing) linkPrompt.value = LinkPrompt(true) { ws ->
+                    viewModelScope.launch {
+                        val ok = runCatching { checkNotNull(ws?.client).exchangeSlack(dl) }.isSuccess
+                        _problems.emit(if (ok) "Slack connected" else "Slack couldn’t connect. Restart from the original workspace.")
+                    }
+                }
+            }
+            return true
+        }
+        val scanned = Links.readScanned(text) ?: return false
+        if (scanned is Scanned.SignIn && scanned.code != null && !scanned.preview) {
+            if (external) linkPrompt.value = LinkPrompt(false) { accounts.phoneCode(requireNotNull(scanned.code)) }
+            else accounts.phoneCode(requireNotNull(scanned.code))
+        } else pairingInput(scanned, external = external)
+        return true
+    }
+
+    fun pairingInput(input: Scanned, paste: Boolean = false, external: Boolean = false) {
+        if (linkPrompt.value != null) return
+        when (input) {
+            Scanned.Store -> session.begin(PairState.Failed(PairFailure.StoreQr))
+            Scanned.NewerApp -> session.begin(PairState.Failed(PairFailure.NewerApp))
+            is Scanned.SignIn -> session.begin(PairState.Failed(PairFailure.SignIn, input))
+            else -> {
+                val review = PairState.Review(input, external, paste = paste)
+                if (!session.begin(review)) return
+                if (!paste && !external && !(input is Scanned.Code && input.origin != null) &&
+                    replacements(review, _vault.value?.places.orEmpty()).isEmpty()) acceptPair(review, emptyList())
+            }
+        }
+    }
+
+    private fun removed(saved: SavedPlace): Boolean {
+        val ws = _workspace.value ?: return false
+        return ws.saved.place.id == saved.place.id && ws.state.value.link == bot.dusk.nativeapp.data.Link.Removed
+    }
+
+    fun replacements(review: PairState.Review, places: List<SavedPlace>): List<SavedPlace> {
+        val env = review.candidate?.place?.environmentId ?: (review.input as? Scanned.Pair)?.payload?.workspace?.environmentId
+        return places.filter { (it.place.environmentId == env || it.place.id == review.candidate?.place?.id) && !removed(it) }
+    }
+
+    fun resetPairing(expected: PairState = pair.value) {
+        if (!session.reset(expected)) return
+        pairing?.cancel()
+        if (expected is PairState.Review) expected.candidate?.let(::discardCandidate)
+    }
+
+    private fun discardCandidate(saved: SavedPlace) {
+        val id = saved.place.deviceId ?: return
+        if (_vault.value?.places.orEmpty().any { it.place.deviceId == id || it.token == saved.token }) return
+        viewModelScope.launch {
+            try {
+                val connector = bot.dusk.nativeapp.protocol.Connector(saved.place, saved.token, saved.relay)
+                val route = connector.candidates().firstOrNull { Pairing.routeKey(it) == saved.place.lastRoute } ?: return@launch
+                connector.transport(route).use { transport ->
+                    bot.dusk.nativeapp.protocol.WorkspaceClient(transport).forgetDevice(id)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Best effort when the newly paired device is already offline.
+            }
+        }
+    }
+
+    private fun deviceName(): String =
+        Global.getString(getApplication<Application>().contentResolver, Global.DEVICE_NAME) ?: "${Build.MANUFACTURER} ${Build.MODEL}"
+
+    private fun device(install: String) = DeviceInfo(
+        name = deviceName(),
+        app = "native-${BuildConfig.VERSION_NAME}",
+        install = install,
+    )
+
+    fun connectCode(input: Scanned.Code) {
+        val request = PairState.Review(input, false)
+        if (session.begin(request)) acceptPair(request, emptyList())
+    }
+
+    fun acceptPair(request: PairState.Review, approved: List<SavedPlace>) {
+        val input = request.input
+        val work = PairState.Working(when (input) {
+            is Scanned.Pair -> "Joining ${input.payload.workspace.name}"
+            is Scanned.Code -> input.origin?.let { "Joining $it" } ?: "Looking up the code"
+            else -> return
+        })
+        if (!session.advance(request, work)) return
+        pairing = viewModelScope.launch {
+            var stage: PairState = work
+            var storage = false
+            try {
+                if (session.lookup(work, request) { Pairing.resolveTypedCode(it) }) return@launch
+                storage = true
+                val contents = vault.read()
+                storage = false
+                val saved = request.candidate ?: join(input, contents)
+                val review = PairState.Review(input, request.external, saved)
+                val conflicts = replacements(review, contents.places)
+                if (!session.afterJoin(work, review, conflicts, approved, ::discardCandidate)) return@launch
+                stage = PairState.Saving
+                storage = true
+                val allowed = contents.places.filter { removed(it) || it in conflicts }
+                val result = save { it.withPairing(saved, allowed) }
+                if (result == null) {
+                    session.advance(stage, PairState.StorageError)
+                    return@launch
+                }
+                activate(saved)
+                session.advance(stage, PairState.Done)
+            } catch (e: PairException) {
+                session.advance(stage, PairState.Failed(e.failure, input))
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                session.advance(stage, PairState.Failed(PairFailure.Unreachable, input))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                session.advance(stage, if (storage) PairState.StorageError else
+                    PairState.Failed(if (e is java.io.IOException) PairFailure.Unreachable else PairFailure.Invalid, input))
+            }
+        }
+    }
+
+    private suspend fun join(input: Scanned, contents: VaultContents): SavedPlace {
+        if (input is Scanned.Code && input.origin != null) {
+            val origin = requireNotNull(input.origin)
+            val attemptId = Codec.sha256hex("$origin\u0000${input.code}").take(32)
+            val paired = Pairing.redeemCode(origin, input.code, attemptId, device(contents.install).name)
+            return SavedPlace(paired.place, paired.token, null)
+        }
+        val payload = when (input) {
+            is Scanned.Pair -> input.payload
+            is Scanned.Code -> Pairing.resolveTypedCode(input.code)
+            else -> throw PairException(PairFailure.Invalid)
+        }
+        if (payload.grant.issuedAt == null && payload.grant.expiresAt < System.currentTimeMillis()) throw PairException(PairFailure.Expired)
+        val attemptId = Codec.sha256hex("grant:${payload.grant.id}").take(32)
+        val keys = if (payload.via.any { it is Route.Relay }) attemptKeys.getOrPut(attemptId) { Vault.newRelaySecrets() } else null
+        val paired = Pairing.redeem(payload, attemptId, device(contents.install), keys)
+        return SavedPlace(paired.place, paired.token, paired.relay)
+    }
+
+    /** Forgets a place on this phone, telling the workspace first when it can still be reached. */
+    fun forget(placeId: String) {
+        drafts.keys.removeAll { it.startsWith("${placeId.length}:$placeId|") }
+        viewModelScope.launch {
+            val current = _workspace.value
+            val saved = _vault.value?.places?.find { it.place.id == placeId } ?: return@launch
+            val linked = current?.takeIf { it.saved.place.id == placeId }?.client
+            val hadPush = Push.configured || _vault.value?.pushPrivateKey != null
+            if (current?.saved?.place?.id == placeId) {
+                pushRegistration?.cancel()
+                if (hadPush && linked != null) runCatching { Push.unregister(saved, linked) }
+                val deviceId = current.saved.place.deviceId
+                runCatching { if (deviceId != null) current.client?.forgetDevice(deviceId) }
+                runCatching { (current.client?.transport as? bot.dusk.nativeapp.protocol.RelayChannel)?.forget() }
+                current.stop()
+                if (current === _workspace.value) { _workspace.value = null; Push.activeId = null }
+            }
+            runCatching { SealedPlaceStore(getApplication(), placeId).clear() }
+            runCatching { settings.forgetPlace(placeId) }
+            val next = save { v -> v.copy(places = v.places.filterNot { it.place.id == placeId }, active = if (v.active == placeId) null else v.active) } ?: return@launch
+            if (_workspace.value == null) next.places.firstOrNull()?.let(::activate)
+            if (hadPush && linked == null) runCatching { Push.unregister(saved, null) }
+        }
+    }
+
+    override fun onCleared() {
+        Push.activeId = null
+        runCatching { connectivity?.unregisterNetworkCallback(network) }
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)
+        _workspace.value?.stop()
+    }
+}

@@ -1,0 +1,86 @@
+package bot.dusk.nativeapp.ui.avatar
+
+import bot.dusk.nativeapp.ui.theme.tint
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import bot.dusk.nativeapp.protocol.Bot
+import bot.dusk.nativeapp.ui.theme.BotColors
+import bot.dusk.nativeapp.ui.theme.LocalDusk
+import bot.dusk.nativeapp.ui.theme.mix
+
+/**
+ * A room's face: its members' pixel faces tiled in one squircle, one to four of them, the fourth tile counting the rest
+ * when there are more.
+ */
+@Composable
+fun RoomAvatar(members: List<Bot>, size: Dp, modifier: Modifier = Modifier, name: String = members.joinToString { it.name }, working: Boolean = false) {
+    if (working) {
+        val lead = members.firstOrNull()?.let { BotColors.of(it.tint) } ?: MaterialTheme.colorScheme.primary
+        bot.dusk.nativeapp.ui.rooms.WorkingHalo(true, lead, size) { RoomAvatar(members, size, modifier, name, working = false) }
+        return
+    }
+    val dusk = LocalDusk.current
+    val gap = (size.value / 28f).coerceAtLeast(1f).dp
+    val divider = if (dusk.dark) Color(0xFF0B0B0C) else Color.White
+    Box(
+        modifier.size(size).clip(RoundedCornerShape(size * 0.34f)).background(divider).semantics { contentDescription = name },
+    ) {
+        val shown = members.take(4)
+        val extra = members.size - 3
+        @Composable
+        fun Cell(bot: Bot?, cell: Modifier, more: Int = 0) {
+            val tint = bot?.let { BotColors.of(it.tint) } ?: MaterialTheme.colorScheme.outline
+            val ground = if (dusk.dark) mix(tint, Color(0xFF0B0B0C), 0.26f) else mix(tint, Color.White, 0.18f)
+            Box(cell.background(ground), contentAlignment = Alignment.Center) {
+                if (more > 0) Text("+$more", color = tint, fontWeight = FontWeight.Bold, fontSize = (size.value / 5f).sp)
+                else PixelSprite(bot?.body, tint, Modifier.fillMaxSize(0.66f))
+            }
+        }
+        when (shown.size) {
+            0 -> Cell(null, Modifier.fillMaxSize())
+            1 -> Cell(shown[0], Modifier.fillMaxSize())
+            2 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Cell(shown[0], Modifier.weight(1f).fillMaxHeight())
+                Cell(shown[1], Modifier.weight(1f).fillMaxHeight())
+            }
+            3 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Cell(shown[0], Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    Cell(shown[1], Modifier.weight(1f).fillMaxWidth())
+                    Cell(shown[2], Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+            else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    Cell(shown[0], Modifier.weight(1f).fillMaxHeight())
+                    Cell(shown[1], Modifier.weight(1f).fillMaxHeight())
+                }
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    Cell(shown[2], Modifier.weight(1f).fillMaxHeight())
+                    if (members.size > 4) Cell(shown[3], Modifier.weight(1f).fillMaxHeight(), more = extra) else Cell(shown[3], Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+        }
+    }
+}

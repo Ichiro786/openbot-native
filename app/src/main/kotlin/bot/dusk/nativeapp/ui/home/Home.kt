@@ -1,0 +1,459 @@
+package bot.dusk.nativeapp.ui.home
+
+import bot.dusk.nativeapp.ui.theme.LocalBackdrop
+import bot.dusk.nativeapp.ui.theme.recede
+import bot.dusk.nativeapp.ui.rooms.NewRoomSheet
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.rounded.MarkChatUnread
+import androidx.compose.material.icons.rounded.MarkChatRead
+import androidx.compose.material.icons.rounded.PushPin
+import bot.dusk.nativeapp.ui.common.MenuDivider
+import bot.dusk.nativeapp.ui.common.MenuHeader
+import bot.dusk.nativeapp.ui.common.MenuAction
+import bot.dusk.nativeapp.ui.common.GlassDropdown
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import bot.dusk.nativeapp.data.Link
+import bot.dusk.nativeapp.protocol.moveBotsToSection
+import bot.dusk.nativeapp.ui.LocalSnackbar
+import bot.dusk.nativeapp.ui.common.DialogAction
+import bot.dusk.nativeapp.ui.common.DialogField
+import bot.dusk.nativeapp.ui.common.GlassDialog
+import kotlinx.coroutines.launch
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
+import bot.dusk.nativeapp.ui.common.LocalRowAnchors
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import bot.dusk.nativeapp.ui.common.pressScale
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import bot.dusk.nativeapp.AppModel
+import bot.dusk.nativeapp.data.Preset
+import bot.dusk.nativeapp.data.WorkspaceState
+import bot.dusk.nativeapp.protocol.Bot
+import bot.dusk.nativeapp.protocol.HomeLayout
+import bot.dusk.nativeapp.protocol.FolderMoves
+import bot.dusk.nativeapp.protocol.FolderOrder
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import bot.dusk.nativeapp.protocol.Room
+import bot.dusk.nativeapp.ui.LocalModel
+import bot.dusk.nativeapp.ui.avatar.BotAvatar
+import bot.dusk.nativeapp.ui.avatar.Mood
+import bot.dusk.nativeapp.ui.avatar.PixelSprite
+import bot.dusk.nativeapp.ui.chat.preview
+import bot.dusk.nativeapp.ui.common.ConnectionBanner
+import bot.dusk.nativeapp.ui.common.Empty
+import bot.dusk.nativeapp.ui.common.GlassIconButton
+import bot.dusk.nativeapp.ui.common.Haptic
+import bot.dusk.nativeapp.ui.common.LoadingIndicator
+import bot.dusk.nativeapp.ui.common.rememberHaptic
+import bot.dusk.nativeapp.ui.common.whenText
+import bot.dusk.nativeapp.ui.theme.BotColors
+import bot.dusk.nativeapp.ui.theme.LocalDusk
+import bot.dusk.nativeapp.ui.theme.LocalHaze
+import bot.dusk.nativeapp.ui.theme.glass
+import bot.dusk.nativeapp.ui.theme.mix
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+
+fun Bot.mood(state: WorkspaceState): Mood {
+    val activity = task?.activity
+    return when {
+        state.link is Link.Asleep || activity == "parked.computer" -> Mood.Sleeping
+        activity == "dead" || activity == "no-signal" -> Mood.Error
+        waitingOnYou -> Mood.Waiting
+        busy || threadId in state.working -> Mood.Working
+        else -> Mood.Idle
+    }
+}
+
+fun Bot.status(state: WorkspaceState): String = when {
+    waitingOnYou -> "Needs you"
+    busy || threadId in state.working -> task?.title?.takeIf { it.isNotBlank() }?.let { "Working · $it" } ?: "Working…"
+    else -> messages?.lastOrNull { !it.hidden && it.kind != "activity" }?.let(::preview) ?: description.ifBlank { "Say hello" }
+}
+
+@Composable
+fun HomeScreen(
+    model: AppModel,
+    openBot: (String) -> Unit,
+    openRoom: (String) -> Unit,
+    openSearch: () -> Unit,
+    openSettings: () -> Unit,
+    createBot: () -> Unit,
+    addPlace: () -> Unit,
+    openProfile: (String) -> Unit = {},
+) {
+    val workspace by model.workspace.collectAsStateWithLifecycle()
+    val places by model.places.collectAsStateWithLifecycle()
+    val shared by model.shared.collectAsStateWithLifecycle()
+    val account by model.account.collectAsStateWithLifecycle()
+    val ws = workspace ?: return Empty("No workspace", "Pair this phone with a computer or server.", Modifier.fillMaxSize()) {
+        TextButton(onClick = addPlace) { Text("Pair a workspace") }
+    }
+    val state by ws.state.collectAsStateWithLifecycle()
+    // Startup is fully drawn once the home shows its chats (Macrobenchmark's time to full display).
+    androidx.activity.compose.ReportDrawnWhen { state.loaded }
+    val preset = LocalDusk.current.home
+    val haze = remember { HazeState() }
+    val backdrop = LocalBackdrop.current
+    val placeId = ws.saved.place.id
+    val layout by remember(placeId) { model.homeLayout(placeId) }.collectAsStateWithLifecycle(HomeLayout())
+    val lists = remember(state.bots, state.rooms, layout) { homeLists(state, layout) }
+    val anchors = LocalRowAnchors.current
+    if (anchors != null && state.loaded) {
+        val keys = remember(lists) { (lists.pinned + lists.chats).map { it.boundsKey } }
+        SideEffect { anchors.updateKeys(keys) }
+    }
+    val home = remember(ws) { HomeControl() }
+    SideEffect {
+        home.pinnedRooms = layout.pinnedRooms
+        home.pinnedCount = lists.pinned.size
+        home.chatCount = lists.chats.size
+        home.pinRoom = { roomId, on -> model.saveHomeLayout(placeId, layout.pin(roomId, on)) }
+        home.openProfile = openProfile
+    }
+    val saveOrder = { order: List<String> ->
+        model.saveHomeLayout(placeId, layout.moved(lists.keys, order))
+        ws.reorder(order.filterNot { it.startsWith(HomeLayout.ROOM) })
+    }
+    BackHandler(enabled = home.selecting || home.reordering != null) { home.clear(); home.reordering = null }
+    val savedFolders by remember(placeId) { model.folderOrder(placeId) }.collectAsStateWithLifecycle(emptyList())
+    val folders = remember(state.sections, lists.chats, savedFolders) { orderedFolders(state, lists.chats, savedFolders) }
+    val allFolders = remember(state.sections, lists.chats, savedFolders) { orderedFolders(state, lists.chats, savedFolders, withEmpty = true) }
+    val saveFolders = { names: List<String> -> model.saveFolderOrder(ws, FolderOrder.ordered(allFolders, names)) }
+    val group = home.reordering?.takeIf {
+        when (it) {
+            Reorder.Pinned -> lists.pinned.size > 1
+            Reorder.Chats -> lists.chats.size > 1 || (allFolders.isNotEmpty() && lists.chats.isNotEmpty())
+            Reorder.Folders -> folders.size > 1
+        }
+    }
+    val moving = if (group == Reorder.Pinned) lists.pinned else lists.chats
+    val organizeKeys = remember(lists.chats, allFolders) { organizeKeys(lists.chats, allFolders) }
+    val reorder = remember(group, moving.map { it.key }.toSet(), allFolders) {
+        when (group) {
+            Reorder.Chats -> ReorderState.organizing(organizeKeys)
+            Reorder.Folders -> ReorderState(folders)
+            else -> ReorderState(moving.map { it.key })
+        }
+    }
+    val stop = { home.reordering = null }
+    val organized = { before: List<String>, after: List<String> ->
+        FolderMoves.changed(before, after)
+            .filterKeys { !it.startsWith(HomeLayout.ROOM) }
+            .entries.groupBy({ it.value }, { it.key })
+            .forEach { (folder, botIds) -> ws.moveToFolder(botIds, folder) }
+        saveOrder(after.filterNot(FolderMoves::isHeader))
+    }
+    val context = LocalContext.current
+    val open: (Bot) -> Unit = { bot -> openBot(bot.id) }
+    val placeList = places?.places?.map { it.place.id to it.shown }.orEmpty()
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+    val collapsed by remember(placeId) { model.settings.collapsedFolders(placeId) }.collectAsStateWithLifecycle(emptySet())
+    SideEffect {
+        home.folderCount = folders.size
+        home.allCollapsed = folders.isNotEmpty() && folders.all { it in collapsed }
+        home.collapseAll = { shut -> scope.launch { folders.filter { (it in collapsed) != shut }.forEach { model.settings.toggleFolderCollapsed(placeId, it) } } }
+    }
+    val online = state.link is Link.Online
+    LaunchedEffect(ws, online) { if (online) { ws.present(); model.pullFolderOrder(ws) } }
+    var refreshing by remember { mutableStateOf(false) }
+    val pull = rememberPullToRefreshState()
+    val tonal = preset == Preset.Tonal
+    val ground = if (tonal && !LocalDusk.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
+
+    CompositionLocalProvider(LocalHome provides home, LocalHaze provides haze) {
+    Box(Modifier.fillMaxSize().background(ground).testTag("home")) {
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                scope.launch {
+                    val ok = ws.refresh()
+                    if (ok) model.pullFolderOrder(ws)
+                    refreshing = false
+                }
+            },
+            state = pull,
+            modifier = Modifier.fillMaxSize().testTag("home.refresh"),
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pull, isRefreshing = refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            },
+        ) {
+        val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+        bot.dusk.nativeapp.ui.theme.TrackScrolling(scroll)
+        LazyColumn(
+            Modifier.fillMaxSize().hazeSource(haze).recede(backdrop),
+            state = scroll,
+            contentPadding = PaddingValues(
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 112.dp,
+            ),
+        ) {
+            item(key = "header") {
+                if (tonal) TonalHeader(ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot)
+                else FlatHeader(
+                    if (preset == Preset.Ink) FlatStyle.Ink else FlatStyle.Pixel,
+                    ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot,
+                )
+            }
+            item { ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake) }
+            if (state.link is Link.Asleep || state.link is Link.Offline || state.link is Link.Limited || state.link is Link.Gone) item(key = "recovery") {
+                val spec = recoverySpecFor(state.link, ws.saved.shown, ws::wake, ws::retry, addPlace)
+                if (spec != null) Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp)
+                        .testTag("home.recovery"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(spec.headline, style = MaterialTheme.typography.titleMedium)
+                    Text(spec.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = spec.action) { Text(spec.actionLabel) }
+                        if (placeList.size > 1) OutlinedButton(onClick = openSettings) { Text("Workspaces") }
+                    }
+                }
+            }
+            if (shared != null) item {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(20.dp)).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Share, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Pick a bot to send what you shared", Modifier.weight(1f), color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    TextButton(onClick = { model.takeShared() }) { Text("Cancel") }
+                }
+            }
+            if (!state.loaded) {
+                if (state.link is Link.Connecting || state.link is Link.Syncing || state.link is Link.Waking || online) item { Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+            } else {
+                val toggle: (String) -> Unit = { name -> scope.launch { model.settings.toggleFolderCollapsed(placeId, name) } }
+                val enter = { room: Room -> openRoom(room.id) }
+                if (group == Reorder.Pinned) reorderRows("Drag to reorder pinned", moving, state, reorder, saveOrder, stop)
+                val tiles = if (group == Reorder.Pinned) emptyList() else lists.pinned
+                val chats = if (group == Reorder.Chats || group == Reorder.Folders) emptyList() else lists.chats
+                when (preset) {
+                    Preset.Tonal -> tonalHome(state, tiles, chats, folders, collapsed, toggle, open, enter)
+                    Preset.Amoled -> flatHome(FlatStyle.Pixel, state, tiles, chats, folders, collapsed, toggle, open, enter)
+                    Preset.Ink -> flatHome(FlatStyle.Ink, state, tiles, chats, folders, collapsed, toggle, open, enter)
+                }
+                if (state.rooms.isEmpty() && !home.selecting && group == null) item(key = "rooms.empty") {
+                    val enough = state.bots.count { !it.hidden } >= 2
+                    Empty("No rooms yet", if (enough) "Bring bots together in a shared conversation." else "Create at least two bots to start a room.", Modifier.fillMaxWidth()) {
+                        if (enough) TextButton(onClick = { home.newRoom = emptySet() }) { Text("New room") }
+                        else TextButton(onClick = createBot) { Text("New bot") }
+                    }
+                }
+                when (group) {
+                    Reorder.Chats ->
+                        if (allFolders.isEmpty()) reorderRows("Drag to reorder chats", moving, state, reorder, saveOrder, stop)
+                        else organizeRows(lists.chats, state, reorder, organized, stop)
+                    Reorder.Folders -> folderRows(folders.map { name -> name to lists.chats.count { it.section == name } }, reorder, saveFolders, stop)
+                    else -> Unit
+                }
+            }
+        }
+        }
+        if (home.selecting) SelectionBar(ws, state, home, Modifier.align(Alignment.BottomCenter))
+        else SearchBar(preset, openSearch, Modifier.align(Alignment.BottomCenter))
+    }
+    home.moving?.let { bots ->
+        MoveToFolderDialog(ws, state, bots, allFolders) { home.moving = null }
+    }
+    home.renamingFolder?.let { name ->
+        RenameFolderDialog(ws, name, allFolders, saveFolders) { home.renamingFolder = null }
+    }
+    home.deletingFolder?.let { name ->
+        DeleteFolderDialog(ws, name) { home.deletingFolder = null }
+    }
+    home.newRoom?.let { chosen ->
+        NewRoomSheet(ws, state.bots.filter { !it.hidden }, chosen, onDismiss = { home.newRoom = null }) { room ->
+            home.newRoom = null
+            openRoom(room.id)
+        }
+    }
+    }
+}
+
+@Composable
+fun PlaceMenu(expanded: Boolean, places: List<Pair<String, String>>, active: String, switchTo: (String) -> Unit, addPlace: () -> Unit, onDismiss: () -> Unit) {
+    GlassDropdown(expanded, onDismiss, tag = "home.places") {
+        listOf(MenuHeader("Workspaces")) +
+            places.map { (id, name) -> MenuAction(name, null, "home.place.$id", selected = id == active) { switchTo(id) } } +
+            listOf(MenuDivider, MenuAction("Pair another workspace", Icons.Rounded.Add, "home.place.add") { addPlace() })
+    }
+}
+
+@Composable
+fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
+    val model = LocalModel.current
+    val home = LocalHome.current
+    val context = LocalContext.current
+    GlassDropdown(expanded, onDismiss, tag = "home.bot.menu") {
+        val ws = model.workspace.value ?: return@GlassDropdown emptyList()
+        listOfNotNull(
+            MenuAction(if (bot.pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.bot.pin") {
+                ws.patchBot(bot.id, buildJsonObject { put("pinned", JsonPrimitive(!bot.pinned)) })
+            },
+            MenuAction(if (bot.unread) "Mark as read" else "Mark as unread", if (bot.unread) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread, "home.bot.unread") {
+                if (bot.unread) ws.act { it.markRead(bot.id, null, bot.threadId) }
+                else ws.patchBot(bot.id, buildJsonObject { put("unread", JsonPrimitive(true)) })
+            },
+            reorderAction(home, bot.pinned, "home.bot.reorder"),
+            if (!bot.pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.bot.select") { home.toggle(bot.id) } else null,
+            MenuAction("Move to folder", Icons.Rounded.Folder, "home.bot.folder") { home.moving = listOf(bot) },
+            MenuAction("Open profile", Icons.Rounded.Person, "home.bot.profile") { home.openProfile(bot.id) },
+            MenuAction("Copy desktop link", Icons.AutoMirrored.Rounded.OpenInNew, "home.bot.desktop") {
+                val cm = context.getSystemService(ClipboardManager::class.java)
+                cm?.setPrimaryClip(ClipData.newPlainText("DuskBot link", "duskbot://bot/${bot.id}?thread=${bot.threadId}"))
+            },
+            MenuDivider,
+            MenuAction("New room with ${bot.name}", Icons.Rounded.GroupAdd, "home.bot.room") { home.newRoom = setOf(bot.id) },
+        )
+    }
+}
+
+private fun reorderAction(home: HomeControl, pinned: Boolean, tag: String): MenuAction? = when {
+    pinned && home.pinnedCount > 1 -> MenuAction("Reorder pinned", Icons.Rounded.SwapVert, tag) { home.reordering = Reorder.Pinned }
+    !pinned && home.chatCount > 1 -> MenuAction("Reorder chats", Icons.Rounded.SwapVert, tag) { home.reordering = Reorder.Chats }
+    else -> null
+}
+
+fun Room.members(state: WorkspaceState): List<Bot> = memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
+
+fun Room.title(members: List<Bot>): String = name.ifBlank { members.joinToString { it.name }.ifBlank { "Room" } }
+
+/** A room's hold menu. Its pin is this phone's own: the workspace keeps no pins for rooms. */
+@Composable
+fun RoomMenu(room: Room, expanded: Boolean, onDismiss: () -> Unit) {
+    val model = LocalModel.current
+    val home = LocalHome.current
+    val pinned = room.id in home.pinnedRooms
+    GlassDropdown(expanded, onDismiss, tag = "home.room.menu") {
+        val ws = model.workspace.value ?: return@GlassDropdown emptyList()
+        listOfNotNull(
+            MenuAction(if (pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.room.pin") { home.pinRoom(room.id, !pinned) },
+            if (room.unread) MenuAction("Mark as read", Icons.Rounded.MarkChatRead, "home.room.read") { ws.act { it.markRead(null, room.id, room.threadId) } } else null,
+            reorderAction(home, pinned, "home.room.reorder"),
+            if (!pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.room.select") { home.toggle("${HomeLayout.ROOM}${room.id}") } else null,
+        )
+    }
+}
+
+/**
+ * The floating search bar, frosted over the list as it scrolls under: AMOLED Pixel's dark glass pill, Tonal Expressive's
+ * taller tinted pill with its icon in a tonal well, Quiet Ink's slimmer outlined one.
+ */
+@Composable
+private fun SearchBar(style: Preset, onClick: () -> Unit, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val press = remember { MutableInteractionSource() }
+    val height = when (style) { Preset.Tonal -> 64.dp; Preset.Ink -> 52.dp; Preset.Amoled -> 60.dp }
+    val shape = RoundedCornerShape(height / 2)
+    Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(height).pressScale(press, 0.98f).glass(shape, elevated = style != Preset.Ink, style = style)
+                .clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick)
+                .padding(start = if (style == Preset.Tonal) 10.dp else 20.dp, end = 20.dp)
+                .testTag("home.search"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (style == Preset.Tonal) Box(Modifier.size(44.dp).background(scheme.secondaryContainer.copy(alpha = 0.72f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Search, null, tint = scheme.onSecondaryContainer)
+            } else Icon(Icons.Rounded.Search, null, Modifier.size(if (style == Preset.Ink) 20.dp else 24.dp), tint = scheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                if (style == Preset.Ink) "Search" else "Search chats and messages",
+                style = if (style == Preset.Ink) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                color = scheme.onSurfaceVariant, maxLines = 1,
+            )
+        }
+    }
+}
+
+private data class RecoverySpec(val headline: String, val detail: String, val actionLabel: String, val action: () -> Unit)
+
+private fun recoverySpecFor(link: Link, shown: String, wake: () -> Unit, retry: () -> Unit, addPlace: () -> Unit): RecoverySpec? = when (link) {
+    Link.Asleep -> RecoverySpec("Workspace is paused", "$shown is asleep to save resources. Wake it now to resume chatting.", "Wake now", wake)
+    is Link.Offline -> RecoverySpec("Workspace unreachable", link.reason, "Retry connection", retry)
+    is Link.Limited -> RecoverySpec("Wake rate-limited", "This Cloud was woken too frequently recently. Try again shortly.", "Retry", retry)
+    Link.Gone -> RecoverySpec("Workspace unavailable", "$shown was deleted or removed.", "Switch workspace", addPlace)
+    else -> null
+}

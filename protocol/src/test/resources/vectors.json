@@ -1,0 +1,92 @@
+{
+  "code": "AB3DEF7HJK9M",
+  "lookupId": "bbb6f959f36f509d20b98ab59cf5c4ed",
+  "sealedLookup": "sBpiq2d1ehEMw9yj68g95NbaPUtZfxY_Y2mKjcB2cAXGXehHaZpOpS6J04vy63vIlwvej7zvAYuygOcaAh-mLQ9va6LGaJq81nj9hZOAhOI_JmXroa7ue-TOWFKWP1oIVyLlok3IZhIJ_yX9m9Hdc7p4-_6fZRf6uRtEM69rH3VWf9PwOKxernDdzAc0I0UGjLLQXGr6xURCUtdFVsAG8rTZLeHkofUjW2K7R-0YK8_jOCVcbzWWf_tNIoAgbzquGhsMQ5Xn_zFxWzhBNLHTmw6iOPXnKeJiBwRPKqy4S3nfx9KcjR2a_s3UmdJggPcS1GUylW5qcgkw1JzxK7fxDp4nauTzxA58UAdhAi2bbPOwD_H_6B_2qODOEcgSX-We8hm5tFIETzWMOzr9IzdEjGu8nrCw-bUpHgIKyLhlDM9sLHpEwGAoZ6sZh-GTpEEC-YXeqDirevonVeFhZWzr_ro0suChuw-zOzm7GqfgMLsVANbZsETsrbrUNPUgSRMKTf22dEgDdYfwoZ6ykGDBuRA_c9LaAtPDYdSlS6qaoTzOw1E-h66af1GD5obRQ-fl2TVrprz43x2Ce-YkPGn0UnGBCQ3O02J108-P7bFto4G8GmM20oyzNNeuQbfHRSQ8FEhdiiMR2omrja-ewTcGIGVf1yGDXKxEox2PTXIDwStz1-I9iYL07Yo3dR1DA52HNp2Z9Tw9-kgz6rcua9qKzhHYORhJUEKn17mnVLluRcUTUGKLnjdHqkfb7T--VvrF0wfe0v3V6aiU528rEbZybh6yLCj7mdFwWdj334NiLSCRUn_M7iolT_kacbrSeR41VNljmTMLCKR4eiTk_hJB86Q78cnPn1eoPLBIhZRlH8_HqZI8L4LULafLsNPeeZA",
+  "link": "duskbot://pair?m=eyJ2IjoyLCJ3b3Jrc3BhY2UiOnsibmFtZSI6IlN0dWRpbyBNYWMiLCJlbnZpcm9ubWVudElkIjoiZW52LTEyMyIsImtpbmQiOiJtYWMifSwiZ3JhbnQiOnsiaWQiOiJnMSIsInNlY3JldCI6InMzY3IzdC1ncmFudC12YWx1ZSIsImV4cGlyZXNBdCI6NDEwMjQ0NDgwMDAwMCwiaXNzdWVkQXQiOjQxMDI0NDQyMDAwMDB9LCJ2aWEiOlt7ImtpbmQiOiJjb21wYW5pb24iLCJ1cmwiOiJodHRwOi8vMTkyLjE2OC4xLjIwOjc3NzciLCJuZXQiOiJsYW4iLCJwcmlvcml0eSI6MzB9LHsia2luZCI6ImNvbXBhbmlvbiIsInVybCI6Imh0dHA6Ly9zdHVkaW8udGFpbDEyMzQudHMubmV0Ojc3NzciLCJuZXQiOiJ0YWlsbmV0IiwicHJpb3JpdHkiOjEwfSx7ImtpbmQiOiJjb21wYW5pb24iLCJ1cmwiOiJodHRwOi8vYmFkLmV4YW1wbGU6Nzc3NyIsIm5ldCI6InRhaWxuZXQiLCJwcmlvcml0eSI6NX0seyJraW5kIjoiaHR0cHMiLCJ1cmwiOiJodHRwczovL0JveC5FeGFtcGxlLm9yZzo0NDMifSx7ImtpbmQiOiJyZWxheSIsImJhc2UiOiJodHRwczovL2xpbmsuZHVzay5ib3QiLCJjaGFubmVsIjoiYWJjZGVmZ2gyMyIsInRva2VuIjoidG9rX2FiYy1ERUYiLCJrZXkiOiJCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjSEJ3Y0hCd2NIQndjIn1dfQ",
+  "parsed": {
+    "v": 2,
+    "workspace": {
+      "name": "Studio Mac",
+      "environmentId": "env-123",
+      "kind": "mac"
+    },
+    "grant": {
+      "id": "g1",
+      "secret": "s3cr3t-grant-value",
+      "expiresAt": 4102444800000,
+      "issuedAt": 4102444200000
+    },
+    "via": [
+      {
+        "kind": "https",
+        "url": "https://box.example.org"
+      },
+      {
+        "kind": "relay",
+        "base": "https://link.dusk.bot",
+        "channel": "abcdefgh23",
+        "token": "tok_abc-DEF",
+        "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+      },
+      {
+        "kind": "companion",
+        "url": "http://studio.tail1234.ts.net:7777",
+        "net": "tailnet",
+        "priority": 10
+      },
+      {
+        "kind": "companion",
+        "url": "http://192.168.1.20:7777",
+        "net": "lan",
+        "priority": 30
+      }
+    ]
+  },
+  "routes": [
+    {
+      "kind": "https",
+      "url": "https://box.example.org"
+    },
+    {
+      "kind": "relay",
+      "base": "https://link.dusk.bot",
+      "channel": "abcdefgh23",
+      "token": "tok_abc-DEF",
+      "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
+    },
+    {
+      "kind": "companion",
+      "url": "http://studio.tail1234.ts.net:7777",
+      "net": "tailnet",
+      "priority": 10
+    },
+    {
+      "kind": "companion",
+      "url": "http://192.168.1.20:7777",
+      "net": "lan",
+      "priority": 30
+    }
+  ],
+  "universal": {
+    "https://dusk.bot/m/pair#m=abc": "duskbot://pair?m=abc",
+    "https://dusk.bot/m/open?bot=b1": "duskbot://open?bot=b1"
+  },
+  "x25519": {
+    "phonePriv": "MC4CAQAwBQYDK2VuBCIEIPAQoRUOjWasUdxZ5xs2cOIAMQwwxMYQoh64XdjgTsBa",
+    "agentPub": "gUm-VKgHRKJEtLY8pYKDc3znRn-7ZHp3_aKVDeH3y2Q",
+    "channel": "qrstuvwx45",
+    "key": "l5XM-qSTPoB9m8c1fC4TvTWO8WJVUVt90GWuQ7zdhvs"
+  },
+  "frame": {
+    "key": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+    "channel": "qrstuvwx45",
+    "sealed": "kErc_zzBfElViojXR9PsQYvh5veAtTSVARXJc7_iAddFjTD35rqsxE2rvIafQgTEm17gU6Yb9xv4pRLz0SwoRFLa0aagYRl6LwFzH1TjqYWm3hSLPJtuOTCKcBlkZJ9nGpSp0qbnpArK740UK7bN1bJxntB97yLMzd733bs7uiYuM14pBwuHbRY"
+  },
+  "hkdf": {
+    "ikm": "input key",
+    "salt": "",
+    "info": "info",
+    "length": 42,
+    "out": "tUmLUkI1whO_9rOyPilqawSKqgbmt-7AoDxLXO_7yvVN2FZ619s75g5n"
+  }
+}
