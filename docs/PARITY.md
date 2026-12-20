@@ -33,6 +33,12 @@ Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.
 - `TeamFileChunkTest` checks the v2 binary header, UTF-8 ID byte length, big-endian offsets through 2^53 − 1, nonempty payloads and negotiated frame limits capped at 64 KiB.
 - JVM coverage only. Verify Ed25519 availability on the app's minimum Android API level before integration. The app may need a compatible security provider. WebRTC, flow control, live authentication, sync execution and host interoperability remain deferred.
 
+## Wave 2 slice 4 — Signal protocol v1
+
+- `SignalCodecTest` checks OpenBot v0.92 client hello and Team relay requests, both relay channels, server controls, unknown types, typed failures, the 64 KiB UTF-8 limit and the 256-session limit. Logging tests cover tokens, TURN credentials and relay grants.
+- Known messages reject extra fields. ICE URLs decode to lists and omitted capabilities become empty lists. Millisecond values use nonnegative safe integers and ICE line indices use nonnegative Kotlin integers.
+- JVM codec coverage only. Live signaling, resume and reconnect behavior, WebRTC, TURN refresh and encrypted Team relay transport remain unverified.
+
 ## Deferred work by wave
 
 | Wave | Open work and exit evidence |

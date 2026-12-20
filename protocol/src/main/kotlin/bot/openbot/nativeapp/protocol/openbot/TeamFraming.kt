@@ -5,6 +5,8 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
 sealed class ProtocolError(message: String) : IllegalArgumentException(message) {
+    class InvalidSignal : ProtocolError("Invalid Signal message")
+    class SignalOversize : ProtocolError("Signal message exceeds 64 KiB")
     class MissingFingerprint : ProtocolError("Missing SDP SHA-256 fingerprint")
     class InvalidFrame : ProtocolError("Invalid Team frame")
     class UnknownFrameType : ProtocolError("Unknown Team frame type")
@@ -12,6 +14,16 @@ sealed class ProtocolError(message: String) : IllegalArgumentException(message) 
 }
 
 data class TeamFileChunk(val transferId: String, val offset: Long, val bytes: ByteArray)
+
+private val jsonNumber = Regex("""-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?""")
+
+// kotlinx can preserve unquoted non-JSON literals even in strict JsonElement mode.
+internal fun JsonElement.hasValidLiterals(depth: Int = 0): Boolean = depth <= 256 && when (this) {
+    is JsonObject -> values.all { it.hasValidLiterals(depth + 1) }
+    is JsonArray -> all { it.hasValidLiterals(depth + 1) }
+    is JsonPrimitive -> isString || this === JsonNull || content == "true" || content == "false" ||
+        jsonNumber.matches(content)
+}
 
 object TeamFraming {
     const val VERSION = 2
@@ -28,7 +40,6 @@ object TeamFraming {
 
     private const val MAX_ID_LENGTH = 256
     private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
-    private val jsonNumber = Regex("""-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?""")
 
     fun decode(text: String): JsonObject {
         checkSize(text)
@@ -75,19 +86,6 @@ object TeamFraming {
         return TeamFileChunk(id, offset, frame.copyOfRange(payloadOffset, frame.size))
     }
 
-    // kotlinx can preserve unquoted non-JSON literals even in strict JsonElement mode.
-    private fun checkLiterals(value: JsonElement, depth: Int = 0) {
-        if (depth > 256) malformed()
-        when (value) {
-            is JsonObject -> value.values.forEach { checkLiterals(it, depth + 1) }
-            is JsonArray -> value.forEach { checkLiterals(it, depth + 1) }
-            is JsonPrimitive -> if (!value.isString && value !== JsonNull) {
-                val token = value.content
-                if (token != "true" && token != "false" && !jsonNumber.matches(token)) malformed()
-            }
-        }
-    }
-
     private fun JsonObject.fields(vararg allowed: String) {
         if (keys.any { it !in allowed }) malformed()
     }
@@ -115,7 +113,7 @@ object TeamFraming {
 
     private fun validate(frame: JsonElement): JsonObject {
         if (frame !is JsonObject || frame["version"] != JsonPrimitive(VERSION)) malformed()
-        checkLiterals(frame)
+        if (!frame.hasValidLiterals()) malformed()
         fun only(vararg names: String) = frame.fields("version", "type", *names)
         with(frame) {
             when (text("type")) {
