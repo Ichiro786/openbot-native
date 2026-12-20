@@ -49,7 +49,7 @@ internal fun AppModel.watchShareTargets(context: Context) {
                                     .setRank(rank)
                                     .setIntent(Intent(context, MainActivity::class.java)
                                         .setAction(Intent.ACTION_VIEW).putExtra(Intent.EXTRA_SHORTCUT_ID, bot.id))
-                                    .setIcon(IconCompat.createWithBitmap(Avatars.renderBitmap(bot.body, bot.color)))
+                                    .setIcon(IconCompat.createWithBitmap(Avatars.renderBitmap(context.resources, bot.body, bot.color)))
                                     .build()
                             }
                         val obsolete = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }
