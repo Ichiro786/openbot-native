@@ -39,7 +39,7 @@ Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.
 
 - `TeamAuthTest` covers v0.92 transcript ordering and JSON escaping, SDP SHA-256 fingerprint selection, canonical unpadded base64url, random nonces, raw Ed25519 public keys and signature tampering.
 - `TeamFileChunkTest` checks the v2 binary header, UTF-8 ID byte length, big-endian offsets through 2^53 − 1, nonempty payloads and negotiated frame limits capped at 64 KiB.
-- JVM coverage only. Verify Ed25519 availability on the app's minimum Android API level before integration. The app may need a compatible security provider. WebRTC, flow control, live authentication, sync execution and host interoperability remain deferred.
+- JVM coverage only. Verify Ed25519 availability on the app's minimum Android API level before integration. The app may need a compatible security provider. Live WebRTC verification, flow control, live authentication, sync execution and host interoperability remain deferred.
 
 ## Wave 2 slice 4 — Signal protocol v1
 
@@ -47,11 +47,16 @@ Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.
 - Known messages reject extra fields. ICE URLs decode to lists and omitted capabilities become empty lists. Millisecond values use nonnegative safe integers and ICE line indices use nonnegative Kotlin integers.
 - JVM codec coverage only. Live signaling, resume and reconnect behavior, WebRTC, TURN refresh and encrypted Team relay transport remain unverified.
 
+## Wave 2 slice 5 — native Team peer foundation
+
+- The Android app includes a data-only WebRTC offerer with ordered RPC, events and files channels, SDP fingerprints, ICE and channel callbacks. `TeamPeerTest` covers Signal ICE mapping, ordered labels, connection and ICE states, and delayed channel callbacks on the JVM.
+- Signal orchestration, candidate sequencing, Team authentication and backpressure remain deferred. Device tests must verify native initialization, direct and TURN connections, channel transfers and teardown against a live host.
+
 ## Deferred work by wave
 
 | Wave | Open work and exit evidence |
 |---|---|
-| 0–1 | Live onboarding and UI wiring, QR capture, email/company auth, protected session persistence, live binding and revocation checks, WebRTC peer, TURN, Team relay, authenticated RPC and sync, gap recovery, server isolation and cache. Wire home, pins, send, stop, retry, approvals, file round trips and notification taps. Prove restart, reconnect and revoke on two servers with overlapping IDs. |
+| 0–1 | Live onboarding and UI wiring, QR capture, email/company auth, protected session persistence, live binding and revocation checks, WebRTC peer integration and device verification, TURN refresh, Team relay, authenticated RPC and sync, gap recovery, server isolation and cache. Wire home, pins, send, stop, retry, approvals, file round trips and notification taps. Prove restart, reconnect and revoke on two servers with overlapping IDs. |
 | 2 | Complete the live transport and UI work above before channels, tasks, threads, side questions, drafts, mentions, reactions, queue edits, read state, search, folders, hidden and deleted chats, forms, plans, tools, rich messages, media capture, shares, voice, browser and desktop. Exercise offline edits, interrupted transfers and permission denial. |
 | 3 | Agent and channel creation, editing, backups, publishing, marketplace, models, usage, dashboard, library, tables, routines, workflow editor, versions, runs and hosted or local server setup. Verify owner, member and older-host behavior. |
 | 4 | Roles, invitations, transfer, providers, connectors, vault, billing, credits, purchases, profile, sessions, support, lock, privacy and customization below. Build missing pages with Dusknative M3 Expressive components. Check failed saves, cancellation, RTL and large text. |
