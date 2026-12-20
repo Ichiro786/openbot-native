@@ -16,12 +16,18 @@ Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.
 - **Fixture only.** One account, server, agent and conversation. Test pairing, scoped reads, message send, partial and final replay, single-use decisions and draft files. Replace with a host adapter before connecting the UI. Keep Dusk account, wire, relay, push, plugins and updater separate from OpenBot.
 - **Model and stills only.** AgentAvatar ports UTF-16 seed indexing, legacy goutte replacement, named shapes and flat suffix detection. PlushMascot renders the lilac body with idle, wide, wink and happy eyes. OpenBotAppearance adds a device schema with restrained defaults. No changes to existing avatar slots, storage or motion clocks.
 
+## Wave 2 slice 1 — deferred Wave 0/1 transport
+
+- `MobileConnectTest` covers pairing links, origin normalization, development HTTP limits, ticket syntax and optional paired host fields.
+- `TransportTest` uses fake credentials and local MockWebServer responses for redeem, returned binding equality, stored-session JSON validation, error redaction, bearer host listing, inline and fetched tickets, reuse, recreation, signal URL checks and best-effort session cleanup. These are protocol tests only. No live host or end-to-end identity has been verified.
+- Directory entries expose `devicePublicKey`; the paired host is checked against the pairing fingerprint (base64url-no-pad SHA-256 of the UTF-8 public-key string, per official `remoteHostFingerprint`). Host-key handover following remains deferred.
+
 ## Deferred work by wave
 
 | Wave | Open work and exit evidence |
 |---|---|
-| 0–1 | Real onboarding, QR and email, host binding, session creation and revocation, Team peer and relay, authenticated sync, gap recovery, server isolation and cache. Wire home, pins, send, stop, retry, approvals, file round trips and notification taps. Prove restart, reconnect and revoke on two servers with overlapping IDs. |
-| 2 | Channels, tasks, threads, side questions, drafts, mentions, reactions, queue edits, read state, search, folders, hidden and deleted chats, forms, plans, tools, rich messages, media capture, shares, voice, browser and desktop. Exercise offline edits, interrupted transfers and permission denial. |
+| 0–1 | Live onboarding and UI wiring, QR capture, email/company auth, protected session persistence, live binding and revocation checks, WebRTC peer, TURN, Team relay, authenticated RPC and sync, gap recovery, server isolation and cache. Wire home, pins, send, stop, retry, approvals, file round trips and notification taps. Prove restart, reconnect and revoke on two servers with overlapping IDs. |
+| 2 | Complete the live transport and UI work above before channels, tasks, threads, side questions, drafts, mentions, reactions, queue edits, read state, search, folders, hidden and deleted chats, forms, plans, tools, rich messages, media capture, shares, voice, browser and desktop. Exercise offline edits, interrupted transfers and permission denial. |
 | 3 | Agent and channel creation, editing, backups, publishing, marketplace, models, usage, dashboard, library, tables, routines, workflow editor, versions, runs and hosted or local server setup. Verify owner, member and older-host behavior. |
 | 4 | Roles, invitations, transfer, providers, connectors, vault, billing, credits, purchases, profile, sessions, support, lock, privacy and customization below. Build missing pages with Dusknative M3 Expressive components. Check failed saves, cancellation, RTL and large text. |
 | 5 | Sealed push, registration and rotation, live updates, background refresh, Needs You, Favorite Agents, Recent Chats, Routines and custom widgets, Wear, Auto, launcher actions and translations. Verify cold starts, locked taps, offline companions, callbacks, signed upgrades, ABI and Play builds. |
