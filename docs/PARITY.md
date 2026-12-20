@@ -22,6 +22,12 @@ Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.
 - `TransportTest` uses fake credentials and local MockWebServer responses for redeem, returned binding equality, stored-session JSON validation, error redaction, bearer host listing, inline and fetched tickets, reuse, recreation, signal URL checks and best-effort session cleanup. These are protocol tests only. No live host or end-to-end identity has been verified.
 - Directory entries expose `devicePublicKey`; the paired host is checked against the pairing fingerprint (base64url-no-pad SHA-256 of the UTF-8 public-key string, per official `remoteHostFingerprint`). Host-key handover following remains deferred.
 
+## Wave 2 slice 2 — Team protocol v2 JSON framing
+
+- `TeamFramingTest` covers RPC, auth, events, opaque sync controls and file control frames. It checks round trips, typed errors, field shapes, safe integers, the 256-entry sync limit, file size and the 2 MiB UTF-8 boundary in both directions.
+- Local assumptions pending host verification include a 256 UTF-16 code unit limit for identifiers and operations, object-valued compatibility client metadata, numeric statuses and a nesting depth limit of 256.
+- `TeamFileChunk` is a model only. The binary header, WebRTC peer and flow control, auth transcript, sync execution and live interoperability remain deferred.
+
 ## Deferred work by wave
 
 | Wave | Open work and exit evidence |
