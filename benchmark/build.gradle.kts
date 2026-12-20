@@ -6,7 +6,7 @@ plugins {
 // Macrobenchmarks for the chat-open path: `./gradlew :benchmark:connectedBenchmarkAndroidTest` on a phone (or an
 // emulator, for relative numbers) with the benchmark build paired to a workspace once. See docs/native-android/PERF.md.
 android {
-    namespace = "bot.dusk.nativeapp.benchmark"
+    namespace = "bot.openbot.nativeapp.benchmark"
     compileSdk = 36
 
     defaultConfig {

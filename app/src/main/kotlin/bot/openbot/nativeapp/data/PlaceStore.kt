@@ -1,0 +1,107 @@
+package bot.openbot.nativeapp.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import bot.openbot.nativeapp.protocol.Codec
+import bot.openbot.nativeapp.protocol.Outbox
+import bot.openbot.nativeapp.protocol.Snapshot
+import bot.openbot.nativeapp.protocol.WireJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonObject
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** What a workspace keeps on the phone between launches: its last conversations, to show while it wakes, and the messages waiting for it. */
+interface PlaceStore {
+    suspend fun snapshot(): Snapshot?
+    suspend fun saveSnapshot(snapshot: Snapshot)
+    suspend fun outbox(): Outbox
+    suspend fun saveOutbox(outbox: Outbox)
+    suspend fun clear()
+    suspend fun connectionLog(): String? = null
+    suspend fun saveConnectionLog(text: String) {}
+}
+
+/**
+ * Each place's files, sealed with an AES key that never leaves the Android Keystore, in no-backup storage: chats and
+ * unsent messages stay on this phone.
+ */
+class SealedPlaceStore(context: Context, placeId: String) : PlaceStore {
+    private val dir = File(context.noBackupFilesDir, "places/" + Codec.sha256(placeId.toByteArray()).joinToString("") { "%02x".format(it) }.take(32))
+    private val lock = Mutex()
+
+    // Parsing and writing out the kept workspace are the biggest single pieces of work at a cold start: off the main thread.
+    override suspend fun snapshot(): Snapshot? = read("snapshot.bin")?.let { text ->
+        withContext(Dispatchers.Default) { traced("dusk.snapshot.parse") { runCatching { Snapshot.from(WireJson.parseToJsonElement(text).jsonObject) }.getOrNull() } }
+    }
+
+    override suspend fun saveSnapshot(snapshot: Snapshot) = write("snapshot.bin", withContext(Dispatchers.Default) { snapshot.toJson().toString() })
+
+    override suspend fun outbox(): Outbox = read("outbox.bin").let { withContext(Dispatchers.Default) { Outbox.decode(it) } }
+
+    override suspend fun saveOutbox(outbox: Outbox) = if (outbox.isEmpty) remove("outbox.bin") else write("outbox.bin", outbox.encode())
+
+    override suspend fun connectionLog(): String? = read("log.bin")
+
+    override suspend fun saveConnectionLog(text: String) = write("log.bin", text)
+
+    override suspend fun clear() = lock.withLock { withContext(Dispatchers.IO) { dir.deleteRecursively(); Unit } }
+
+    private suspend fun read(name: String): String? = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val file = File(dir, name)
+            if (!file.exists()) return@withContext null
+            runCatching { String(open(file.readBytes())) }.getOrNull()
+        }
+    }
+
+    private suspend fun write(name: String, text: String) = lock.withLock {
+        withContext(Dispatchers.IO) {
+            dir.mkdirs()
+            val temp = File(dir, "$name.tmp")
+            temp.writeBytes(seal(text.toByteArray()))
+            java.nio.file.Files.move(temp.toPath(), File(dir, name).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            Unit
+        }
+    }
+
+    private suspend fun remove(name: String) = lock.withLock { withContext(Dispatchers.IO) { File(dir, name).delete(); Unit } }
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    private fun seal(plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        return cipher.iv + cipher.doFinal(plain)
+    }
+
+    private fun open(raw: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12))
+        return cipher.doFinal(raw, 12, raw.size - 12)
+    }
+
+    private companion object {
+        const val ALIAS = "dusk.places.v1"
+    }
+}

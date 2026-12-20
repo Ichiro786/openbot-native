@@ -1,6 +1,6 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <share-target android:targetClass="bot.dusk.nativeapp.MainActivity">
+    <share-target android:targetClass="bot.openbot.nativeapp.MainActivity">
         <data android:mimeType="*/*" />
-        <category android:name="bot.dusk.SHARE" />
+        <category android:name="bot.openbot.nativeapp.SHARE" />
     </share-target>
 </shortcuts>

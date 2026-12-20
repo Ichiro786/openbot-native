@@ -37,17 +37,17 @@ jobs:
           version=$(sed -n 's/^ *versionName = "\([0-9.]*\)".*/\1/p' app/build.gradle.kts)
           test -n "$version"
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/Dusknative-$version-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/OpenBotNative-$version-debug.apk"
 
       - name: Configure release push
         if: github.event_name == 'workflow_dispatch'
         env:
-          DUSK_FCM_APP_ID: ${{ secrets.DUSK_FCM_APP_ID || vars.DUSK_FCM_APP_ID }}
-          DUSK_FCM_API_KEY: ${{ secrets.DUSK_FCM_API_KEY || vars.DUSK_FCM_API_KEY }}
-          DUSK_FCM_PROJECT_ID: ${{ secrets.DUSK_FCM_PROJECT_ID || vars.DUSK_FCM_PROJECT_ID }}
-          DUSK_FCM_SENDER_ID: ${{ secrets.DUSK_FCM_SENDER_ID || vars.DUSK_FCM_SENDER_ID }}
+          OPENBOT_NATIVE_FCM_APP_ID: ${{ secrets.OPENBOT_NATIVE_FCM_APP_ID || vars.OPENBOT_NATIVE_FCM_APP_ID }}
+          OPENBOT_NATIVE_FCM_API_KEY: ${{ secrets.OPENBOT_NATIVE_FCM_API_KEY || vars.OPENBOT_NATIVE_FCM_API_KEY }}
+          OPENBOT_NATIVE_FCM_PROJECT_ID: ${{ secrets.OPENBOT_NATIVE_FCM_PROJECT_ID || vars.OPENBOT_NATIVE_FCM_PROJECT_ID }}
+          OPENBOT_NATIVE_FCM_SENDER_ID: ${{ secrets.OPENBOT_NATIVE_FCM_SENDER_ID || vars.OPENBOT_NATIVE_FCM_SENDER_ID }}
         run: |
-          keys=(DUSK_FCM_APP_ID DUSK_FCM_API_KEY DUSK_FCM_PROJECT_ID DUSK_FCM_SENDER_ID)
+          keys=(OPENBOT_NATIVE_FCM_APP_ID OPENBOT_NATIVE_FCM_API_KEY OPENBOT_NATIVE_FCM_PROJECT_ID OPENBOT_NATIVE_FCM_SENDER_ID)
           count=0
           for key in "${keys[@]}"; do
             if [[ -n "${!key}" ]]; then
@@ -69,35 +69,35 @@ jobs:
         id: key
         if: github.event_name == 'workflow_dispatch'
         env:
-          KEYSTORE_BASE64: ${{ secrets.DUSK_ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.DUSK_ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.DUSK_ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.DUSK_ANDROID_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            echo "DUSK_ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "OPENBOT_NATIVE_ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No release signing secrets (DUSK_ANDROID_KEYSTORE_BASE64, DUSK_ANDROID_KEYSTORE_PASSWORD, DUSK_ANDROID_KEY_ALIAS, DUSK_ANDROID_KEY_PASSWORD): the release APK is unsigned and must be signed before it installs."
+            echo "::warning::No release signing secrets (OPENBOT_NATIVE_ANDROID_KEYSTORE_BASE64, OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD, OPENBOT_NATIVE_ANDROID_KEY_ALIAS, OPENBOT_NATIVE_ANDROID_KEY_PASSWORD): the release APK is unsigned and must be signed before it installs."
           fi
       - name: Build release APKs (arm64-v8a + armeabi-v7a) and signed Play bundle
         if: github.event_name == 'workflow_dispatch'
         env:
-          DUSK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.DUSK_ANDROID_KEYSTORE_PASSWORD }}
-          DUSK_ANDROID_KEY_ALIAS: ${{ secrets.DUSK_ANDROID_KEY_ALIAS }}
-          DUSK_ANDROID_KEY_PASSWORD: ${{ secrets.DUSK_ANDROID_KEY_PASSWORD }}
+          OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD }}
+          OPENBOT_NATIVE_ANDROID_KEY_ALIAS: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEY_ALIAS }}
+          OPENBOT_NATIVE_ANDROID_KEY_PASSWORD: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEY_PASSWORD }}
         run: |
           version=$(sed -n 's/^ *versionName = "\([0-9.]*\)".*/\1/p' app/build.gradle.kts)
           test -n "$version"
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a; do
-            ./gradlew :app:assembleRelease -PduskReleaseAbi="$abi"
+            ./gradlew :app:assembleRelease -PopenbotNativeReleaseAbi="$abi"
             if [ "${{ steps.key.outputs.signed }}" = true ]; then
-              cp app/build/outputs/apk/release/app-release.apk "dist/Dusknative-$version-release-$abi.apk"
+              cp app/build/outputs/apk/release/app-release.apk "dist/OpenBotNative-$version-release-$abi.apk"
             else
-              cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/Dusknative-$version-release-$abi-UNSIGNED.apk"
+              cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/OpenBotNative-$version-release-$abi-UNSIGNED.apk"
             fi
           done
           if [ "${{ steps.key.outputs.signed }}" = true ]; then
@@ -109,7 +109,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && steps.key.outputs.signed == 'true'
         with:
-          name: Dusknative-play-signed
+          name: OpenBotNative-play-signed
           path: |
             app/build/outputs/bundle/play/app-play.aab
             app/build/outputs/mapping/play/mapping.txt
@@ -119,10 +119,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          if [ "${{ steps.key.outputs.signed }}" = true ]; then name=Dusknative-release-apks
-          else name=Dusknative-release-apks-UNSIGNED; fi
+          if [ "${{ steps.key.outputs.signed }}" = true ]; then name=OpenBotNative-release-apks
+          else name=OpenBotNative-release-apks-UNSIGNED; fi
           for abi in arm64-v8a armeabi-v7a; do
-            apk=$(ls dist/Dusknative-*-release-$abi*.apk)
+            apk=$(ls dist/OpenBotNative-*-release-$abi*.apk)
             test -f "$apk"
             if [ "${{ steps.key.outputs.signed }}" = true ]; then
               "$tools/apksigner" verify --print-certs "$apk" | grep -v -i "sha-1"
@@ -180,7 +180,7 @@ jobs:
           disable-animations: false
           script: |
             adb shell settings put secure show_ime_with_hard_keyboard 1
-            ./gradlew :app:connectedDebugAndroidTest -PtestMotion -Pandroid.testInstrumentationRunnerArguments.offlineFixture=true -Pandroid.testInstrumentationRunnerArguments.class=bot.dusk.nativeapp.ChatBackTest,bot.dusk.nativeapp.ComposerKeyboardTest,bot.dusk.nativeapp.AccessibilityTest,bot.dusk.nativeapp.CallServiceTest,bot.dusk.nativeapp.AttachmentUiTest,bot.dusk.nativeapp.ChatPartsUiTest,bot.dusk.nativeapp.GenUiUiTest,bot.dusk.nativeapp.PairUiTest,bot.dusk.nativeapp.ContainerBackTest,bot.dusk.nativeapp.Updates0246UiTest
+            ./gradlew :app:connectedDebugAndroidTest -PtestMotion -Pandroid.testInstrumentationRunnerArguments.offlineFixture=true -Pandroid.testInstrumentationRunnerArguments.class=bot.openbot.nativeapp.ChatBackTest,bot.openbot.nativeapp.ComposerKeyboardTest,bot.openbot.nativeapp.AccessibilityTest,bot.openbot.nativeapp.CallServiceTest,bot.openbot.nativeapp.AttachmentUiTest,bot.openbot.nativeapp.ChatPartsUiTest,bot.openbot.nativeapp.GenUiUiTest,bot.openbot.nativeapp.PairUiTest,bot.openbot.nativeapp.ContainerBackTest,bot.openbot.nativeapp.Updates0246UiTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:

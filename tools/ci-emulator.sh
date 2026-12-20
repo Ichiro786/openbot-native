@@ -3,7 +3,7 @@
 # the screenshots they took.
 set -uo pipefail
 apk_dir="$1"; out="$2"; link_file="$3"; baseline="${4:-}"; upgrade_link="${5:-}"
-pkg=bot.dusk.nativeapp.debug
+pkg=bot.openbot.nativeapp.debug
 mkdir -p "$out"
 adb wait-for-device
 adb shell settings put global window_animation_scale 0
@@ -34,13 +34,13 @@ adb install -r -g "$apk_dir/app-debug.apk" >> "$out/upgrade.txt" 2>&1 || { cat "
 adb install -r -g "$apk_dir/app-debug-androidTest.apk"
 runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
 if [ -n "$from" ]; then
-  adb shell am instrument -w -r -e class bot.dusk.nativeapp.UpgradeTest -e upgradedFrom "$from" "$runner" | tee -a "$out/upgrade.txt"
+  adb shell am instrument -w -r -e class bot.openbot.nativeapp.UpgradeTest -e upgradedFrom "$from" "$runner" | tee -a "$out/upgrade.txt"
   grep -q "^OK (1 test)" "$out/upgrade.txt" || { cp "$out/upgrade.txt" "$out/instrument.txt"; exit 1; }
 fi
 link=$(python3 -c "import base64,sys; print(base64.urlsafe_b64encode(open(sys.argv[1]).read().strip().encode()).decode().rstrip('='))" "$link_file")
-adb shell am instrument -w -r -e notClass bot.dusk.nativeapp.UpgradeTest,bot.dusk.nativeapp.MotionTest -e pairLinkB64 "$link" "$runner" | tee "$out/instrument.txt"
+adb shell am instrument -w -r -e notClass bot.openbot.nativeapp.UpgradeTest,bot.openbot.nativeapp.MotionTest -e pairLinkB64 "$link" "$runner" | tee "$out/instrument.txt"
 if grep -q "^OK (" "$out/instrument.txt"; then
-  adb shell am instrument -w -r -e class bot.dusk.nativeapp.MotionTest "$runner" | tee "$out/motion.txt"
+  adb shell am instrument -w -r -e class bot.openbot.nativeapp.MotionTest "$runner" | tee "$out/motion.txt"
   sed -n 's/^INSTRUMENTATION_STATUS: frames=//p' "$out/motion.txt" | tr -d '\r' > "$out/frames.txt"
   cat "$out/motion.txt" >> "$out/instrument.txt"
 fi
@@ -56,9 +56,9 @@ adb logcat -d > "$out/logcat.txt" || true
   echo "== focus"
   adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -5
   echo "== browser requests the app sent (debug build)"
-  grep -F "bot.dusk.browser" "$out/logcat.txt" | tail -80
+  grep -F "bot.openbot.nativeapp.browser" "$out/logcat.txt" | tail -80
   echo "== app and test log"
-  grep -E "AndroidRuntime|TestRunner|bot\.dusk|InputMethod|ImeTracker" "$out/logcat.txt" | tail -120
+  grep -E "AndroidRuntime|TestRunner|bot\.openbot|InputMethod|ImeTracker" "$out/logcat.txt" | tail -120
 } > "$out/diagnostics.txt" 2>&1
 grep -q "FAILURES!!!\|INSTRUMENTATION_FAILED\|Process crashed" "$out/instrument.txt" && exit 1
 grep -q "^OK (" "$out/instrument.txt"
