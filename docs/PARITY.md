@@ -26,7 +26,12 @@ Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.
 
 - `TeamFramingTest` covers RPC, auth, events, opaque sync controls and file control frames. It checks round trips, typed errors, field shapes, safe integers, the 256-entry sync limit, file size and the 2 MiB UTF-8 boundary in both directions.
 - Local assumptions pending host verification include a 256 UTF-16 code unit limit for identifiers and operations, object-valued compatibility client metadata, numeric statuses and a nesting depth limit of 256.
-- `TeamFileChunk` is a model only. The binary header, WebRTC peer and flow control, auth transcript, sync execution and live interoperability remain deferred.
+
+## Wave 2 slice 3 — Team authentication and binary chunks
+
+- `TeamAuthTest` covers v0.92 transcript ordering and JSON escaping, SDP SHA-256 fingerprint selection, canonical unpadded base64url, random nonces, raw Ed25519 public keys and signature tampering.
+- `TeamFileChunkTest` checks the v2 binary header, UTF-8 ID byte length, big-endian offsets through 2^53 − 1, nonempty payloads and negotiated frame limits capped at 64 KiB.
+- JVM coverage only. Verify Ed25519 availability on the app's minimum Android API level before integration. The app may need a compatible security provider. WebRTC, flow control, live authentication, sync execution and host interoperability remain deferred.
 
 ## Deferred work by wave
 
