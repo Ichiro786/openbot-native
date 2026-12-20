@@ -1,0 +1,359 @@
+package bot.openbot.nativeapp.data.openbot
+
+import android.content.Context
+import bot.openbot.nativeapp.data.openbot.TeamPeer.Channel
+import bot.openbot.nativeapp.protocol.openbot.*
+import bot.openbot.nativeapp.protocol.openbot.SignalMessage.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+import okhttp3.*
+import okio.ByteString
+import java.io.Closeable
+import java.io.IOException
+import java.security.KeyPair
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal interface ConnectionPeer {
+    fun applyAnswer(sdp: String)
+    fun addIceCandidate(candidate: IceCandidate)
+    fun sendText(channel: Channel, text: String)
+    fun dispose()
+}
+
+enum class ConnectionError {
+    BOOTSTRAP, NETWORK, GO_AWAY, SESSION_ENDED, PEER, PROTOCOL, AUTH, NOT_AUTHENTICATED, CLOSED, TIMEOUT, RPC,
+    AUTHENTICATION_REQUIRED, INVALID_MESSAGE, HOST_UNAVAILABLE, HOST_BUSY, PERMISSION_DENIED, RATE_LIMITED,
+    SESSION_REVOKED, PROTOCOL_ERROR,
+}
+
+class ConnectionFailure(val error: ConnectionError) : IOException(error.name)
+
+/** One logical session. Callbacks run serially off the UI thread and must return promptly. */
+class OpenBotConnection internal constructor(
+    private val session: AccountSession,
+    private val hostId: String,
+    private val hostPublicKeyPem: String,
+    private val identity: KeyPair,
+    private val callback: Callback,
+    client: OkHttpClient,
+    private val sockets: WebSocket.Factory,
+    private val createPeer: (Ready, TeamPeer.Callback) -> ConnectionPeer,
+    private val dispatcher: CoroutineDispatcher,
+    private val now: () -> Long,
+) : Closeable {
+    constructor(
+        context: Context, session: AccountSession, hostId: String, hostPublicKeyPem: String,
+        identity: KeyPair, callback: Callback, client: OkHttpClient = OkHttpClient(),
+    ) : this(session, hostId, hostPublicKeyPem, identity, callback, client,
+        client.newBuilder().followRedirects(false).build(),
+        peerFactory(context.applicationContext), Dispatchers.IO.limitedParallelism(1), System::currentTimeMillis)
+
+    interface Callback {
+        fun onAuthenticated()
+        fun onEvent(frame: JsonObject)
+        fun onFile(frame: JsonObject)
+        fun onChunk(chunk: TeamFileChunk)
+        fun onError(error: ConnectionError)
+    }
+
+    private val directory = RemoteDirectory(session, client)
+    private val scope = CoroutineScope(dispatcher)
+    private val closed = AtomicBoolean()
+    private var started = false
+    private var active: Attempt? = null
+    private var resume: String? = null
+    private var retries = 0
+    private val pem = TeamAuth.encodePublicKeyPem(identity.public)
+    private lateinit var hostKey: String
+
+    fun connect() {
+        scope.launch {
+            if (started || closed.get()) return@launch
+            started = true
+            try {
+                if (session.binding.hostId == hostId)
+                    require(remoteHostFingerprint(hostPublicKeyPem) == session.binding.fingerprint)
+                hostKey = TeamAuth.base64Url(TeamAuth.rawPublicKey(TeamAuth.decodePublicKeyPem(hostPublicKeyPem)))
+            } catch (_: Exception) {
+                return@launch finish(ConnectionError.AUTH)
+            }
+            open(null)
+        }
+    }
+
+    private fun open(previous: Bootstrap?) {
+        if (closed.get()) return
+        try {
+            val ticket = previous?.takeIf { it.expiresAt > now() }
+                ?: directory.createBootstrap(hostId, pem, previous?.sessionId)
+            if (closed.get()) return
+            if (ticket.sessionId != previous?.sessionId) resume = null
+            if (ticket.expiresAt <= now()) return finish(ConnectionError.BOOTSTRAP)
+            val attempt = Attempt(ticket)
+            active = attempt
+            attempt.start()
+        } catch (_: TransportError.Network) {
+            retry(previous, ConnectionError.NETWORK)
+        } catch (_: Exception) {
+            finish(ConnectionError.BOOTSTRAP)
+        }
+    }
+
+    private fun retry(ticket: Bootstrap?, reason: ConnectionError, withinMs: Long = Long.MAX_VALUE) {
+        if (retries >= 1) return finish(reason)
+        active?.dispose(reason)
+        active = null
+        val wait = minOf(250L shl retries++, 5_000L, withinMs)
+        scope.launch {
+            delay(wait)
+            open(ticket)
+        }
+    }
+
+    private fun finish(error: ConnectionError) {
+        if (closed.compareAndSet(false, true)) {
+            shutdown(error)
+            callback.onError(error)
+        }
+    }
+
+    private fun shutdown(error: ConnectionError) {
+        active?.dispose(error)
+        active = null
+        resume = null
+        scope.cancel()
+    }
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) scope.launch { shutdown(ConnectionError.CLOSED) }
+    }
+
+    suspend fun request(operation: String, payload: JsonElement, timeoutMillis: Long = 30_000): JsonElement =
+        withContext(dispatcher) {
+            require(timeoutMillis > 0)
+            if (closed.get()) throw ConnectionFailure(ConnectionError.CLOSED)
+            val attempt = active?.takeIf { it.authenticated }
+                ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
+            val id = TeamAuth.randomNonce(16)
+            val reply = CompletableDeferred<JsonElement>()
+            attempt.pending[id] = reply
+            try {
+                attempt.send("request") {
+                    put("requestId", id)
+                    put("operation", operation)
+                    put("payload", payload)
+                }
+                withTimeoutOrNull(timeoutMillis) { reply.await() } ?: throw ConnectionFailure(ConnectionError.TIMEOUT)
+            } catch (_: ProtocolError) {
+                throw ConnectionFailure(ConnectionError.PROTOCOL)
+            } finally {
+                attempt.pending.remove(id)
+            }
+        }
+
+    private inner class Attempt(val ticket: Bootstrap) : WebSocketListener(), TeamPeer.Callback {
+        private lateinit var socket: WebSocket
+        private var peer: ConnectionPeer? = null
+        private lateinit var id: String
+        private val localIce = mutableListOf<IceCandidate>()
+        private val remoteIce = mutableListOf<IceCandidate>()
+        private var localFingerprint: String? = null
+        private var remoteFingerprint: String? = null
+        private var answering = false
+        private var rpcOpen = false
+        private var nonce: String? = null
+        private var hostNonce: String? = null
+        private val events = ArrayDeque<Pair<JsonObject, Int>>()
+        private var eventBytes = 0
+        val pending = mutableMapOf<String, CompletableDeferred<JsonElement>>()
+        var authenticated = false
+            private set
+
+        fun start() {
+            socket = sockets.newWebSocket(Request.Builder().url(ticket.signalUrl).build(), this)
+            // OkHttp queues messages until the upgrade completes.
+            signal(Hello(ticket.ticket, resume))
+        }
+
+        fun dispose(reason: ConnectionError) {
+            if (::socket.isInitialized) socket.cancel()
+            peer?.dispose()
+            pending.values.forEach { it.completeExceptionally(ConnectionFailure(reason)) }
+            pending.clear()
+            events.clear()
+        }
+
+        private fun post(action: () -> Unit) {
+            scope.launch {
+                if (closed.get() || active !== this@Attempt) return@launch
+                try {
+                    action()
+                } catch (_: Exception) {
+                    finish(ConnectionError.PROTOCOL)
+                }
+            }
+        }
+
+        private fun signal(message: Client): Boolean {
+            if (socket.send(SignalCodec.encode(message))) return true
+            retry(ticket, ConnectionError.NETWORK)
+            return false
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+            post { retry(ticket, ConnectionError.NETWORK) }
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) =
+            post { retry(ticket, ConnectionError.NETWORK) }
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
+            post { retry(ticket, ConnectionError.NETWORK) }
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) = post { finish(ConnectionError.PROTOCOL) }
+        override fun onMessage(webSocket: WebSocket, text: String) = post {
+            val message = SignalCodec.decode(text)
+            if (message is ChannelRelay && (message.channel != "team" || !matches(message.connectionId))) return@post
+            when (message) {
+                is HostWaiting -> resume = message.resumeToken
+                is Ready -> {
+                    check(peer == null)
+                    id = requireNotNull(message.connectionId)
+                    resume = message.resumeToken
+                    peer = createPeer(message, this)
+                }
+                is Answer -> {
+                    check(localFingerprint != null && !answering)
+                    answering = true
+                    peer!!.applyAnswer(message.sdp)
+                }
+                is IceCandidate -> if (remoteFingerprint == null) {
+                    check(remoteIce.size < 256)
+                    remoteIce += message
+                } else peer!!.addIceCandidate(message)
+                is Disconnect -> if (matches(message.connectionId)) retry(ticket, ConnectionError.PEER)
+                is GoAway -> retry(ticket, ConnectionError.GO_AWAY, message.withinMs)
+                is SessionsEnded -> if (ticket.sessionId in message.sessionIds) finish(ConnectionError.SESSION_ENDED)
+                is SignalError -> if (message.connectionId == null || matches(message.connectionId)) {
+                    finish(ConnectionError.valueOf(message.code.uppercase()))
+                }
+                else -> Unit
+            }
+        }
+
+        private fun matches(connectionId: String?) = ::id.isInitialized && connectionId == id
+
+        override fun onLocalOffer(sdp: String, fingerprint: String) = post {
+            check(localFingerprint == null)
+            localFingerprint = fingerprint
+            if (!signal(Offer(id, "team", sdp))) return@post
+            for (candidate in localIce) if (!signal(candidate)) return@post
+            localIce.clear()
+        }
+
+        override fun onIceCandidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int) = post {
+            val ice = IceCandidate(id, "team", candidate, sdpMid, sdpMLineIndex)
+            if (localFingerprint == null) localIce += ice else signal(ice)
+        }
+
+        override fun onAnswerApplied(fingerprint: String) = post {
+            check(answering && remoteFingerprint == null)
+            remoteFingerprint = fingerprint
+            remoteIce.forEach(peer!!::addIceCandidate)
+            remoteIce.clear()
+            authenticate()
+        }
+
+        override fun onConnectionState(state: TeamPeer.State) = post {
+            if (state == TeamPeer.State.FAILED || state == TeamPeer.State.CLOSED) retry(ticket, ConnectionError.PEER)
+        }
+        override fun onIceState(state: TeamPeer.State) = onConnectionState(state)
+        override fun onClose(channel: Channel) = post { retry(ticket, ConnectionError.PEER) }
+        override fun onError(error: PeerError) = post { retry(ticket, ConnectionError.PEER) }
+        override fun onBufferedAmount(channel: Channel, bytes: Long) = Unit
+        override fun onOpen(channel: Channel) = post {
+            if (channel == Channel.RPC) {
+                rpcOpen = true
+                authenticate()
+            }
+        }
+
+        fun send(type: String, fields: JsonObjectBuilder.() -> Unit) {
+            peer!!.sendText(Channel.RPC, TeamFraming.encode(buildJsonObject {
+                put("version", TeamFraming.VERSION)
+                put("type", type)
+                fields()
+            }))
+        }
+
+        private fun transcript(host: String?) = TeamAuth.transcript(hostId, ticket.sessionId, ticket.ticket,
+            pem, nonce!!, host, localFingerprint!!, remoteFingerprint!!)
+
+        private fun authenticate() {
+            if (!rpcOpen || remoteFingerprint == null || nonce != null) return
+            nonce = TeamAuth.randomNonce(32)
+            send("auth-init") {
+                put("ticket", ticket.ticket)
+                put("clientPublicKey", pem)
+                put("clientNonce", nonce)
+                put("signature", TeamAuth.sign(identity.private, transcript(null)))
+            }
+        }
+
+        override fun onBinary(channel: Channel, bytes: ByteArray) = post {
+            if (authenticated && channel == Channel.FILES) callback.onChunk(TeamFraming.decodeChunk(bytes))
+        }
+
+        override fun onText(channel: Channel, text: String) = post {
+            if (channel == Channel.FILES && !authenticated) return@post
+            val frame = TeamFraming.decode(text)
+            val type = frame.value("type")
+            when (channel) {
+                Channel.RPC -> rpc(type, frame)
+                Channel.EVENTS -> {
+                    check(type == "event" || type.startsWith("event-"))
+                    if (authenticated) callback.onEvent(frame) else {
+                        val size = text.encodeToByteArray().size
+                        while (events.size >= 256 || eventBytes + size > TeamFraming.BUFFERED_HIGH_BYTES)
+                            eventBytes -= events.removeFirst().second
+                        events.addLast(frame to size)
+                        eventBytes += size
+                    }
+                }
+                Channel.FILES -> {
+                    check(type.startsWith("file-"))
+                    callback.onFile(frame)
+                }
+            }
+        }
+
+        private fun rpc(type: String, frame: JsonObject) {
+            if (type == "response" && authenticated) {
+                val reply = pending.remove(frame.value("requestId")) ?: return
+                val result = frame["result"]
+                if (result != null) reply.complete(result)
+                else reply.completeExceptionally(ConnectionFailure(ConnectionError.RPC))
+                return
+            }
+            if (authenticated || nonce == null || frame["clientNonce"] != JsonPrimitive(nonce))
+                return finish(ConnectionError.AUTH)
+            val host = frame.value("hostNonce")
+            when {
+                type == "auth-ready" && hostNonce == null && TeamAuth.verify(hostKey, transcript(host), frame.value("signature")) -> {
+                    hostNonce = host
+                    send("auth-complete") {
+                        put("clientNonce", nonce)
+                        put("hostNonce", host)
+                    }
+                }
+                type == "auth-confirmed" && hostNonce == host -> {
+                    authenticated = true
+                    callback.onAuthenticated()
+                    while (events.isNotEmpty() && !closed.get()) callback.onEvent(events.removeFirst().first)
+                }
+                else -> finish(ConnectionError.AUTH)
+            }
+        }
+    }
+}
+
+private fun JsonObject.value(key: String) = getValue(key).jsonPrimitive.content
+
+private fun peerFactory(context: Context): (Ready, TeamPeer.Callback) -> ConnectionPeer =
+    { ready, callback -> TeamPeer(callback).apply { createOffer(context, ready) } }

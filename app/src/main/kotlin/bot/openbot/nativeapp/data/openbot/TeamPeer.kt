@@ -31,7 +31,7 @@ enum class PeerError { SETUP, OFFER, ANSWER, ICE, CHANNEL, SEND, DISPOSE }
 /** One offerer. Operations and callbacks are asynchronous on the shared peer worker.
  * Keep callbacks short. Apply remote ICE after onAnswerApplied. Dispose on teardown.
  */
-class TeamPeer(private val callback: Callback) {
+class TeamPeer(private val callback: Callback) : ConnectionPeer {
     enum class Channel(val label: String) {
         RPC(TeamFraming.RPC_CHANNEL), EVENTS(TeamFraming.EVENTS_CHANNEL), FILES(TeamFraming.FILES_CHANNEL);
 
@@ -114,7 +114,7 @@ class TeamPeer(private val callback: Callback) {
         }
     }
 
-    fun applyAnswer(sdp: String) = post(PeerError.ANSWER) {
+    override fun applyAnswer(sdp: String) = post(PeerError.ANSWER) {
         val fingerprint = TeamAuth.fingerprint(sdp)
         peer.setRemoteDescription(DescriptionObserver(PeerError.ANSWER) {
             callback.onAnswerApplied(fingerprint)
@@ -131,13 +131,13 @@ class TeamPeer(private val callback: Callback) {
         override fun onSetFailure(reason: String) = onCreateFailure(reason)
     }
 
-    fun addIceCandidate(candidate: SignalMessage.IceCandidate) = post(PeerError.ICE) {
+    override fun addIceCandidate(candidate: SignalMessage.IceCandidate) = post(PeerError.ICE) {
         require(candidate.channel == "team")
         // A data-only offer has a single application media section.
         check(peer.addIceCandidate(IceCandidate(candidate.sdpMid, candidate.sdpMLineIndex ?: 0, candidate.candidate)))
     }
 
-    fun sendText(channel: Channel, text: String) = send(channel, text.encodeToByteArray(), false)
+    override fun sendText(channel: Channel, text: String) = send(channel, text.encodeToByteArray(), false)
     fun sendBinary(channel: Channel, bytes: ByteArray) = send(channel, bytes.copyOf(), true)
 
     private fun send(channel: Channel, bytes: ByteArray, binary: Boolean) = post(PeerError.SEND) {
@@ -206,7 +206,7 @@ class TeamPeer(private val callback: Callback) {
         override fun onRenegotiationNeeded() = Unit
     }
 
-    fun dispose() {
+    override fun dispose() {
         if (!disposed.compareAndSet(false, true)) return
         worker.execute {
             for (data in channels.values) {

@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TeamAuthTest {
+    @Test fun pemUsesEd25519SpkiAndRejectsOtherEncodings() {
+        val key = TeamAuth.generateKeyPair().public
+        val body = java.util.Base64.getEncoder().encodeToString(key.encoded)
+        val pem = "-----BEGIN PUBLIC KEY-----\n$body\n-----END PUBLIC KEY-----\n"
+        assertEquals(pem, TeamAuth.encodePublicKeyPem(key))
+        for (valid in listOf(pem, pem.trimEnd(), pem.replace("\n", "\r\n"))) {
+            assertArrayEquals(key.encoded, TeamAuth.decodePublicKeyPem(valid).encoded)
+        }
+        for (bad in listOf(pem.replace("PUBLIC", "PRIVATE"), pem + pem, pem.replace(body, body.drop(4)),
+            pem.replace(body, "AAAA" + body.drop(4)), pem.replace("=\n", "\n"))) {
+            assertThrows(IllegalArgumentException::class.java) { TeamAuth.decodePublicKeyPem(bad) }
+        }
+    }
+
     @Test fun transcriptMatchesStringify() {
         assertEquals(
             """["openbot-team-v2-auth","h","s","a\"\\/\b\f\n\r\t\u000b\u001f","k","c","","é😀","x\ud800"]""",
