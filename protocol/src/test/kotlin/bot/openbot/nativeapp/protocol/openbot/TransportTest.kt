@@ -1,9 +1,10 @@
 package bot.openbot.nativeapp.protocol.openbot
 
 import kotlinx.serialization.json.Json
-import mockwebserver3.MockResponse
-import mockwebserver3.MockWebServer
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -16,28 +17,29 @@ class TransportTest {
     private val api = server.url("/").toString().removeSuffix("/")
     private val binding = HostBinding("h", "LHDhK3oGRvkiefQnx7OOczTY5Tic_xZ6HcMOc_gmtoM")
     private val pairing = Pairing(api, "T".repeat(32), binding)
-    private val account = AccountClient()
+    private val client = OkHttpClient.Builder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
+    private val account = AccountClient(client)
     private val auth = """{"sessionToken":"fake-token","user":{"id":"u","email":"e","name":null,"avatarUrl":null,
         "analyticsEnabled":false,"chatColor":"blue","followUpPreferences":[1]},
         "host":{"hostId":"h","fingerprint":"${binding.fingerprint}"}}"""
     private val stored = """{"apiUrl":"$api",${auth.drop(1)}"""
-    private val directory by lazy { RemoteDirectory(decodeStoredSession(stored)) }
+    private val directory by lazy { RemoteDirectory(decodeStoredSession(stored), client) }
     private val ticket = """{"ticket":"secret","expiresAt":123,"signalUrl":"wss://example.org/signal"}"""
     private fun created(inline: String = "null") =
         """{"sessionId":"a/b","hostId":"h","expiresAt":456,"sessionTicket":$inline}"""
 
-    @After fun close() = server.close()
+    @After fun close() = server.shutdown()
 
     private fun reply(body: String = "", status: Int = 200) {
-        server.enqueue(MockResponse.Builder().code(status).body(body).build())
+        server.enqueue(MockResponse().setResponseCode(status).setBody(body))
     }
 
     private fun request(path: String, body: String? = null, method: String = "POST") {
         val req = server.takeRequest(2, TimeUnit.SECONDS)!!
         assertEquals(method, req.method)
-        assertEquals(path, req.target)
+        assertEquals(path, req.path)
         assertEquals(if (path.startsWith("/v2")) "Bearer fake-token" else null, req.headers["Authorization"])
-        if (body != null) assertEquals(Json.parseToJsonElement(body), Json.parseToJsonElement(req.body!!.utf8()))
+        if (body != null) assertEquals(Json.parseToJsonElement(body), Json.parseToJsonElement(req.body.readUtf8()))
     }
 
     private fun redeem() = account.redeem(pairing, "device", "Phone")
