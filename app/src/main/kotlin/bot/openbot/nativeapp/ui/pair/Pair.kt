@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,16 +20,19 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.PairState
+import bot.openbot.nativeapp.R
 import bot.openbot.nativeapp.data.SavedPlace
 import bot.openbot.nativeapp.protocol.*
 import bot.openbot.nativeapp.ui.avatar.PixelSprite
@@ -206,6 +210,8 @@ fun PairLanding(model: AppModel, onScan: () -> Unit, onCode: () -> Unit, onBack:
                     val size = if (i == 1) 108.dp else 68.dp
                     Box(Modifier.size(size).background(BotColors.of(color).copy(alpha = .18f), Cookie9), contentAlignment = Alignment.Center) {
                         PixelSprite(body, BotColors.of(color), Modifier.size(size * .65f))
+                        if (i == 1) Image(painterResource(R.drawable.openbot_logo), null,
+                            Modifier.align(Alignment.BottomEnd).size(32.dp).clip(Cookie9))
                     }
                 }
             }

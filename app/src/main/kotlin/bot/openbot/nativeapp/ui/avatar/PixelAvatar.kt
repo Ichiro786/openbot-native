@@ -1,49 +1,42 @@
 package bot.openbot.nativeapp.ui.avatar
 
+import android.content.res.Resources
 import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Paint
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import bot.openbot.nativeapp.ui.theme.BotColors
 import bot.openbot.nativeapp.ui.theme.LocalDusk
 import bot.openbot.nativeapp.ui.theme.mix
+import kotlinx.coroutines.delay
 
-/**
- * What a bot is doing, as its pixel mascot shows it. Four sprite sets exist for every body (idle, working, waiting,
- * sleeping); the other states reuse one of them with their own motion ([PixelSprite]).
- */
+/** Workspace activity drives both the plush expression and the existing motion clock. */
 enum class Mood {
     /** At rest: an occasional blink and a slow breath. */
     Idle,
@@ -61,6 +54,13 @@ enum class Mood {
     Error,
     /** Its Cloud or machine is asleep, or its computer is parked: eyes closed, dimmed, a slow breath. */
     Sleeping;
+
+    internal val face: PlushFace get() = when (this) {
+        Idle, Sleeping -> PlushFace.Idle
+        Thinking -> PlushFace.Wink
+        Listening, Working, Waiting, Error -> PlushFace.Wide
+        Happy -> PlushFace.Happy
+    }
 
     /** The sprite set this state draws. */
     internal val sprite: Mood get() = when (this) {
@@ -87,42 +87,17 @@ object Avatars {
         return set[body(body)] ?: AvatarData.idle.getValue(AvatarData.DEFAULT_BODY)
     }
 
-    /** Renders a bot's pixel mascot onto a circular bitmap suitable for Android notification large icons. */
-    fun renderBitmap(body: String?, color: String?, sizePx: Int = 128): Bitmap {
+    /** Notification and direct-share icons use the same still as the Compose slots. */
+    fun renderBitmap(resources: Resources, body: String?, color: String?, sizePx: Int = 128): Bitmap {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val canvas = AndroidCanvas(bitmap)
         val tint = BotColors.of(color)
-        val ground = mix(tint, Color(0xFF0B0B0C), 0.28f)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        paint.color = ground.toArgb()
-        canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, paint)
-        val still = still(body ?: AvatarData.DEFAULT_BODY, Mood.Idle)
-        val spriteSize = sizePx * 0.66f
-        val unit = spriteSize / still.grid
-        val offset = (sizePx - spriteSize) / 2f
-        canvas.save()
-        canvas.translate(offset, offset)
-        canvas.scale(unit, unit)
-        paint.color = tint.toArgb()
-        canvas.drawPath(PathParser().parsePathString(still.body).toPath().asAndroidPath(), paint)
-        paint.color = android.graphics.Color.WHITE
-        canvas.drawPath(PathParser().parsePathString(still.eyes).toPath().asAndroidPath(), paint)
-        canvas.restore()
-        return bitmap
-    }
-}
-
-private class Parsed(val grid: Int, val body: Path, val eyes: Path, val eyeCenter: Offset)
-
-private object SpritePathCache {
-    private val cache = java.util.concurrent.ConcurrentHashMap<Pair<String, Mood>, Parsed>()
-    fun get(body: String?, mood: Mood): Parsed {
-        val key = (body ?: AvatarData.DEFAULT_BODY) to mood.sprite
-        return cache.getOrPut(key) {
-            val still = Avatars.still(key.first, key.second)
-            val eyes = PathParser().parsePathString(still.eyes).toPath()
-            Parsed(still.grid, PathParser().parsePathString(still.body).toPath(), eyes, eyes.getBounds().center)
+        val art = plushArt(resources)
+        val filter = plushFilter(body, tint)
+        CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(sizePx.toFloat(), sizePx.toFloat())) {
+            drawCircle(mix(tint, Color(0xFF0B0B0C), 0.28f))
+            drawPlush(art, PlushFace.Idle, filter, side = sizePx * .66f)
         }
+        return bitmap
     }
 }
 
@@ -168,11 +143,7 @@ private fun spriteClock(mood: Mood, still: Boolean): androidx.compose.runtime.In
     return frame
 }
 
-/**
- * A bot's pixel mascot, animated for [mood] across every body. Motion is applied as whole-pixel transforms of the
- * body and eye paths in the draw phase only: a new frame redraws this canvas and recomposes nothing.
- * Moving from Working or Thinking to Idle plays Happy once.
- */
+/** Keep the inherited frame clock and body grid so every slot moves by the same distances. */
 @Composable
 fun PixelSprite(body: String?, color: Color, modifier: Modifier = Modifier, mood: Mood = Mood.Idle, eyes: Color = Color.White) {
     val still = LocalDusk.current.reducedMotion
@@ -183,35 +154,16 @@ fun PixelSprite(body: String?, color: Color, modifier: Modifier = Modifier, mood
         previous = mood
     }
     val shown = if (celebrating) Mood.Happy else mood
-    val parsed = remember(body, shown.sprite) { SpritePathCache.get(body, shown) }
+    val grid = remember(body, shown.sprite) { Avatars.still(body ?: AvatarData.DEFAULT_BODY, shown).grid }
     val frame = spriteClock(shown, still)
     if (shown == Mood.Happy) LaunchedEffect(Unit) { delay(FrameMs * (HappyFrames + 1)); celebrating = false }
-    Canvas(modifier) {
-        val unit = size.minDimension / parsed.grid
-        val offset = (size.width - unit * parsed.grid) / 2
-        val pose = pose(shown, if (still) 0 else frame.intValue, parsed.grid)
-        translate(offset, (size.height - unit * parsed.grid) / 2) {
-            scale(unit, unit, pivot = Offset.Zero) {
-                val center = Offset(parsed.grid / 2f, parsed.grid.toFloat())
-                withTransform({
-                    translate(pose.dx, pose.dy)
-                    rotate(pose.tilt, center)
-                    scale(1f / pose.squash, pose.squash, center)
-                }) {
-                    drawPath(parsed.body, color, alpha = pose.alpha)
-                    withTransform({
-                        translate(pose.eyeDx, pose.eyeDy)
-                        scale(1f, pose.eyeOpen, parsed.eyeCenter)
-                    }) { drawPath(parsed.eyes, pose.eyeTint ?: eyes, alpha = pose.alpha) }
-                    pose.mark?.let { (at, tint) -> drawRect(tint, at, androidx.compose.ui.geometry.Size(1f, 1f), alpha = pose.markAlpha) }
-                }
-            }
-        }
+    PlushMascot(shown.face, modifier, body, color, grid, eyes) {
+        pose(shown, if (still) 0 else frame.intValue, grid)
     }
 }
 
 /** One frame of a mood, in sprite pixels: offsets, tilt in degrees, squash (height factor), eye openness, a 1-pixel mark. */
-private class Pose(
+internal class Pose(
     val dx: Float = 0f,
     val dy: Float = 0f,
     val tilt: Float = 0f,
@@ -225,7 +177,7 @@ private class Pose(
     val markAlpha: Float = 1f,
 )
 
-private val Rest = Pose()
+internal val Rest = Pose()
 private val Spark = Color(0xFFFFE08A)
 private val Glint = Color(0xFFFFB347)
 private val Alarm = Color(0xFFFF6B5A)
@@ -270,7 +222,7 @@ private fun pose(mood: Mood, frame: Int, grid: Int): Pose = when (mood) {
     }
     Mood.Sleeping -> {
         val breath = 1f + 0.03f * kotlin.math.sin(frame / 16f * 2f * Math.PI.toFloat())
-        Pose(squash = breath, alpha = 0.62f, mark = if (frame in 4..11) Offset(grid - 2f, 1f + (11 - frame) / 4f) to Color.White else null, markAlpha = 0.5f)
+        Pose(squash = breath, eyeOpen = .1f, alpha = 0.62f, mark = if (frame in 4..11) Offset(grid - 2f, 1f + (11 - frame) / 4f) to Color.White else null, markAlpha = 0.5f)
     }
 }
 

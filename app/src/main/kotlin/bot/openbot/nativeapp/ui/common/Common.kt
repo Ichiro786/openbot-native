@@ -63,6 +63,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.data.Link
 import bot.openbot.nativeapp.protocol.WakeStage
+import bot.openbot.nativeapp.ui.avatar.PlushFace
+import bot.openbot.nativeapp.ui.avatar.PlushMascot
 import bot.openbot.nativeapp.ui.theme.LocalDusk
 import bot.openbot.nativeapp.ui.theme.glass
 import kotlinx.coroutines.delay
@@ -217,10 +219,16 @@ fun Loading(modifier: Modifier = Modifier) {
 
 @Composable
 fun Empty(title: String, body: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (action != null) { Spacer(Modifier.height(8.dp)); action() }
+    Box(modifier, propagateMinConstraints = true) {
+        // Use the existing top padding without moving the title or actions.
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopCenter) {
+            PlushMascot(PlushFace.Idle, Modifier.size(28.dp))
+        }
+        Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (action != null) { Spacer(Modifier.height(8.dp)); action() }
+        }
     }
 }
 

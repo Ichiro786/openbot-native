@@ -30,7 +30,7 @@ import bot.openbot.nativeapp.ui.theme.LocalDusk
 import bot.openbot.nativeapp.ui.theme.mix
 
 /**
- * A room's face: its members' pixel faces tiled in one squircle, one to four of them, the fourth tile counting the rest
+ * A room's face: its members' plush faces tiled in one squircle, one to four of them, the fourth tile counting the rest
  * when there are more.
  */
 @Composable
