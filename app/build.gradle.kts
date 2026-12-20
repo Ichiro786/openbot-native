@@ -6,25 +6,25 @@ plugins {
 }
 
 android {
-    namespace = "bot.dusk.nativeapp"
+    namespace = "bot.openbot.nativeapp"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "bot.dusk.nativeapp"
+        applicationId = "bot.openbot.nativeapp"
         minSdk = 26
         targetSdk = 36
         // Workflow numbers restart in the standalone repository. Stay above prior debug APKs.
-        versionCode = providers.gradleProperty("duskVersionCode").orNull?.toInt()
+        versionCode = providers.gradleProperty("openbotNativeVersionCode").orNull?.toInt()
             ?: (10100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0))
         versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Push (FCM) is opt-in: a build given its Firebase app's public identifiers registers for pushes; one without
         // them has no push and keeps the in-app notices. Gradle properties first, then the environment.
         fun fcm(name: String, env: String) = (providers.gradleProperty(name).orNull ?: System.getenv(env)).orEmpty().replace("\"", "")
-        buildConfigField("String", "FCM_APP_ID", "\"${fcm("duskFcmAppId", "DUSK_FCM_APP_ID")}\"")
-        buildConfigField("String", "FCM_API_KEY", "\"${fcm("duskFcmApiKey", "DUSK_FCM_API_KEY")}\"")
-        buildConfigField("String", "FCM_PROJECT_ID", "\"${fcm("duskFcmProjectId", "DUSK_FCM_PROJECT_ID")}\"")
-        buildConfigField("String", "FCM_SENDER_ID", "\"${fcm("duskFcmSenderId", "DUSK_FCM_SENDER_ID")}\"")
+        buildConfigField("String", "FCM_APP_ID", "\"${fcm("openbotNativeFcmAppId", "OPENBOT_NATIVE_FCM_APP_ID")}\"")
+        buildConfigField("String", "FCM_API_KEY", "\"${fcm("openbotNativeFcmApiKey", "OPENBOT_NATIVE_FCM_API_KEY")}\"")
+        buildConfigField("String", "FCM_PROJECT_ID", "\"${fcm("openbotNativeFcmProjectId", "OPENBOT_NATIVE_FCM_PROJECT_ID")}\"")
+        buildConfigField("String", "FCM_SENDER_ID", "\"${fcm("openbotNativeFcmSenderId", "OPENBOT_NATIVE_FCM_SENDER_ID")}\"")
     }
 
     signingConfigs {
@@ -42,14 +42,14 @@ android {
          * The release key comes only from the environment (or Gradle properties) of the machine that builds: CI
          * decodes it from repository secrets. No key is committed; without one the release APK is left unsigned.
          */
-        val keystore = (providers.gradleProperty("duskKeystore").orNull ?: System.getenv("DUSK_ANDROID_KEYSTORE"))?.takeIf { it.isNotBlank() }
+        val keystore = (providers.gradleProperty("openbotNativeKeystore").orNull ?: System.getenv("OPENBOT_NATIVE_ANDROID_KEYSTORE"))?.takeIf { it.isNotBlank() }
         if (keystore != null) create("release") {
             fun secret(name: String, env: String) = providers.gradleProperty(name).orNull ?: System.getenv(env)
-                ?: error("$env is needed with DUSK_ANDROID_KEYSTORE")
+                ?: error("$env is needed with OPENBOT_NATIVE_ANDROID_KEYSTORE")
             storeFile = file(keystore)
-            storePassword = secret("duskKeystorePassword", "DUSK_ANDROID_KEYSTORE_PASSWORD")
-            keyAlias = secret("duskKeyAlias", "DUSK_ANDROID_KEY_ALIAS")
-            keyPassword = secret("duskKeyPassword", "DUSK_ANDROID_KEY_PASSWORD")
+            storePassword = secret("openbotNativeKeystorePassword", "OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = secret("openbotNativeKeyAlias", "OPENBOT_NATIVE_ANDROID_KEY_ALIAS")
+            keyPassword = secret("openbotNativeKeyPassword", "OPENBOT_NATIVE_ANDROID_KEY_PASSWORD")
             enableV1Signing = false
             enableV2Signing = true
             enableV3Signing = true
@@ -67,9 +67,9 @@ android {
             isShrinkResources = true
             isDebuggable = false
             // One architecture per release APK (no universal confusion): CI builds arm64-v8a and armeabi-v7a
-            // separately with -PduskReleaseAbi=<abi>. Defaults to arm64-v8a for local/Play builds.
-            val releaseAbi = providers.gradleProperty("duskReleaseAbi").orNull ?: "arm64-v8a"
-            require(releaseAbi in setOf("arm64-v8a", "armeabi-v7a")) { "duskReleaseAbi must be arm64-v8a or armeabi-v7a" }
+            // separately with -PopenbotNativeReleaseAbi=<abi>. Defaults to arm64-v8a for local/Play builds.
+            val releaseAbi = providers.gradleProperty("openbotNativeReleaseAbi").orNull ?: "arm64-v8a"
+            require(releaseAbi in setOf("arm64-v8a", "armeabi-v7a")) { "openbotNativeReleaseAbi must be arm64-v8a or armeabi-v7a" }
             ndk { abiFilters += setOf(releaseAbi) }
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

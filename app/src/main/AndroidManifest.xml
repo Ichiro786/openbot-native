@@ -64,22 +64,16 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="duskbot" android:host="pair" />
-                <data android:scheme="duskbot" android:host="open" />
-                <data android:scheme="duskbot" android:host="auth" />
-                <data android:scheme="duskbot" android:host="signin" />
-                <data android:scheme="duskbot" android:host="thread" />
-                <data android:scheme="duskbot" android:host="bot" />
-                <data android:scheme="duskbot" android:host="apps" />
-                <data android:scheme="duskbot" android:host="install" />
-                <data android:scheme="duskbot" android:host="cloud" />
-                <data android:scheme="duskbot" android:host="slack" />
-            </intent-filter>
-            <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="dusk.bot" android:pathPrefix="/m/" />
+                <data android:scheme="openbot-native" android:host="pair" />
+                <data android:scheme="openbot-native" android:host="open" />
+                <data android:scheme="openbot-native" android:host="auth" />
+                <data android:scheme="openbot-native" android:host="signin" />
+                <data android:scheme="openbot-native" android:host="thread" />
+                <data android:scheme="openbot-native" android:host="bot" />
+                <data android:scheme="openbot-native" android:host="apps" />
+                <data android:scheme="openbot-native" android:host="install" />
+                <data android:scheme="openbot-native" android:host="cloud" />
+                <data android:scheme="openbot-native" android:host="slack" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

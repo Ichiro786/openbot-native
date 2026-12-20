@@ -1,4 +1,4 @@
-dusk native is built with these open-source libraries.
+OpenBot Native is built with these open-source libraries.
 
 Apache License 2.0 (full text: apache-2.0.txt)
   AndroidX: Activity, Core, Lifecycle, Navigation, DataStore, CameraX, Graphics Shapes

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "duskbot-native"
+rootProject.name = "openbot-native"
 include(":protocol", ":app", ":benchmark")

@@ -1,0 +1,43 @@
+# Android parity ledger
+
+Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.86.1` (`9c464c08c7`). The [audit](OPENBOT_NATIVE_AUDIT.md) is the itemized part of this ledger. Every item inherits **deferred** for live OpenBot unless explicitly closed here with evidence. A fixture, route declaration or similar Dusknative screen does not establish working parity.
+
+| Inventory | Coverage and disposition |
+|---|---|
+| [Appendix A](OPENBOT_NATIVE_AUDIT.md#appendix-a--screen-and-integration-ledger) | All 272 router files, comprising 239 pages or redirects, 32 layouts and one system intent handler. Retain deep links, nested routes, redirects and capability gates. |
+| [Native module index](OPENBOT_NATIVE_AUDIT.md#native-module-index) | All 13 Android module entries, including notification updates, app icons, lock, browser keys, Auto, paste, content capture, quick actions, viewer proxy, shares, speech, theme snapshots and watch. |
+| [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
+| [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
+
+## Wave 0/1 evidence
+
+- **Source migrated.** Android identity, package paths, label, share targets, profile, benchmark and CI filters. Signing and Firebase inputs use `OPENBOT_NATIVE_`. No release repository or verified HTTPS host. The custom launch scheme maps to the old parser for the shell. Dusk login callbacks and real OpenBot pairing are unverified.
+- **Inherited UI.** Keep measured row anchors during predictive-back commit and cancel, pin sliding and reorder, keyboard, menus, scroll restoration, themes, haptics and accessibility. Compare against Dusknative during live updates, rotation and interrupted gestures. Device gates in audit §8 remain open.
+- **Fixture only.** One account, server, agent and conversation. Test pairing, scoped reads, message send, partial and final replay, single-use decisions and draft files. Replace with a host adapter before connecting the UI. Keep Dusk account, wire, relay, push, plugins and updater separate from OpenBot.
+- **Model and stills only.** AgentAvatar ports UTF-16 seed indexing, legacy goutte replacement, named shapes and flat suffix detection. PlushMascot renders the lilac body with idle, wide, wink and happy eyes. OpenBotAppearance adds a device schema with restrained defaults. No changes to existing avatar slots, storage or motion clocks.
+
+## Deferred work by wave
+
+| Wave | Open work and exit evidence |
+|---|---|
+| 0–1 | Real onboarding, QR and email, host binding, session creation and revocation, Team peer and relay, authenticated sync, gap recovery, server isolation and cache. Wire home, pins, send, stop, retry, approvals, file round trips and notification taps. Prove restart, reconnect and revoke on two servers with overlapping IDs. |
+| 2 | Channels, tasks, threads, side questions, drafts, mentions, reactions, queue edits, read state, search, folders, hidden and deleted chats, forms, plans, tools, rich messages, media capture, shares, voice, browser and desktop. Exercise offline edits, interrupted transfers and permission denial. |
+| 3 | Agent and channel creation, editing, backups, publishing, marketplace, models, usage, dashboard, library, tables, routines, workflow editor, versions, runs and hosted or local server setup. Verify owner, member and older-host behavior. |
+| 4 | Roles, invitations, transfer, providers, connectors, vault, billing, credits, purchases, profile, sessions, support, lock, privacy and customization below. Build missing pages with Dusknative M3 Expressive components. Check failed saves, cancellation, RTL and large text. |
+| 5 | Sealed push, registration and rotation, live updates, background refresh, Needs You, Favorite Agents, Recent Chats, Routines and custom widgets, Wear, Auto, launcher actions and translations. Verify cold starts, locked taps, offline companions, callbacks, signed upgrades, ABI and Play builds. |
+
+## Faces and deep customization
+
+- Obtain and verify the patched Bloub 0.7.0 catalog and redistribution rights. The mobile renderer references external textures. Implement all 13 selectable silhouettes, ordered expressions, seed search, plush and flat styles, explicit color over hue over seed, photos, crop, shuffle, reset and partial-save retry. Compare seven moods, fixed frames, offline tint, reduced motion and offscreen pause across rows, pins, headers, pickers, widgets and notifications.
+- Persist preview tabs, AMOLED and wallpaper switches, text scale, icon variants, message colors, bubble styles, thinking, subagents, memory, routines and visuals. Support scenes, photos and sandboxed agent pages with undo and 10–100% strength. Verify 80–130% avatar sizing in 5% steps.
+- Preserve default Dusknative motion. Add optional ColorOS springs, glass, stretch and zoom, theme sweep, composer, face, search and reveal controls respecting system reduced motion. Include compact mode, swipe and pull actions, file quality, automation, acknowledgement and steering defaults. Engine-only DM sharing and rich reply controls need verified remote support.
+
+## Port provenance
+
+OpenBot `packages/brand/src/bloub-avatar.ts`, `packages/ui/src/plush-loader.tsx` and `packages/ui/src/styles/primitives.css` informed the Kotlin ports. Original files from `packages/ui/src/assets/plush/` were copied unchanged to `app/src/main/res/drawable-nodpi/`. See [license](../app/src/main/assets/licenses/OpenBot-LICENSE) and [notices](../app/src/main/assets/licenses/OpenBot-NOTICE).
+
+| Source | SHA-256 |
+|---|---|
+| body-lilac.webp | c8dd92ac9d2093d29a108950be49de4db8f0f2d19218845e8ae5d28fe048aada |
+| eye-left.webp | 5e5427e22f6120bc21946503c48e65fa42fc79403167ba90920d75f3b89b1aa7 |
+| eye-right.webp | c29bd06004368a5b3e5843a00add23069e3d4aa1fa0859291b2ae02ca2437db9 |
