@@ -164,6 +164,7 @@ val compose = "1.9.0"
 
 dependencies {
     implementation(project(":protocol"))
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
 
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.10.1")
