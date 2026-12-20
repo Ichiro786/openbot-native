@@ -10,7 +10,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "bot.openbot.nativeapp"
+        applicationId = "io.github.ichiro786.openbotnative"
         minSdk = 26
         targetSdk = 36
         // Workflow numbers restart in the standalone repository. Stay above prior debug APKs.
