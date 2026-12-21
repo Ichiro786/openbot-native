@@ -1,6 +1,8 @@
 package bot.openbot.nativeapp.data.openbot
 
 import android.content.Context
+import io.github.ichiro786.openbotnative.protocol.openbot.SyncCodec
+import io.github.ichiro786.openbotnative.protocol.openbot.SyncFrame
 import bot.openbot.nativeapp.data.openbot.TeamPeer.Channel
 import bot.openbot.nativeapp.protocol.openbot.*
 import bot.openbot.nativeapp.protocol.openbot.SignalMessage.*
@@ -76,8 +78,8 @@ class OpenBotConnection internal constructor(
             if (started || closed.get()) return@launch
             started = true
             try {
-                if (session.binding.hostId == hostId)
-                    require(remoteHostFingerprint(hostPublicKeyPem) == session.binding.fingerprint)
+                require(session.binding.hostId == hostId)
+                require(remoteHostFingerprint(hostPublicKeyPem) == session.binding.fingerprint)
                 hostKey = TeamAuth.base64Url(TeamAuth.rawPublicKey(TeamAuth.decodePublicKeyPem(hostPublicKeyPem)))
             } catch (_: Exception) {
                 return@launch finish(ConnectionError.AUTH)
@@ -97,6 +99,8 @@ class OpenBotConnection internal constructor(
             val attempt = Attempt(ticket)
             active = attempt
             attempt.start()
+        } catch (e: TransportError.Http) {
+            finish(if (e.status == 401 || e.code == "session_revoked") ConnectionError.SESSION_REVOKED else ConnectionError.BOOTSTRAP)
         } catch (_: TransportError.Network) {
             retry(previous, ConnectionError.NETWORK)
         } catch (_: Exception) {
@@ -105,7 +109,7 @@ class OpenBotConnection internal constructor(
     }
 
     private fun retry(ticket: Bootstrap?, reason: ConnectionError, withinMs: Long = Long.MAX_VALUE) {
-        if (retries >= 1) return finish(reason)
+        if (active?.authenticated == true || retries >= 1) return finish(reason)
         active?.dispose(reason)
         active = null
         val wait = minOf(250L shl retries++, 5_000L, withinMs)
@@ -131,6 +135,15 @@ class OpenBotConnection internal constructor(
 
     override fun close() {
         if (closed.compareAndSet(false, true)) scope.launch { shutdown(ConnectionError.CLOSED) }
+    }
+
+    internal fun sendEvent(frame: SyncFrame) {
+        val encoded = SyncCodec.encode(frame)
+        scope.launch {
+            val attempt = active?.takeIf { it.authenticated } ?: return@launch
+            if (withTimeoutOrNull(15_000) { attempt.eventsOpen.await() } == null) finish(ConnectionError.PEER)
+            else if (!closed.get() && active === attempt) attempt.sendEvent(encoded)
+        }
     }
 
     suspend fun request(operation: String, payload: JsonElement, timeoutMillis: Long = 30_000): JsonElement =
@@ -165,6 +178,8 @@ class OpenBotConnection internal constructor(
         private var localFingerprint: String? = null
         private var remoteFingerprint: String? = null
         private var answering = false
+        val eventsOpen = CompletableDeferred<Unit>()
+        fun sendEvent(text: String) = peer!!.sendText(Channel.EVENTS, text)
         private var rpcOpen = false
         private var nonce: String? = null
         private var hostNonce: String? = null
@@ -273,6 +288,7 @@ class OpenBotConnection internal constructor(
         override fun onError(error: PeerError) = post { retry(ticket, ConnectionError.PEER) }
         override fun onBufferedAmount(channel: Channel, bytes: Long) = Unit
         override fun onOpen(channel: Channel) = post {
+            if (channel == Channel.EVENTS) eventsOpen.complete(Unit)
             if (channel == Channel.RPC) {
                 rpcOpen = true
                 authenticate()

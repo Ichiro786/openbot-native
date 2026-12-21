@@ -119,19 +119,25 @@ private fun SignedIn(model: AppModel, account: AccountState) {
                 )
             }
         }
-        val uri = LocalUriHandler.current
-        if (account.clouds.any { it.status.contains("trial", ignoreCase = true) || it.status.contains("paused", ignoreCase = true) }) {
-            SectionLabel("Billing & plan")
-            SettingRow("Manage billing or trial", "View subscription status and invoices on dusk.bot", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { runCatching { uri.openUri("https://dusk.bot/account") } })
+        if (model.openBotActive) {
+            SectionLabel("This phone")
+            SettingRow("Sign out", "Remove this OpenBot server session from this phone", Icons.AutoMirrored.Rounded.Logout, onClick = { leaving = true })
+        } else {
+            val uri = LocalUriHandler.current
+            if (account.clouds.any { it.status.contains("trial", ignoreCase = true) || it.status.contains("paused", ignoreCase = true) }) {
+                SectionLabel("Billing & plan")
+                SettingRow("Manage billing or trial", "View subscription status and invoices on dusk.bot", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { runCatching { uri.openUri("https://dusk.bot/account") } })
+            }
+            SectionLabel("This phone")
+            SettingRow("Manage avatar & account", "Update profile photo, billing, or delete account on dusk.bot", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { runCatching { uri.openUri("https://dusk.bot/account") } })
+            SettingRow("Sign out", "Your paired workspaces stay on this phone", Icons.AutoMirrored.Rounded.Logout, onClick = { leaving = true })
         }
-        SectionLabel("This phone")
-        SettingRow("Manage avatar & account", "Update profile photo, billing, or delete account on dusk.bot", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { runCatching { uri.openUri("https://dusk.bot/account") } })
-        SettingRow("Sign out", "Your paired workspaces stay on this phone", Icons.AutoMirrored.Rounded.Logout, onClick = { leaving = true })
     }
     if (leaving) {
         GlassDialog(
             "Sign out of ${profile.email}?",
-            "This phone stops using your dusk account: it can no longer wake your Cloud from the account, and your photo goes. Paired workspaces and their chats stay.",
+            if (model.openBotActive) "This removes the current server session and its device identity. Other servers stay paired."
+            else "Paired workspaces and their chats stay on this phone.",
             onDismiss = { leaving = false },
             confirm = DialogAction("Sign out", "account.signOut.confirm", destructive = true) { model.signOut(); leaving = false },
             dismiss = DialogAction("Cancel") { leaving = false },

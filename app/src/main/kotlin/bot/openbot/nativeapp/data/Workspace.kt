@@ -349,7 +349,20 @@ class Workspace(
     /** A wake through InstaBox that failed holds the next automatic one off until then; the person asking wakes it at once. */
     @Volatile private var wakeHeldUntil = 0L
 
+    val isOpenBot get() = saved.place.transport == "openbot"
+    private var mobile: OpenBotWorkspace? = null
+
+    internal fun unreadable() { _state.value = WorkspaceState(link = Link.Removed) }
+
+    internal fun startOpenBot(context: android.content.Context,
+        record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit) {
+        check(isOpenBot && saved.place.id == record.id)
+        mobile = OpenBotWorkspace(scope,context,record,_state,{ _errors.tryEmit(it) },revoked)
+        mobile?.connect()
+    }
+
     fun start() {
+        if (isOpenBot) return
         if (loop?.isActive == true) return
         wantWake = foreground() && wakeOnOpen()
         loop = scope.launch {
@@ -381,7 +394,7 @@ class Workspace(
         retryNow.trySend(Unit)
     }
 
-    fun retry() { retryNow.trySend(Unit) }
+    fun retry() { if (isOpenBot) mobile?.connect() else retryNow.trySend(Unit) }
 
     /** Workspace capabilities and hosting flags (`GET /api/config`), cached per connection. */
     suspend fun config(): bot.openbot.nativeapp.protocol.WorkspaceConfig {
@@ -411,6 +424,7 @@ class Workspace(
 
     /** The person asked for the workspace: a sleeping Cloud starts now. */
     fun wake() {
+        if (isOpenBot) return retry()
         if (!wantWake) log.add("Wake asked for (a tap or a message)")
         wantWake = true
         wakeHeldUntil = 0
@@ -424,6 +438,10 @@ class Workspace(
      */
     fun nudge(networkChanged: Boolean) {
         val link = _state.value.link
+        if (isOpenBot) {
+            if (networkChanged || link is Link.Offline) retry()
+            return
+        }
         if (link !is Link.Online && link !is Link.Syncing) log.add(if (networkChanged) "Network changed" else "Back in the app")
         when (link) {
             is Link.Offline -> {
@@ -442,6 +460,7 @@ class Workspace(
     }
 
     fun stop() {
+        mobile?.close()
         loop?.cancel()
         keeping?.cancel()
         mobileReport?.cancel()
@@ -1045,6 +1064,7 @@ class Workspace(
      * an older workspace without the route, or a dropped link, is not worth an error on screen.
      */
     fun present(threadId: String? = null) {
+        mobile?.present(threadId)
         if (viewedThread != threadId) {
             viewedThread = threadId
             if (foreground()) reportPresence(false)
@@ -1061,6 +1081,11 @@ class Workspace(
     fun act(block: suspend (WorkspaceClient) -> Unit) = actThen({}, block)
 
     fun actThen(done: (Boolean) -> Unit, block: suspend (WorkspaceClient) -> Unit) {
+        if (isOpenBot) {
+            _errors.tryEmit("This action is unavailable on OpenBot.")
+            done(false)
+            return
+        }
         scope.launch {
             var accepted = false
             try {
@@ -1107,6 +1132,10 @@ class Workspace(
         followUp: String? = null,
     ) {
         val item = Outgoing(botId, roomId, threadId, text, replyToId, sendId, System.currentTimeMillis(), mentions, refs, followUp)
+        if (isOpenBot) {
+            mobile?.send(item,local(item))
+            return
+        }
         _state.update { it.withMessage(threadId, local(item)).copy(failedSends = it.failedSends - sendId) }
         scope.launch {
             persist {
@@ -1170,6 +1199,7 @@ class Workspace(
     }
 
     fun discardFailed(threadId: String, sendId: String) {
+        mobile?.let { return it.discard(sendId) }
         scope.launch { persist { remove(sendId) } }
         _state.update { s ->
             fun drop(list: List<Message>?) = list?.filterNot { it.sendId == sendId && it.id.startsWith(LOCAL) }
@@ -1181,9 +1211,17 @@ class Workspace(
         }
     }
 
-    fun answer(botId: String?, threadId: String, message: Message, reply: CardReply, done: (Boolean) -> Unit) = actThen(done) { it.answerCard(botId, threadId, message, reply) }
+    fun answer(botId: String?, threadId: String, message: Message, reply: CardReply, done: (Boolean) -> Unit) {
+        mobile?.let { return it.answer(botId,message,reply,done) }
+        actThen(done) { it.answerCard(botId, threadId, message, reply) }
+    }
 
-    fun loadThread(botId: String, threadId: String) = act { client ->
+    fun interrupt(botId: String?, roomId: String?, threadId: String) {
+        mobile?.let { return it.interrupt(botId,roomId) }
+        act { it.interrupt(botId,roomId,threadId) }
+    }
+
+    fun loadThread(botId: String, threadId: String) = if (isOpenBot) present(threadId) else act { client ->
         val heldIds = _state.value.bots.firstOrNull { it.id == botId && it.threadId == threadId }
             ?.messages?.mapTo(HashSet()) { it.id } ?: emptySet()
         val bot = client.switchTask(botId, threadId) ?: return@act
@@ -1194,7 +1232,7 @@ class Workspace(
         _state.update { s -> s.copy(bots = s.bots.map { if (it.id == botId) keepTranscript(bot, it, heldIds) else it }).withQueued() }
     }
 
-    fun loadRoom(roomId: String, threadId: String) = act { client ->
+    fun loadRoom(roomId: String, threadId: String) = if (isOpenBot) present(threadId) else act { client ->
         val heldIds = _state.value.rooms.firstOrNull { it.id == roomId && it.threadId == threadId }
             ?.messages?.mapTo(HashSet()) { it.id } ?: emptySet()
         val page = client.older(threadId, null)
@@ -1252,6 +1290,7 @@ class Workspace(
     }
 
     fun loadOlder(threadId: String) {
+        mobile?.let { return it.older(threadId) }
         val s = _state.value
         if (threadId in s.olderLoading || threadId in s.noOlder) return
         val list = s.bots.firstOrNull { it.threadId == threadId }?.messages ?: s.rooms.firstOrNull { it.threadId == threadId }?.messages ?: return

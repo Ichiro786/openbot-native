@@ -47,6 +47,7 @@ class OpenBotConnectionTest {
     }
 
     private val sockets = mutableListOf<Socket>()
+    private val controls = mutableListOf<JsonObject>()
     private val rpc = mutableListOf<JsonObject>()
     private val delivered = mutableListOf<String>()
     private val errors = mutableListOf<ConnectionError>()
@@ -73,6 +74,10 @@ class OpenBotConnectionTest {
                 override fun applyAnswer(sdp: String) { assertEquals("answer", sdp) }
                 override fun addIceCandidate(candidate: SignalMessage.IceCandidate) { delivered += "ice" }
                 override fun sendText(channel: TeamPeer.Channel, text: String) {
+                    if (channel == EVENTS) {
+                        controls += TeamFraming.decode(text)
+                        return
+                    }
                     assertEquals(RPC, channel)
                     rpc += TeamFraming.decode(text)
                 }
@@ -155,6 +160,21 @@ class OpenBotConnectionTest {
         runCurrent()
         assertEquals(1, disposed)
         assertTrue(sockets.single().closed)
+    }
+
+    @Test fun authenticatedAckWaitsForEventsChannel() = runTest {
+        val nonce = initAuth()
+        ready(nonce)
+        confirm(nonce)
+        runCurrent()
+        connection.sendEvent(io.github.ichiro786.openbotnative.protocol.openbot.Ack(4))
+        runCurrent()
+        assertTrue(controls.isEmpty())
+        peer.onOpen(EVENTS)
+        runCurrent()
+        assertEquals("event-ack",controls.single().value("type"))
+        assertEquals("4",controls.single().value("throughSequence"))
+        connection.close()
     }
 
     @Test fun invalidSignatureFailsClosed() = runTest {

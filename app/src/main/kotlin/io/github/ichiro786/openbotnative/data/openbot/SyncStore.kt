@@ -119,6 +119,14 @@ class SyncStore {
             it.copy(unavailable = it.unavailable - request.log)
         }
 
+        fun unsubscribe(chat: ChatKey) = update {
+            logs.remove(chat)
+            pages.remove(chat)
+            awaitingReset.remove(chat)
+            batches.remove(chat.metaName)
+            it
+        }
+
         fun requestPage(request: Older) = update { state ->
             val key = chat(request.log)
             if (key != null && key !in logs && key !in awaitingReset && state.chats[key]?.olderCursor == request.before)

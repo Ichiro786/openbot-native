@@ -395,7 +395,7 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit, open
         GlassTopBar("Workspaces", onBack)
         val wakeOnOpen by model.wakeOnOpen.collectAsStateWithLifecycle()
         LazyColumn(Modifier.weight(1f)) {
-            if (workspace != null) item(key = "wake") {
+            if (workspace?.isOpenBot == false) item(key = "wake") {
                 SettingRow(
                     "Wake when you open dusk bot",
                     if (wakeOnOpen) "A sleeping Cloud starts as soon as you open the app" else "A sleeping Cloud starts when you send a message or tap Wake now",
@@ -405,7 +405,7 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit, open
                 )
             }
             workspace?.let { ws ->
-                item(key = "instabox") {
+                if (!ws.isOpenBot) item(key = "instabox") {
                     val link = list.firstOrNull { it.place.id == ws.saved.place.id }?.instabox
                     SettingRow(
                         "InstaBox wake",

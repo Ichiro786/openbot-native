@@ -137,11 +137,11 @@ fun ScannerScreen(model: AppModel, onBack: () -> Unit, onCode: () -> Unit, onAcc
                         }) { Text("Open settings") }
                     }
                     paused -> TextButton({ last = null; paused = false }) { Text("Scan again") }
-                    unreadable -> Problem("That isn’t a pairing QR. Scan the code in Phone on the computer.")
-                    else -> Text("Point at the QR code in Phone on the computer", style = MaterialTheme.typography.titleMedium)
+                    unreadable -> Problem("That isn’t a pairing QR. Scan the mobile QR on the OpenBot host.")
+                    else -> Text("Point at the OpenBot mobile QR code", style = MaterialTheme.typography.titleMedium)
                 }
                 if (state.editing) FilledTonalButton({ model.resetPairing(); onCode() },
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Enter code") }
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Enter pairing link") }
             }
         }
     }

@@ -55,7 +55,7 @@ fun failureText(failure: PairFailure): Pair<String, String> = when (failure) {
     PairFailure.Unreachable -> "Couldn't reach the workspace" to "Check that the computer is awake and on the same network, or that the workspace is online."
     PairFailure.Mismatch -> "That's a different workspace" to "The address answered for another workspace than the code was made for."
     PairFailure.Refused -> "The workspace said no" to "It refused this phone. Make a new code and try again."
-    PairFailure.Invalid -> "That isn't a dusk bot code" to "Scan the QR from Phone on the computer, or type its twelve-character code."
+    PairFailure.Invalid -> "Invalid OpenBot link" to "Scan the mobile QR or enter the full OpenBot link."
     PairFailure.Unsupported -> "This route needs a newer app" to "Try another way to connect, or update the app."
     PairFailure.NewerApp -> "Update dusk bot to keep chatting" to "This QR code comes from a newer dusk bot than this app knows. Update the app, then scan it again."
 }
@@ -90,7 +90,7 @@ internal fun PairStatus(model: AppModel, onAccount: () -> Unit, retry: (() -> Un
                     Spacer(Modifier.width(12.dp))
                     Text(when (current) {
                         is PairState.Working -> current.label
-                        PairState.Done -> "Connected"
+                        PairState.Done -> "Paired"
                         else -> "Saving connection"
                     }, maxLines = 2)
                 }
@@ -132,12 +132,17 @@ internal fun PairStatus(model: AppModel, onAccount: () -> Unit, retry: (() -> Un
 internal fun PairReview(model: AppModel, review: PairState.Review, places: List<SavedPlace>) {
     val replacements = model.replacements(review, places)
     val payload = (review.input as? Scanned.Pair)?.payload
-    val server = (review.input as? Scanned.Code)?.origin
+    val openBot = (review.input as? Scanned.OpenBot)?.pairing
+    val server = openBot?.api ?: (review.input as? Scanned.Code)?.origin
     val candidate = review.candidate?.place
     val dismiss = { model.resetPairing(review) }
     GlassSheet(dismiss, "pair.review") {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (review.lookupCode != null) "Look up this code?" else "Connect to this workspace?", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            if (openBot != null) {
+                Text("OpenBot host · ${openBot.binding?.hostId}")
+                Text("Check this address before connecting. Pairing again replaces the saved session for this account and host.")
+            }
             if (payload != null) Text("Name supplied by link · ${payload.workspace.name}")
             else if (candidate != null) Text("Name supplied by server · ${candidate.label}")
             Text(payload?.workspace?.kind ?: candidate?.kind ?: if (server != null) "Server" else "Pairing code",
@@ -216,7 +221,7 @@ fun PairLanding(model: AppModel, onScan: () -> Unit, onCode: () -> Unit, onBack:
                 }
             }
             Text("Your bots,\nin your pocket", Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
-            Text("On the computer running dusk bot, open Phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text("Open mobile pairing on your OpenBot host.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             PairStatus(model, onAccount)
             Button({ model.resetPairing(state); onScan() }, action(1).testTag("pair.scan"), enabled = state.editing) {
                 Icon(Icons.Rounded.QrCodeScanner, null)
@@ -239,7 +244,7 @@ fun PairLanding(model: AppModel, onScan: () -> Unit, onCode: () -> Unit, onBack:
             FilledTonalButton({ model.resetPairing(state); onCode() }, action(3).testTag("pair.code"), enabled = state.editing) {
                 Icon(Icons.Rounded.Keyboard, null)
                 Spacer(Modifier.width(10.dp))
-                Text("Enter code")
+                Text("Enter pairing link")
             }
         }
     }

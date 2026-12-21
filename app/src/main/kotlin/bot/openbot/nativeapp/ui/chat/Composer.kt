@@ -1001,7 +1001,7 @@ fun Composer(
     }
     LaunchedEffect(state) {
         if (!state.restored) {
-            val draft = try { settings.draft(key, threadId.takeIf { singleWorkspace }) }
+            val draft = try { settings.draft(key, threadId.takeIf { singleWorkspace && !workspace.isOpenBot }) }
             catch (_: java.io.IOException) { snackbar.showSnackbar("Could not load this draft."); return@LaunchedEffect }
             if (!state.restored && state.draftText.isEmpty() && draft.isNotEmpty() && state.editing == null) state.insert(draft)
             state.restored = true
@@ -1189,7 +1189,7 @@ fun Composer(
             },
             onSend = { sendNow(null) },
             onSendAs = if (botId != null && roomId == null) ({ followUp -> sendNow(followUp) }) else null,
-            onStop = { workspace.act { it.interrupt(botId, roomId, threadId) } },
+            onStop = { workspace.interrupt(botId, roomId, threadId) },
             onPhotos = {
                 val launched = runCatching {
                     photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))

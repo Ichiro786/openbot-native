@@ -42,6 +42,18 @@ internal class PairSession {
         return true
     }
 
+    suspend fun saveMobile(work: PairState.Working, persist: suspend () -> Boolean): Boolean {
+        if (!currentCoroutineContext().isActive || !advance(work, PairState.Saving)) return false
+        val saved = try {
+            persist()
+        } catch (e: Exception) {
+            advance(PairState.Saving, PairState.StorageError)
+            throw e
+        }
+        advance(PairState.Saving, if (saved) PairState.Done else PairState.StorageError)
+        return saved
+    }
+
     suspend fun afterJoin(
         work: PairState.Working,
         review: PairState.Review,

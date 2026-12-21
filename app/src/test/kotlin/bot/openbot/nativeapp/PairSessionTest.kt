@@ -14,6 +14,25 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class PairSessionTest {
+    @Test fun mobileReviewSavesOnlyCurrentAttempt() = runBlocking {
+        val state = PairSession()
+        val input = Scanned.OpenBot(bot.openbot.nativeapp.protocol.openbot.Pairing("https://example.org", "T".repeat(32)))
+        val review = PairState.Review(input, true)
+        val work = PairState.Working("Verifying")
+        check(state.begin(review) && state.advance(review, work))
+        check(state.reset(work))
+        check(!state.saveMobile(work) { error("stale") })
+        check(state.begin(review) && state.advance(review, work))
+        check(!state.saveMobile(work) { false })
+        check(state.state.value == PairState.StorageError)
+        check(state.begin(review) && state.advance(review, work))
+        check(state.saveMobile(work) {
+            check(!state.reset(PairState.Saving))
+            true
+        })
+        check(state.state.value == PairState.Done)
+    }
+
     @Test fun pastedAndExternalCodesRequireDestinationReview() = runBlocking {
         val code = Scanned.Code("ABCDEFGHIJKL")
         val payload = LinkPayload(2, Workspace("Studio", "one", "mac"), Grant("id", "secret", 1),

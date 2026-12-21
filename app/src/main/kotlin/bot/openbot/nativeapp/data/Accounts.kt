@@ -80,7 +80,10 @@ class Accounts(private val scope: CoroutineScope, private val vault: Vault, priv
 
     private suspend fun adopt(next: AccountGrant) {
         val before = grant
-        vault.update { it.copy(account = next, pendingSignIn = null) }
+        vault.update {
+            check(it.sessions.isEmpty())
+            it.copy(account = next, pendingSignIn = null)
+        }
         grant = next
         _state.update { it.copy(profile = next.account, step = SignInStep.Idle) }
         if (before != null && before.token != next.token) client.signOut(before)
@@ -135,7 +138,10 @@ class Accounts(private val scope: CoroutineScope, private val vault: Vault, priv
     /** The browser address for a provider sign-in; its verifier is sealed first, so the link back can only finish this one. */
     suspend fun providerStart(provider: String): String {
         val (url, pending) = client.providerStart(provider)
-        vault.update { it.copy(pendingSignIn = pending) }
+        vault.update {
+            check(it.sessions.isEmpty())
+            it.copy(pendingSignIn = pending)
+        }
         _state.update { it.copy(step = SignInStep.Browser(provider)) }
         return url
     }
