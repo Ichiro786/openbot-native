@@ -430,7 +430,6 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
         if (pair is PairState.Done) {
             haptic(bot.openbot.nativeapp.ui.common.Haptic.CONFIRM)
             kotlinx.coroutines.delay(450)
-            model.pairDraft.clear()
             nav.navigate(Routes.HOME) { popUpTo(0) }
             model.resetPairing(PairState.Done)
         } else if (pair !is PairState.Idle && pair !is PairState.Review && nav.currentDestination?.route?.startsWith("pair") != true) {
@@ -460,13 +459,6 @@ internal fun interruptedChat(routes: List<String?>) = Routes.HOME in routes && r
 private fun GuardedGraph(nav: NavHostController, model: AppModel, appearance: Appearance, start: String) {
     val visible by nav.visibleEntries.collectAsStateWithLifecycle()
     val current by nav.currentBackStackEntryAsState()
-    LaunchedEffect(current) {
-        val route = current?.destination?.route ?: return@LaunchedEffect
-        val draft = model.pairDraft
-        if (!route.startsWith(Routes.PAIR) && (draft.value.text.isNotEmpty() || draft.address.isNotEmpty() || draft.advanced)) {
-            if (runCatching { nav.getBackStackEntry(Routes.PAIR) }.isFailure) draft.clear()
-        }
-    }
     // Normal chat-over-Home back belongs to NavHost so the approved predictive shrink can seek
     // with the finger. Guard only the two unsafe cases: chat is the root entry (back would exit
     // the app), or chat is still visible while closing over Home (another back would leave Home).

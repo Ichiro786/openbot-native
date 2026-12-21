@@ -10,13 +10,14 @@ import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 
 sealed class TransportError(message: String) : IOException(message) {
+    class ExpiredTicket : TransportError("Invalid or expired pairing link")
     class InvalidPairing : TransportError("Invalid pairing")
     class OutdatedCode : TransportError("Pairing code lacks host identity")
     class IdentityMismatch : TransportError("Host identity mismatch")
     class InvalidResponse : TransportError("Invalid response")
     class Network(val timeout: Boolean) : TransportError(if (timeout) "Request timed out" else "Network failure")
     class Http internal constructor(val status: Int, val code: String?, val serverMessage: String?) :
-        TransportError("HTTP $status" + (serverMessage?.let { " $it" } ?: ""))
+        TransportError("HTTP $status")
 }
 
 internal fun invalid(): Nothing = throw TransportError.InvalidResponse()

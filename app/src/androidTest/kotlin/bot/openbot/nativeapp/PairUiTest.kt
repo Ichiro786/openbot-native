@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,7 +28,6 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class PairUiTest {
@@ -47,43 +45,36 @@ class PairUiTest {
                 }
             }
         }
-        for (tag in listOf("pair.scan", "pair.paste", "pair.code")) {
+        for (tag in listOf("pair.email", "pair.scan", "pair.paste", "pair.code")) {
             rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         }
     }
 
-    @Test fun codeEditingPasteAndDock() {
+    private val link = "openbot://mobile-connect?api=https%3A%2F%2Fapi.openbot.run&ticket=${"a".repeat(32)}&host=h&fingerprint=${"b".repeat(43)}"
+
+    @Test fun manualAcceptsOnlyFullLink() {
         lateinit var model: AppModel
         rule.runOnUiThread { model = ViewModelProvider(rule.activity)[AppModel::class.java] }
         rule.setContent { DuskTheme(Appearance()) { CodeScreen(model, {}, {}, {}) } }
-        val field = rule.onNodeWithTag("pair.codeField")
-        rule.openKeyboard(rule.activity, field)
-        val sample = UUID.randomUUID().toString().replace("-", "").take(12)
-        sample.forEach { field.performTextInput(it.toString()) }
-        rule.runOnIdle { check(model.pairDraft.value.text == sample.uppercase()) }
-        field.performTextInputSelection(TextRange(4, 6))
-        field.performTextInput("x")
-        rule.runOnIdle { check(model.pairDraft.value.text == sample.uppercase().replaceRange(4, 6, "X")) }
-        field.performTextInput("https://test.trycloudflare.com/pair#code=$sample")
-        rule.runOnIdle {
-            check(model.pairDraft.address == "https://test.trycloudflare.com")
-            check(model.pairDraft.value.text == sample.uppercase())
-        }
-        field.performTextInput("??")
-        rule.runOnIdle { check(model.pairDraft.value.text == sample.uppercase()) }
-        rule.onNodeWithTag("pair.address").performScrollTo().performTextReplacement("http://example.org")
-        rule.onNodeWithTag("pair.submit").assertIsDisplayed().performClick()
+        val field = rule.onNodeWithTag("pair.link")
+        field.performTextInput("ABCDEFGHIJKL")
+        rule.onNodeWithTag("pair.submit").performClick()
         rule.runOnIdle { check(model.pair.value == PairState.Idle) }
-        rule.onAllNodesWithTag("pair.codeField").assertCountEquals(1)
+        field.performTextReplacement(link)
+        rule.onNodeWithTag("pair.submit").performClick()
+        rule.runOnIdle { check((model.pair.value as PairState.Review).input is bot.openbot.nativeapp.protocol.Scanned.OpenBot) }
     }
 
-    @Test fun pastedBareCodeRequestsLookup() {
+    @Test fun pasteReadsCurrentClipboardUri() {
         lateinit var model: AppModel
         rule.runOnUiThread { model = ViewModelProvider(rule.activity)[AppModel::class.java] }
-        rule.setContent { DuskTheme(Appearance()) { CodeScreen(model, {}, {}, {}) } }
-        rule.onNodeWithTag("pair.codeField").performTextInput("ABCD-EFGH-IJKL")
-        rule.onNodeWithTag("pair.submit").performClick()
-        rule.runOnIdle { check((model.pair.value as PairState.Review).lookupCode == "ABCDEFGHIJKL") }
+        rule.setContent { DuskTheme(Appearance()) { PairLanding(model, {}, {}, null, {}) } }
+        rule.runOnIdle {
+            rule.activity.getSystemService(android.content.ClipboardManager::class.java)!!
+                .setPrimaryClip(android.content.ClipData.newRawUri("link", android.net.Uri.parse(link)))
+        }
+        rule.onNodeWithTag("pair.paste").performScrollTo().performClick()
+        rule.runOnIdle { check((model.pair.value as PairState.Review).input is bot.openbot.nativeapp.protocol.Scanned.OpenBot) }
     }
 
     @Test fun pinnedGestures() {

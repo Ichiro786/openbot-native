@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -46,7 +45,7 @@ import bot.openbot.nativeapp.ui.theme.motion
 import kotlinx.coroutines.delay
 
 fun failureText(failure: PairFailure): Pair<String, String> = when (failure) {
-    PairFailure.Expired -> "That code has expired" to "Codes last ten minutes. Make a new one on the computer and scan it again."
+    PairFailure.Expired -> "Pairing link expired or invalid" to "Generate a fresh mobile link or QR code on the host, or sign in with your OpenBot email."
     PairFailure.Unknown -> "No workspace has that code" to "Check the twelve characters, or make a new code on the computer."
     PairFailure.StoreQr -> "That's the download QR" to "Open Phone on the computer and scan the code it shows there."
     PairFailure.Used -> "That code was already used" to "Each code joins one phone. Make a new one on the computer."
@@ -60,10 +59,11 @@ fun failureText(failure: PairFailure): Pair<String, String> = when (failure) {
     PairFailure.NewerApp -> "Update dusk bot to keep chatting" to "This QR code comes from a newer dusk bot than this app knows. Update the app, then scan it again."
 }
 
-internal fun Context.clipboardInput(): Scanned? = runCatching {
+internal fun Context.clipboardInput(): Scanned.OpenBot? = runCatching {
     val clip = getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
-    val text = clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text ?: return null
-    if (text.length > MAX_RETURN_LENGTH) null else Links.readScanned(text.toString())
+    val item = clip.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: return null
+    val text = item.text ?: item.uri?.toString() ?: return null
+    if (text.length > MAX_RETURN_LENGTH) null else Links.readScanned(text.toString()) as? Scanned.OpenBot
 }.getOrNull()
 
 @Composable
@@ -72,7 +72,7 @@ internal fun Problem(message: String) {
 }
 
 @Composable
-internal fun PairStatus(model: AppModel, onAccount: () -> Unit, retry: (() -> Unit)? = null) {
+internal fun PairStatus(model: AppModel, onAccount: () -> Unit) {
     val state by model.pair.collectAsStateWithLifecycle()
     val current = state
     Column(Modifier.fillMaxWidth().animateContentSize(motion.size), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -99,7 +99,6 @@ internal fun PairStatus(model: AppModel, onAccount: () -> Unit, retry: (() -> Un
             is PairState.Failed, PairState.StorageError -> {
                 val failure = (current as? PairState.Failed)?.failure
                 val account = (current as? PairState.Failed)?.input is Scanned.SignIn
-                val clear = retry != null && (failure == PairFailure.Expired || failure == PairFailure.Used)
                 val (title, body) = when (failure) {
                     null -> "Couldn’t access saved connections" to "Check storage on this phone and try again."
                     PairFailure.SignIn -> if (account) "This is an account sign-in code" to "Open Account to sign in." else failureText(failure)
@@ -111,13 +110,9 @@ internal fun PairStatus(model: AppModel, onAccount: () -> Unit, retry: (() -> Un
                     TextButton({
                         model.resetPairing(current)
                         if (account) onAccount()
-                        else if (clear) model.pairDraft.clear()
-                        else if (failure == PairFailure.Unreachable) retry?.invoke()
                     }) {
                         Text(when {
                             account -> "Open Account"
-                            clear -> "Clear code"
-                            failure == PairFailure.Unreachable && retry != null -> "Try again"
                             else -> "OK"
                         })
                     }
@@ -174,7 +169,6 @@ internal fun PairBack(model: AppModel, onBack: (() -> Unit)?) {
     val back = {
         if (state.editing) {
             model.resetPairing(state)
-            model.pairDraft.clear()
             onBack?.invoke()
         }
     }
@@ -186,17 +180,13 @@ internal fun PairBack(model: AppModel, onBack: (() -> Unit)?) {
 fun PairLanding(model: AppModel, onScan: () -> Unit, onCode: () -> Unit, onBack: (() -> Unit)?, onAccount: () -> Unit) {
     val context = LocalContext.current
     val state by model.pair.collectAsStateWithLifecycle()
-    val focused = LocalWindowInfo.current.isWindowFocused
-    val hint = remember(focused) {
-        focused && runCatching {
-            context.getSystemService(ClipboardManager::class.java)?.primaryClipDescription?.hasMimeType("text/*")
-        }.getOrNull() == true
-    }
+    var signIn by remember { mutableStateOf(false) }
+    LaunchedEffect(state) { if (!state.editing) signIn = false }
     var missing by remember { mutableStateOf(false) }
     val still = motion.still
-    var step by remember { mutableIntStateOf(if (still || model.pairDraft.entered || onBack != null) 3 else 0) }
+    var step by remember { mutableIntStateOf(if (still || model.pairLandingEntered || onBack != null) 3 else 0) }
     LaunchedEffect(still) {
-        model.pairDraft.entered = true
+        model.pairLandingEntered = true
         if (still) step = 3
         while (step < 3) { delay(Motion.StaggerMs.toLong()); step++ }
     }
@@ -221,9 +211,16 @@ fun PairLanding(model: AppModel, onScan: () -> Unit, onCode: () -> Unit, onBack:
                 }
             }
             Text("Your bots,\nin your pocket", Modifier.semantics { heading() }, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
-            Text("Open mobile pairing on your OpenBot host.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text("Sign in to choose a server, or pair from your OpenBot host.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             PairStatus(model, onAccount)
-            Button({ model.resetPairing(state); onScan() }, action(1).testTag("pair.scan"), enabled = state.editing) {
+            Button({
+                model.resetPairing(state)
+                missing = false
+                signIn = true
+            }, action(1).testTag("pair.email"), enabled = state.editing) {
+                Text("Sign in with OpenBot email", style = MaterialTheme.typography.titleMedium)
+            }
+            FilledTonalButton({ model.resetPairing(state); onScan() }, action(1).testTag("pair.scan"), enabled = state.editing) {
                 Icon(Icons.Rounded.QrCodeScanner, null)
                 Spacer(Modifier.width(10.dp))
                 Text("Scan QR code", style = MaterialTheme.typography.titleMedium)
@@ -235,12 +232,9 @@ fun PairLanding(model: AppModel, onScan: () -> Unit, onCode: () -> Unit, onBack:
             }, action(2).testTag("pair.paste"), enabled = state.editing) {
                 Icon(Icons.Rounded.ContentPaste, null)
                 Spacer(Modifier.width(10.dp))
-                Column {
-                    Text("Paste pairing link")
-                    if (hint) Text("Use what you copied", style = MaterialTheme.typography.bodySmall)
-                }
+                Text("Paste pairing link")
             }
-            if (missing) Problem("No pairing link or code on the clipboard")
+            if (missing) Problem("Copy a full openbot://mobile-connect link and try again.")
             FilledTonalButton({ model.resetPairing(state); onCode() }, action(3).testTag("pair.code"), enabled = state.editing) {
                 Icon(Icons.Rounded.Keyboard, null)
                 Spacer(Modifier.width(10.dp))
@@ -248,4 +242,5 @@ fun PairLanding(model: AppModel, onScan: () -> Unit, onCode: () -> Unit, onBack:
             }
         }
     }
+    if (signIn) EmailSheet(model) { signIn = false }
 }

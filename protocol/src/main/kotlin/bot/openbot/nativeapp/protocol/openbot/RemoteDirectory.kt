@@ -69,30 +69,7 @@ class RemoteDirectory(
         return request().url(url)
     }
 
-    fun listHosts(): List<RemoteHost> {
-        val response = http.send(request().url("$root/hosts/").build(), session.sessionToken)
-        val hosts = response["hosts"] as? JsonArray ?: invalid()
-        return hosts.mapNotNull { item ->
-            val host = item as? JsonObject ?: invalid()
-            if ("devicePublicKey" !in host) return@mapNotNull null
-            val key = host.nullable("devicePublicKey")
-            if (key.isNullOrEmpty()) return@mapNotNull null
-            val hostId = host.required("hostId")
-            if (hostId == session.binding.hostId && remoteHostFingerprint(key) != session.binding.fingerprint) {
-                throw TransportError.IdentityMismatch()
-            }
-            RemoteHost(
-                hostId, host.required("name"), host.nullable("logoKey"), key,
-                host.required("membershipId"),
-                host.required("role").takeIf { it in listOf("owner", "admin", "member") } ?: invalid(),
-                if ("memberLimit" in host) host.integer("memberLimit", 1) else null,
-                if ("hosted" in host) host.boolean("hosted") else false,
-                if ("hidden" in host) host.boolean("hidden") else false,
-                if ("restartAvailable" in host) host.boolean("restartAvailable") else false,
-                if ("storageGb" in host) host.integer("storageGb", 1) else null,
-            )
-        }
-    }
+    fun listHosts(): List<RemoteHost> = http.listHosts(session)
 
     private fun hostRead(action: String): JsonObject {
         val id = session.binding.hostId
@@ -167,5 +144,32 @@ class RemoteDirectory(
     fun endSession(sessionId: String) {
         val request = sessionRequest(sessionId, "end").post(ByteArray(0).toRequestBody()).build()
         http.send(request, session.sessionToken, expectBody = false)
+    }
+}
+
+internal fun OkHttpClient.listHosts(session: MobileCredential): List<RemoteHost> {
+    val request = Request.Builder().url("${session.api}/v2/remote/hosts/")
+        .header("Authorization", "Bearer ${session.sessionToken}").build()
+    val response = send(request, session.sessionToken)
+    val hosts = response["hosts"] as? JsonArray ?: invalid()
+    return hosts.mapNotNull { item ->
+        val host = item as? JsonObject ?: invalid()
+        if ("devicePublicKey" !in host) return@mapNotNull null
+        val key = host.nullable("devicePublicKey")
+        if (key.isNullOrEmpty()) return@mapNotNull null
+        val hostId = host.required("hostId")
+        if (session is AccountSession && hostId == session.binding.hostId && remoteHostFingerprint(key) != session.binding.fingerprint) {
+            throw TransportError.IdentityMismatch()
+        }
+        RemoteHost(
+            hostId, host.required("name"), host.nullable("logoKey"), key,
+            host.required("membershipId"),
+            host.required("role").takeIf { it in listOf("owner", "admin", "member") } ?: invalid(),
+            if ("memberLimit" in host) host.integer("memberLimit", 1) else null,
+            if ("hosted" in host) host.boolean("hosted") else false,
+            if ("hidden" in host) host.boolean("hidden") else false,
+            if ("restartAvailable" in host) host.boolean("restartAvailable") else false,
+            if ("storageGb" in host) host.integer("storageGb", 1) else null,
+        )
     }
 }
