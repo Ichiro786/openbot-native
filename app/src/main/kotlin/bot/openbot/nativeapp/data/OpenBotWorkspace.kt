@@ -55,13 +55,13 @@ internal class OpenBotWorkspace(
                 state.value = state.value.copy(link = Link.Connecting)
                 try {
                     live.run(context) { snapshot ->
-                        wait = 1000L
                         val unavailable = SyncNames.AGENTS in snapshot.unavailable
                         val status = when {
                             unavailable -> Link.Offline("OpenBot chat unavailable", 0)
                             snapshot.awaitingHome -> Link.Syncing
                             else -> Link.Online("OpenBot")
                         }
+                        if (status is Link.Online) wait = 1000L
                         val approvals = live.sync.canApprove
                         val (workspace, projection) = withContext(Dispatchers.Default) {
                             val home = snapshot.home(approvals)
@@ -99,15 +99,11 @@ internal class OpenBotWorkspace(
                         revoked()
                         return@launch
                     }
-                    if (e is RpcFailure.Unsupported || e is ConnectionFailure && e.error == ConnectionError.AUTH) {
-                        state.value = WorkspaceState(link = Link.Offline("OpenBot host incompatible or unverified", 0))
+                    val reason = connectionProblem(e)
+                    if (e is RpcFailure.Unsupported || e is ConnectionFailure &&
+                        e.error in setOf(ConnectionError.AUTH, ConnectionError.PERMISSION_DENIED)) {
+                        state.value = WorkspaceState(link = Link.Offline(reason, 0))
                         return@launch
-                    }
-                    val reason = when {
-                        e is Gap -> "OpenBot sync was incomplete"
-                        e is ConnectionFailure && e.error == ConnectionError.PEER -> "OpenBot peer connection failed"
-                        e is ConnectionFailure && e.error == ConnectionError.PROTOCOL -> "Invalid OpenBot response"
-                        else -> "OpenBot disconnected"
                     }
                     state.value = state.value.copy(link = Link.Offline(reason, System.currentTimeMillis() + wait))
                     delay(wait)

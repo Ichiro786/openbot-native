@@ -10,6 +10,7 @@ import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.ByteString
+import okio.ByteString.Companion.toByteString
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -38,8 +39,9 @@ class OpenBotConnectionTest {
         var closed = false
         override fun request() = req
         var reject = false
-        override fun send(text: String) = !reject && sent.add(Json.parseToJsonElement(text).jsonObject)
-        override fun send(bytes: ByteString) = error("unexpected")
+        val records = mutableListOf<ByteString>()
+        override fun send(text: String) = !reject && (text.startsWith("r_") || sent.add(Json.parseToJsonElement(text).jsonObject))
+        override fun send(bytes: ByteString) = records.add(bytes)
         override fun queueSize() = 0L
         override fun close(code: Int, reason: String?) = true.also { closed = true }
         override fun cancel() { closed = true }
@@ -57,7 +59,7 @@ class OpenBotConnectionTest {
     private var now = 0L
     private fun JsonObject.value(key: String) = getValue(key).jsonPrimitive.content
 
-    private fun TestScope.start() {
+    private fun TestScope.start(relay: Boolean = false) {
         connection = OpenBotConnection(session, "h", hostPem, client, object : OpenBotConnection.Callback {
             override fun onAuthenticated() { delivered += "auth" }
             override fun onEvent(frame: JsonObject) { delivered += frame.value("sequence") }
@@ -89,7 +91,7 @@ class OpenBotConnectionTest {
         val socket = sockets.single()
         assertEquals("https://example.org/signal", socket.req.url.toString())
         assertEquals(Json.parseToJsonElement(SignalCodec.encode(SignalMessage.Hello("t1"))), socket.sent.single())
-        socket.receive(""""type":"ready","connectionId":"c","resumeToken":"resume","iceServers":[]""")
+        socket.receive(""""type":"ready","connectionId":"c","resumeToken":"resume","iceServers":[],"capabilities":${if (relay) """["team-relay-v1"]""" else "[]"}""")
         runCurrent()
     }
 
@@ -238,7 +240,7 @@ class OpenBotConnectionTest {
         assertEquals(2, sockets.size)
         assertEquals(1, requests.size)
         val second = sockets.last()
-        assertEquals("resume", second.sent.single().value("resumeFrom"))
+        assertEquals("resume", second.sent.single().value("token"))
         second.listener.onFailure(second, Exception("secret"), null)
         advanceUntilIdle()
         assertEquals(listOf(ConnectionError.NETWORK), errors)
@@ -249,7 +251,7 @@ class OpenBotConnectionTest {
         start()
         sockets.single().receive(""""type":"error","code":"session_revoked","message":"secret"""")
         runCurrent()
-        assertEquals(listOf(ConnectionError.SESSION_REVOKED), errors)
+        assertEquals(listOf(ConnectionError.SESSION_ENDED), errors)
         assertFalse(connection.toString().contains("secret"))
     }
 
@@ -297,5 +299,86 @@ class OpenBotConnectionTest {
         runCurrent()
         connection.close()
         assertEquals(ConnectionError.CLOSED, interrupted.await())
+    }
+
+    @Test fun webRtcBinaryEnvelopeCarriesEventsAndRpc() = runTest {
+        val nonce = initAuth()
+        ready(nonce)
+        confirm(nonce)
+        runCurrent()
+        fun fragments(channel: TeamPeer.Channel, text: String) {
+            val bytes = text.encodeToByteArray()
+            val middle = bytes.size / 2
+            for ((start, end) in listOf(0 to middle, middle to bytes.size)) {
+                peer.onBinary(channel, java.nio.ByteBuffer.allocate(17 + end - start)
+                    .putInt(0x4f425732).putInt(1).putInt(bytes.size).putInt(start).put(1)
+                    .put(bytes, start, end - start).array())
+            }
+        }
+        fragments(EVENTS, """{"version":2,"type":"event","sequence":1,"payload":null}""")
+        runCurrent()
+        assertEquals(listOf("auth", "1"), delivered)
+        val answer = async { connection.request("test", JsonNull) }
+        runCurrent()
+        val id = rpc.last().value("requestId")
+        fragments(RPC, """{"version":2,"type":"response","requestId":"$id","result":true}""")
+        assertEquals(JsonPrimitive(true), answer.await())
+        connection.close()
+    }
+
+    @Test fun retryDoesNotReplayConsumedTicket() = runTest {
+        start()
+        val old = sockets.single()
+        old.listener.onFailure(old, Exception(), null)
+        advanceTimeBy(251)
+        val hello = sockets.last().sent.single()
+        assertEquals("resume", hello.value("token"))
+        assertFalse("resumeFrom" in hello)
+        connection.close()
+    }
+
+    @Test fun offersRelayWhenIceStallsAndIgnoresStaleGrants() = runTest {
+        start(relay = true)
+        advanceTimeBy(2001)
+        val socket = sockets.single()
+        assertEquals("team-relay-request", socket.sent.last().value("type"))
+        socket.receive(""""type":"team-relay-grant","connectionId":"old","grant":"r_${"a".repeat(43)}"""")
+        runCurrent()
+        assertEquals(1, sockets.size)
+        connection.close()
+    }
+
+    @Test fun relayAuthenticatesPinnedHostAndDeliversEventsAfterIceStalls() = runTest {
+        start(relay = true)
+        advanceTimeBy(2001)
+        sockets.single().receive(""""type":"team-relay-grant","connectionId":"c","grant":"r_${"a".repeat(43)}"""")
+        runCurrent()
+        val relay = sockets[1]
+        assertEquals(SignalCodec.TEAM_RELAY_PATH, relay.req.url.encodedPath)
+        relay.listener.onMessage(relay, "ready")
+        runCurrent()
+        val server = RelaySession()
+        server.bind("c", relay.records.single().toByteArray(), client = false)
+        relay.listener.onMessage(relay, server.publicKey.toByteString())
+        runCurrent()
+        fun send(channel: Int, frame: String) {
+            val record = server.encrypt(byteArrayOf((128 + channel).toByte()) + frame.encodeToByteArray())
+            relay.listener.onMessage(relay, record.toByteString())
+        }
+        val init = server.decrypt(relay.records[1].toByteArray())
+        assertEquals(128, init.first().toInt() and 255)
+        val nonce = TeamFraming.decode(init.decodeToString(1)).value("clientNonce")
+        val transcript = TeamAuth.transcript("h", "s", "t1", clientPem, nonce, "hn",
+            server.remoteFingerprint, server.localFingerprint)
+        val signed = TeamAuth.sign(host.private, transcript)
+        send(0, """{"version":2,"type":"auth-ready","clientNonce":"$nonce","hostNonce":"hn","signature":"$signed"}""")
+        send(0, """{"version":2,"type":"auth-confirmed","clientNonce":"$nonce","hostNonce":"hn"}""")
+        send(1, """{"version":2,"type":"event","sequence":1,"payload":null}""")
+        runCurrent()
+        assertTrue(errors.isEmpty())
+        assertEquals(listOf("auth", "1"), delivered)
+        assertEquals(1, disposed)
+        server.close()
+        connection.close()
     }
 }

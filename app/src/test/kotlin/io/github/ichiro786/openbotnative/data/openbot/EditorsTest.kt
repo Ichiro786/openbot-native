@@ -189,4 +189,57 @@ class EditorsTest {
         api.github("w")
         checkCall("/v1/workflows/github/history",body="""{"workflowId":"w"}""")
     }
+
+    @Test fun createUsesFirstAvailableModelWithEffortOrOmitsAllForHostDefault() = runBlocking {
+        val api = open()
+        reply = """[{"provider":"codex","id":"retired","listing":"kept"},
+            {"provider":"codex","id":"current","defaultReasoningEffort":"high"},
+            {"provider":"codex","id":"second","defaultReasoningEffort":"low"}]"""
+        val draft = Identity("Ada", "", "")
+        val choice = api.models().first()
+        reply = """{"id":"a"}"""
+        api.create(draft, choice, "mobile:abc", null, operationId())
+        assertEquals("current", body.text("model"))
+        assertEquals("high", body.text("reasoningEffort"))
+        api.create(draft, null, "mobile:abc", null, operationId())
+        assertTrue(body.keys.none { it in setOf("provider","model","reasoningEffort","providerAccountId") })
+    }
+
+    @Test fun exactColourUsesSeparateRouteAndEditPreservesUnchangedFields() = runBlocking {
+        val api = open()
+        val avatar = bot.openbot.nativeapp.data.AgentAvatar("mobile:abc").custom("#123456")
+        reply = """{"id":"a","agents":[{"agentId":"a","color":"#123456"}]}"""
+        val draft = Identity("Ada", "", "")
+        api.create(draft, null, avatar.seed, avatar.hue, operationId(), avatar.color)
+        val created = calls.first().record("body")
+        assertEquals(avatar.seed, created.text("avatarSeed"))
+        assertFalse("avatarColor" in created)
+        checkCall("/v1/agent-colors/set",body="""{"agentId":"a","color":"#123456"}""")
+        val changed = avatar.withFace("poulpe","timide")
+        api.edit("a", draft, changed, avatar)
+        checkCall("/v1/agents/a","PATCH")
+        assertEquals(changed.seed, body.text("avatarSeed"))
+        assertFalse("avatarHue" in body)
+        reply = """{"id":"a","agents":[]}"""
+        api.edit("a", draft, changed.copy(color=null, hue=100), changed)
+        checkCall("/v1/agent-colors/set",body="""{"agentId":"a","color":null}""")
+    }
+
+    @Test fun providerGroupsRespectKeptModelsAndCustomHarness() = runBlocking {
+        val rpc = OpenBotRpc { _, payload, _ ->
+            val response = when (payload.jsonObject.text("path")) {
+                "/v1/me" -> member
+                "/v1/agents/models" -> """[{"provider":"pi","id":"local/a"},{"provider":"pi","id":"b"},{"provider":"codex","id":"old"}]"""
+                "/v1/model-visibility/kept" -> """{"models":[{"provider":"codex","id":"old"}]}"""
+                "/v1/admin/providers/custom-model-settings/list" -> """[{"id":"local","harness":"pi"}]"""
+                else -> error("Unexpected request")
+            }
+            buildJsonObject { put("status", 200); put("body", json(response)) }
+        }
+        val api = Editors.open(rpc, setOf("model-visibility-kept-v1", "custom-provider-model-settings-v1"), emptySet())
+        val groups = api.providerChoices()
+        assertEquals(setOf("custom-endpoint", "pi"), groups.keys)
+        assertEquals(ModelChoice("pi", "local/a"), groups.getValue("custom-endpoint").single())
+        assertEquals(ModelChoice("pi", "b"), groups.getValue("pi").single())
+    }
 }

@@ -1,18 +1,23 @@
 package io.github.ichiro786.openbotnative.data.openbot
 
 import kotlinx.serialization.json.*
+import bot.openbot.nativeapp.data.AgentAvatar
+import kotlinx.coroutines.CancellationException
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.util.UUID
 
 // packages/contracts/src/team-protocol/current.ts, placements through V9 are implicit in V10.
-private val baseline = setOf(
+private const val KEPT = "model-visibility-kept-v1"
+private const val CUSTOM_MODELS = "custom-provider-model-settings-v1"
+private const val CUSTOM_HARNESS = "custom-provider-harness-choice-v1"
+private val baseline = setOf(AGENT_COLORS, CUSTOM_HARNESS,
     "agent-create-model", "agent-create-operation-v1", "agent-pending-runtime-v1", "agent-instructions-v1",
     "agent-backup-models-v1", "agent-publish-v1", "agent-install-v1", "channel-chats-v1", "channel-delete-v1",
     "agent-analytics", "host-analytics", "storage-v1", "library-folders-v1", "shared-tables-v1",
     "routines-once-v1", "workflows-v1", "workflows-github-v1", "local-servers-v1",
 )
-private val extensions = setOf("dashboard-v1", "channel-folders-v1", "agent-backup-model-effort-v1",
+private val extensions = setOf(KEPT, CUSTOM_MODELS, "dashboard-v1", "channel-folders-v1", "agent-backup-model-effort-v1",
     "workflows-pause-v1", "routine-calendar-v1")
 
 internal fun malformed(): Nothing = throw RpcFailure.Malformed()
@@ -60,6 +65,7 @@ internal data class ModelChoice(val provider: String, val model: String, val acc
         effort?.let { put("reasoningEffort", it) }
     }
 }
+internal class ColorSaveFailed(val agentId: String, val color: String?) : java.io.IOException("Agent saved without colour")
 internal data class Backups(val automatic: Boolean, val order: List<ModelChoice>)
 internal data class Usage(val tokens: Long, val sessions: Long, val turns: Long)
 
@@ -99,13 +105,53 @@ internal class Editors private constructor(
 
     // apps/mobile/src/features/workspace/context/mobile-workspace-context.tsx and model/workspace-records.ts.
     suspend fun agents() = call(Routes.AGENTS).rows().onEach { it.checked().string("name") }
-    suspend fun models() = call(Route("GET", "/v1/agents/models")).rows().map {
-        ModelChoice(it.string("provider"), it.string("id")).apply { validate() }
-    }.distinct()
+    suspend fun models(): List<ModelChoice> {
+        val models = call(Route("GET", "/v1/agents/models")).rows()
+        val kept = if (has(KEPT)) post(KEPT, "model-visibility/kept").obj().rows("models")
+            .map { it.string("provider") to it.string("id") }.toSet() else emptySet()
+        return models.filterNot { it.text("listing") == "kept" || (it.string("provider") to it.string("id")) in kept }
+            .map { ModelChoice(it.string("provider"), it.string("id"), effort = it.text("defaultReasoningEffort"))
+                .apply { validate() } }.distinct()
+    }
 
-    suspend fun create(draft: Identity, model: ModelChoice?, seed: String, hue: Int?, operation: String): JsonObject {
+    // agent-runtime-fields.tsx groups custom endpoints for display, retaining the real harness on the wire.
+    suspend fun providerChoices(): Map<String, List<ModelChoice>> {
+        val options = models()
+        val custom = when {
+            options.none { '/' in it.model && it.provider in setOf("opencode", "pi") } -> emptyList()
+            has(CUSTOM_MODELS) -> post(CUSTOM_MODELS, "admin/providers/custom-model-settings/list").rows()
+            has(CUSTOM_HARNESS) -> post(CUSTOM_HARNESS, "admin/providers/custom-harness-choice/list").rows()
+            else -> emptyList()
+        }.associate { it.string("id") to (it.text("harness") ?: "opencode") }
+        return options.groupBy {
+            if ('/' in it.model && custom[it.model.substringBefore('/')] == it.provider) "custom-endpoint" else it.provider
+        }
+    }
+
+    suspend fun colors() = if (has(AGENT_COLORS)) post(AGENT_COLORS, "agent-colors").obj().agentColors() else emptyMap()
+
+    suspend fun saveColor(id: String, color: String?) {
+        require(color == null || AgentAvatar.validColor.matches(color))
+        try {
+            val response = post(AGENT_COLORS, "agent-colors/set", buildJsonObject {
+                put("agentId", segment(id))
+                put("color", color)
+            }, true).obj().agentColors()
+            if (response[id] != color) malformed()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            throw ColorSaveFailed(id, color)
+        }
+    }
+
+    suspend fun create(draft: Identity, model: ModelChoice?, seed: String, hue: Int?, operation: String, color: String? = null): JsonObject {
         draft.validate()
-        require(seed.matches(Regex("[a-z0-9:-]{1,128}")) && hue in avatarHues)
+        require(AgentAvatar.validSeed.matches(seed) && (hue == null || hue in AgentAvatar.hues))
+        if (color != null) {
+            need(AGENT_COLORS)
+            require(AgentAvatar.validColor.matches(color))
+        }
         if (model != null) need("agent-create-model")
         val body = buildJsonObject {
             put("name", draft.name.trim())
@@ -120,17 +166,30 @@ internal class Editors private constructor(
             }
             model?.fields()?.forEach { (k, v) -> put(k, v) }
         }
-        return call(Route("POST", "/v1/agents"), body, true).obj().checked()
+        val created = call(Route("POST", "/v1/agents"), body, true).obj().checked()
+        if (color != null) saveColor(created.string("id"), color)
+        return created
     }
-    suspend fun edit(id: String, draft: Identity, hue: Int? = null, changeHue: Boolean = false): JsonObject {
+
+    suspend fun edit(id: String, draft: Identity, avatar: AgentAvatar? = null, original: AgentAvatar? = null): JsonObject {
         draft.validate()
-        require(hue in avatarHues)
-        return patch(id, buildJsonObject {
+        if (avatar != null) {
+            require(AgentAvatar.validSeed.matches(avatar.seed))
+            require(avatar.hue == null || avatar.hue in AgentAvatar.hues)
+            if (avatar.color != null) {
+                need(AGENT_COLORS)
+                require(AgentAvatar.validColor.matches(avatar.color))
+            }
+        }
+        val updated = patch(id, buildJsonObject {
             put("name", draft.name.trim())
             put("title", draft.title)
             put("description", draft.instructions)
-            if (changeHue) put("avatarHue", hue)
+            if (avatar != null && avatar.seed != original?.seed) put("avatarSeed", avatar.seed)
+            if (avatar != null && avatar.color == null && avatar.hue != original?.hue) put("avatarHue", avatar.hue)
         })
+        if (avatar != null && avatar.color != original?.color) saveColor(id, avatar.color)
+        return updated
     }
     private suspend fun patch(id: String, fields: JsonObject) =
         call(Route("PATCH", "/v1/agents/${segment(id)}"), JsonObject(ref("agentId", id) + fields), true).obj().checked(id)
@@ -313,5 +372,3 @@ internal class Editors private constructor(
         },true).obj().rows("folders")
     }
 }
-
-internal val avatarHues = listOf(null,0,30,55,100,150,185,215,245,280,320)

@@ -202,4 +202,71 @@ class LiveTest {
         }
         assertEquals(listOf("same", "same"), ids)
     }
+
+    @Test fun reconnectWaitsForFreshBarrierAndAcksReset() = runTest {
+        val live = LiveSync(ServerKey("a", "h"))
+        val writes = mutableListOf<SyncFrame>()
+        val rpc = OpenBotRpc { _, _, _ ->
+            json("""{"status":200,"body":{"protocol":{"minimum":1,"maximum":10},"absent":["agent-colors-v1"],"capabilities":["capability-baseline-v1","sync-v1","sync-log-meta-v1"]}}""")
+        }
+        repeat(2) {
+            live.authenticated(rpc) { writes += it }
+            val barrier = (writes.last() as Control).message as Barrier
+            live.event(Event(1, Changes(SyncNames.AGENTS, emptyList(), emptyList(), true)))
+            live.event(Event(2, Changes(SyncNames.CHANNELS, emptyList(), emptyList(), true)))
+            assertTrue(live.state.awaitingHome)
+            live.event(Event(3, barrier))
+            assertFalse(live.state.awaitingHome)
+            assertTrue(live.state.home().bots.isEmpty())
+            live.disconnected()
+        }
+        live.event(Reset(7))
+        assertTrue(Ack(6) in writes)
+        assertTrue(live.state.awaitingHome)
+    }
+
+    @Test fun homeProjectsTheServerAvatar() {
+        val row = agent.copy(value = json("""{"id":"a","name":"Ada","avatarSeed":"pip:meduse:flat:13","avatarHue":100}"""))
+        val state = ServerState(collections = mapOf(SyncNames.AGENTS to mapOf("a" to row)))
+        val bot = state.home().bots.single()
+        assertEquals("#8ece34", bot.text("color"))
+        assertEquals("bloub:pip:meduse:flat:13", bot.text("mascotBody"))
+    }
+
+    @Test fun homeDeadlineCannotBeExtendedByUnrelatedEvents() {
+        val timeout = HomeDeadline()
+        assertEquals(30000L, timeout.remaining(true, 10))
+        assertEquals(1L, timeout.remaining(true, 30009))
+        assertEquals(0L, timeout.remaining(true, 30010))
+        assertNull(timeout.remaining(false, 40000))
+        assertEquals(30000L, timeout.remaining(true, 50000))
+        assertFalse(connectionProblem(Exception("private")).contains("private"))
+    }
+
+    @Test fun exactColourEventOverridesHueAndCanBeCleared() {
+        val key = ServerKey("a", "h")
+        val store = SyncStore()
+        val session = store.connect(key)
+        session.replace(SyncNames.AGENTS, listOf(agent))
+        fun color() = store.state(key).value.home().bots.single().text("color")
+        val original = color()
+        session.apply(Event(1, Other(json("""{"type":"agent-colors-changed","agents":[{"agentId":"a","color":"#123456"}]}"""))))
+        assertEquals("#123456", color())
+        session.apply(Event(2, Other(json("""{"type":"agent-colors-changed","agents":[]}"""))))
+        assertEquals(original, color())
+    }
+
+    @Test fun agentsOnlyHostCompletesHomeWithoutUnsupportedSubscriptions() = runTest {
+        val writes = mutableListOf<SyncFrame>()
+        val live = LiveSync(ServerKey("a", "h"))
+        live.authenticated(OpenBotRpc { _, _, _ ->
+            json("""{"status":200,"body":{"protocol":{"minimum":10,"maximum":10},"absent":["channel-chats-v1","sidebar-pins-v1"],"capabilities":["capability-baseline-v1","sync-v1","sync-log-meta-v1"]}}""")
+        }) { writes += it }
+        assertEquals(1, writes.count { it is Control && it.message is Subscribe })
+        live.event(Event(1, Changes(SyncNames.AGENTS, emptyList(), emptyList(), true)))
+        assertTrue(live.state.awaitingHome)
+        live.event(Event(2, (writes.filterIsInstance<Control>().last().message as Barrier)))
+        assertFalse(live.state.awaitingHome)
+        assertTrue(live.state.home().bots.isEmpty())
+    }
 }
