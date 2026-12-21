@@ -258,6 +258,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
             add(Entry("Bots & AI", "Providers", "API keys, accounts and models", Icons.Rounded.Hub, Routes.PROVIDERS))
             add(Entry("Bots & AI", "Bot templates", "Create bots or import a team backup", Icons.Rounded.Groups, Routes.TEMPLATES))
             add(Entry("Bots & AI", "Routines", "Schedules and run history", Icons.Rounded.Schedule, Routes.routines()))
+            if (workspace?.isOpenBot == true) add(Entry("Bots & AI", "Workspace editors", "Agents, channels, routines, workflows, usage and library", Icons.Rounded.Tune, Routes.editors(), "create edit agent channel dashboard tables marketplace publish backup models"))
             add(Entry("Bots & AI", "Artifacts", "Documents and apps made by bots", Icons.Rounded.AutoAwesome, Routes.ARTIFACTS, "library docs apps pages", tag = "settings.artifacts"))
         }
         add(Entry("Bots & AI", "Voice calls", voiceCall?.let { "Gemini Live · ${it.model}" } ?: "Add a Gemini API key", Icons.Rounded.Call, Routes.VOICE_CALLS, tag = "settings.voiceCalls"))

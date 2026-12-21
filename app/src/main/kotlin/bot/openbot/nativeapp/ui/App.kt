@@ -38,6 +38,9 @@ import bot.openbot.nativeapp.ui.common.LocalMenus
 import bot.openbot.nativeapp.ui.common.MenuLayer
 import bot.openbot.nativeapp.ui.common.Menus
 import bot.openbot.nativeapp.ui.profile.AgentPage
+import bot.openbot.nativeapp.ui.editors.EDITOR_ROUTE
+import bot.openbot.nativeapp.ui.editors.EditorScreen
+import bot.openbot.nativeapp.ui.editors.editorRoute
 
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -163,6 +166,8 @@ object Routes {
     const val AGENT = "agent/{botId}/{page}"
     const val ARTIFACTS = "settings/artifacts"
     const val ARTIFACT = "artifact?url={url}&title={title}"
+    const val EDITORS = EDITOR_ROUTE
+    fun editors(page: String = "editors", id: String = "", child: String = "") = editorRoute(page, id, child)
 
     private fun encode(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
@@ -699,6 +704,11 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
             )
         }
         screen(Routes.CREATE) { nav, _ -> CreateBotScreen(model, onBack = { nav.popBackStack() }, created = { nav.navigate(Routes.chat(it)) { popUpTo(Routes.HOME) } }) }
+        screen(Routes.EDITORS) { nav, entry ->
+            fun arg(name: String) = entry.arguments?.getString(name)?.removePrefix("i")?.let { android.net.Uri.decode(it) }.orEmpty()
+            EditorScreen(workspace, arg("page"), arg("subject"), arg("child"),
+                back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
+        }
         screen(Routes.SETTINGS) { nav, _ ->
             SettingsScreen(
                 model, onBack = { nav.popBackStack() },

@@ -34,6 +34,12 @@ internal class LiveSync(private val key: ServerKey) {
         private set
     var canCalendar = false
         private set
+    private var offeredFeatures = emptySet<String>()
+    private var absentFeatures = emptySet<String>()
+
+    suspend fun editors(rpc: OpenBotRpc, active: () -> Boolean) =
+        Editors.open(rpc, offeredFeatures, absentFeatures, active)
+
     var canApprove = false
         private set
 
@@ -48,6 +54,8 @@ internal class LiveSync(private val key: ServerKey) {
             throw RpcFailure.Unsupported()
         canPush = ANDROID_PUSH !in absent
         canCalendar = CALENDAR in offered
+        offeredFeatures = offered.toSet()
+        absentFeatures = absent.toSet()
         canApprove = REQUEST_SCOPE in offered
         write = send
         session = store.connect(key)

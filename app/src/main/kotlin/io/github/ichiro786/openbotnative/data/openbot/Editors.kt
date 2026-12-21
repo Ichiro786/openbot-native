@@ -1,0 +1,317 @@
+package io.github.ichiro786.openbotnative.data.openbot
+
+import kotlinx.serialization.json.*
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.util.UUID
+
+// packages/contracts/src/team-protocol/current.ts, placements through V9 are implicit in V10.
+private val baseline = setOf(
+    "agent-create-model", "agent-create-operation-v1", "agent-pending-runtime-v1", "agent-instructions-v1",
+    "agent-backup-models-v1", "agent-publish-v1", "agent-install-v1", "channel-chats-v1", "channel-delete-v1",
+    "agent-analytics", "host-analytics", "storage-v1", "library-folders-v1", "shared-tables-v1",
+    "routines-once-v1", "workflows-v1", "workflows-github-v1", "local-servers-v1",
+)
+private val extensions = setOf("dashboard-v1", "channel-folders-v1", "agent-backup-model-effort-v1",
+    "workflows-pause-v1", "routine-calendar-v1")
+
+internal fun malformed(): Nothing = throw RpcFailure.Malformed()
+internal fun JsonElement.obj() = this as? JsonObject ?: malformed()
+internal fun JsonObject.string(key: String) = text(key) ?: malformed()
+internal fun JsonObject.record(key: String) = get(key) as? JsonObject ?: malformed()
+internal fun JsonObject.count(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }
+    ?.longOrNull?.takeIf { it >= 0 } ?: malformed()
+internal fun JsonElement.rows() = (this as? JsonArray)?.map { it.obj() } ?: malformed()
+internal fun JsonObject.rows(key: String) = get(key)?.rows() ?: malformed()
+internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }
+    ?.booleanOrNull ?: malformed()
+internal fun JsonObject.checked(id: String? = null, key: String = "id") = apply {
+    if (string(key).isBlank() || id != null && text(key) != id) malformed()
+}
+internal fun segment(id: String): String {
+    // Same restricted IDs as Home and Routes. Reject path separators and dot segments.
+    require(id.matches(Regex("[A-Za-z0-9_-]{1,128}")))
+    return id
+}
+internal fun operationId() = UUID.randomUUID().toString()
+internal fun ref(key: String, id: String) = buildJsonObject { put(key, segment(id)) }
+internal val emptyBody = buildJsonObject {}
+
+internal data class Identity(val name: String, val title: String, val instructions: String) {
+    fun validate() {
+        require(name.trim().length in 1..80 && title.length <= 120 && instructions.length <= 2000)
+    }
+}
+
+internal data class ModelChoice(val provider: String, val model: String, val account: String? = null,
+    val effort: String? = null) {
+    fun validate() {
+        require(provider.matches(Regex("[a-z][a-z0-9-]{0,63}")))
+        require(model.matches(Regex("""[A-Za-z0-9][A-Za-z0-9._:/\[\],=-]{0,159}""")))
+        require(account == null || account.matches(Regex("default|a[0-9a-f]{16}")))
+        require(effort == null || effort.length <= 32)
+    }
+
+    fun fields() = buildJsonObject {
+        validate()
+        put("provider", provider)
+        put("model", model)
+        account?.let { put("providerAccountId", it) }
+        effort?.let { put("reasoningEffort", it) }
+    }
+}
+internal data class Backups(val automatic: Boolean, val order: List<ModelChoice>)
+internal data class Usage(val tokens: Long, val sessions: Long, val turns: Long)
+
+internal class Editors private constructor(
+    private val rpc: OpenBotRpc, private val supported: Set<String>, private val active: () -> Boolean,
+) {
+    companion object {
+        // ipc-team-host.ts canAdministerServer and provider-aware-codec.ts GET me.
+        suspend fun open(rpc: OpenBotRpc, offered: Set<String>, absent: Set<String>, active: () -> Boolean = { true }): Editors {
+            val api = Editors(rpc, (baseline + offered.intersect(extensions)) - absent, active)
+            api.authorize()
+            return api
+        }
+    }
+
+    fun has(feature: String) = feature in supported
+    internal fun need(feature: String) {
+        if (!has(feature)) throw RpcFailure.Unsupported()
+    }
+    private suspend fun authorize(ownerOnly: Boolean = false) {
+        val me = call(Route("GET", "/v1/me")).obj()
+        if (ownerOnly && me.text("role") != "owner") throw RpcFailure.Unsupported()
+        if (me.text("role") !in setOf("owner", "admin") || me["disabled"] != JsonPrimitive(false))
+            throw RpcFailure.Unsupported()
+    }
+    internal suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false): JsonElement {
+        if (write) authorize()
+        if (!active()) throw RpcFailure.Unsupported()
+        val value = rpc.http(route, body, capabilities + supported.intersect(extensions))
+        if (!active()) throw RpcFailure.Unsupported()
+        return value
+    }
+    internal suspend fun post(feature: String, path: String, body: JsonObject = emptyBody, write: Boolean = false): JsonElement {
+        need(feature)
+        return call(Route("POST", "/v1/$path"), body, write)
+    }
+
+    // apps/mobile/src/features/workspace/context/mobile-workspace-context.tsx and model/workspace-records.ts.
+    suspend fun agents() = call(Routes.AGENTS).rows().onEach { it.checked().string("name") }
+    suspend fun models() = call(Route("GET", "/v1/agents/models")).rows().map {
+        ModelChoice(it.string("provider"), it.string("id")).apply { validate() }
+    }.distinct()
+
+    suspend fun create(draft: Identity, model: ModelChoice?, seed: String, hue: Int?, operation: String): JsonObject {
+        draft.validate()
+        require(seed.matches(Regex("[a-z0-9:-]{1,128}")) && hue in avatarHues)
+        if (model != null) need("agent-create-model")
+        val body = buildJsonObject {
+            put("name", draft.name.trim())
+            put("description", draft.instructions)
+            put("avatarSeed", seed)
+            put("avatarHue", hue)
+            put("initialMessage", if (draft.instructions.isBlank()) "Greet me briefly."
+                else "Your ongoing role is: ${draft.instructions.trim()}")
+            if (has("agent-create-operation-v1")) {
+                require(UUID.fromString(operation).version() == 4)
+                put("operationId", operation)
+            }
+            model?.fields()?.forEach { (k, v) -> put(k, v) }
+        }
+        return call(Route("POST", "/v1/agents"), body, true).obj().checked()
+    }
+    suspend fun edit(id: String, draft: Identity, hue: Int? = null, changeHue: Boolean = false): JsonObject {
+        draft.validate()
+        require(hue in avatarHues)
+        return patch(id, buildJsonObject {
+            put("name", draft.name.trim())
+            put("title", draft.title)
+            put("description", draft.instructions)
+            if (changeHue) put("avatarHue", hue)
+        })
+    }
+    private suspend fun patch(id: String, fields: JsonObject) =
+        call(Route("PATCH", "/v1/agents/${segment(id)}"), JsonObject(ref("agentId", id) + fields), true).obj().checked(id)
+
+    suspend fun setModel(id: String, choice: ModelChoice) {
+        if (has("agent-pending-runtime-v1")) {
+            post("agent-pending-runtime-v1","agent-pending-runtime/update",
+                JsonObject(ref("agentId",id) + choice.fields()),true).obj()
+        } else patch(id, choice.fields())
+    }
+    // host-request-actions.ts duplicateAgent, team-client/src/team-api-requests.ts deleteAgent.
+    suspend fun duplicate(id: String, operation: String) =
+        call(Route("POST","/v1/agents/${segment(id)}/duplicate"), buildJsonObject {
+            put("operationId",operation)
+        },true).obj().record("bot").checked()
+    suspend fun deleteAgent(id: String) {
+        call(Route("DELETE","/v1/agents/${segment(id)}"),write=true)
+    }
+
+    suspend fun instructions(id: String, text: String? = null, expected: String? = null): JsonObject {
+        val saving = text != null
+        val body = buildJsonObject {
+            put("agentId",segment(id))
+            if (text != null) {
+                require(expected != null && expected.length <= 256000 && text.length <= 32000)
+                put("text",text)
+                put("expected",expected)
+            }
+        }
+        val path = "admin/agents/instructions" + if (saving) "/save" else ""
+        return post("agent-instructions-v1",path,body,saving).obj().apply {
+            if (string("fileName") !in setOf("AGENTS.md","CLAUDE.md")) malformed()
+            string("text")
+            flag("exists")
+        }
+    }
+    // agent-backup-models-v1.ts. Preserve account and effort when reordering.
+    suspend fun backups(id: String, update: Backups? = null): Backups? {
+        val body = buildJsonObject {
+            put("agentId",segment(id))
+            if (update != null) putJsonObject("backupModels") {
+                require(update.order.size <= 8 && update.order.distinct().size == update.order.size)
+                if (update.order.any { it.effort != null }) need("agent-backup-model-effort-v1")
+                put("automatic",update.automatic)
+                put("order",JsonArray(update.order.map { it.fields() }))
+            }
+        }
+        val path = "admin/agents/backup-models" + if (update == null) "" else "/update"
+        val result = post("agent-backup-models-v1",path,body,update != null).obj()
+        if (result["backupModels"] == JsonNull) return null
+        val config = result.record("backupModels")
+        return Backups(config.flag("automatic"),config.rows("order").map {
+            ModelChoice(it.string("provider"),it.string("model"),it.text("providerAccountId"),it.text("reasoningEffort"))
+                .apply { validate() }
+        })
+    }
+
+    // channels-v1.ts and features/channels/screens/channel-form-screen.tsx.
+    suspend fun channels(): List<JsonObject> {
+        need("channel-chats-v1")
+        return call(Routes.CHANNELS).rows().onEach { it.checked().string("name") }
+    }
+    suspend fun saveChannel(id: String, draft: Identity, members: List<String>, lead: String?, update: Boolean, operation: String): JsonObject {
+        draft.validate()
+        require(members.size <= 500 && members.distinct() == members && (lead == null || lead in members))
+        return post("channel-chats-v1","channels/commands",buildJsonObject {
+            put("channelId",segment(id))
+            put("type","save")
+            put("operationId",operation)
+            if (update) put("update",true)
+            putJsonObject("draft") {
+                put("name",draft.name.trim())
+                put("title",draft.title)
+                put("instructions",draft.instructions)
+                put("members", JsonArray(members.map { ref("agentId",it) }))
+                put("leadAgentId",lead)
+            }
+        },true).obj().checked(id)
+    }
+    suspend fun archive(id: String, archive: Boolean) {
+        val type = if (archive) "archive" else "restore"
+        val result = post("channel-chats-v1","channels/commands",buildJsonObject {
+            put("channelId",segment(id))
+            put("type",type)
+            put("operationId",operationId())
+        },true).obj().checked(id)
+        if (result.flag("archived") != archive) malformed()
+    }
+    suspend fun deleteChannel(id: String) {
+        need("channel-chats-v1")
+        post("channel-delete-v1","channels/delete",ref("channelId",id),true)
+    }
+    suspend fun memories(id: String) = post("channel-chats-v1","channels/memories",ref("channelId",id))
+        .rows().onEach { it.checked(id,"channelId").checked().string("text") }
+    suspend fun memory(id: String, memory: String?, text: String?) {
+        require(text != null || memory != null)
+        val action = when {
+            text == null -> "delete"
+            memory == null -> "create"
+            else -> "update"
+        }
+        val result = post("channel-chats-v1","channels/memories/$action",buildJsonObject {
+            put("channelId",segment(id))
+            memory?.let { put("memoryId",segment(it)) }
+            text?.let { require(it.isNotBlank() && it.length <= 500); put("text",it) }
+        },true)
+        if (text != null) result.obj().checked(id,"channelId").checked(memory).string("text")
+    }
+    suspend fun channelFolders(id: String) = post("channel-folders-v1","admin/channels/folders",ref("channelId",id))
+        .obj().rows("folders")
+    suspend fun changeFolder(id: String, path: String, add: Boolean) {
+        require(path.isNotBlank() && path.length <= 4096)
+        val action = if (add) "add" else "remove"
+        val result = post("channel-folders-v1","admin/channels/folders/$action",buildJsonObject {
+            put("channelId",segment(id))
+            put("path",path)
+        },true).obj()
+        if (result.text("outcome") != (if (add) "added" else "removed")) throw RpcFailure.Unsupported()
+    }
+
+    // agent-publish-v1.ts. Never pass skillsError to the UI.
+    suspend fun preview(id: String) = post("agent-publish-v1","admin/agents/template-preview",ref("agentId",id))
+        .obj().checked(id,"agentId").apply {
+            rows("skills")
+            rows("routines")
+            if (get("skillsError") != JsonNull) throw RpcFailure.Unsupported()
+        }
+    suspend fun publish(id: String, publish: Boolean) {
+        val action = if (publish) "publish" else "unpublish"
+        val result = post("agent-publish-v1","admin/agents/template-$action",buildJsonObject {
+            put("agentId",segment(id))
+            if (publish) put("card",JsonNull)
+        },true).obj()
+        if (publish) result.checked(key="templateId").string("shareUrl")
+    }
+
+    // team-client/src/{agent,host}-analytics.ts and contracts/src/ipc-agent-analytics.ts.
+    suspend fun usage(id: String?, start: String, end: String, zone: String): Usage {
+        need(if (id == null) "host-analytics" else "agent-analytics")
+        require(LocalDate.parse(start) <= LocalDate.parse(end))
+        val path = if (id == null) "/v1/analytics" else "/v1/agents/${segment(id)}/analytics"
+        val query = "startDate=$start&endDate=$end&timeZone=${URLEncoder.encode(zone,"UTF-8")}"
+        val result = call(Route("GET","$path?$query")).obj()
+        if (result.text("agentId") != id || result.text("startDate") != start ||
+            result.text("endDate") != end || result.text("timeZone") != zone) malformed()
+        return with(result.record("totals")) { Usage(count("processedTokens"),count("sessions"),count("turns")) }
+    }
+    // local-servers-v1.ts targets only the selected online owner computer.
+    suspend fun localServers(): JsonObject {
+        authorize(ownerOnly = true)
+        return post("local-servers-v1","admin/host/local-servers").obj()
+    }
+    suspend fun createLocal(name: String): JsonObject {
+        require(name.trim().length in 6..32)
+        authorize(ownerOnly = true)
+        return post("local-servers-v1","admin/host/local-servers/create",buildJsonObject {
+            put("name",name.trim())
+        }).obj().checked(key="serverId").apply { flag("published"); string("name") }
+    }
+
+    suspend fun dashboard() = post("dashboard-v1","dashboard").obj().rows("cards")
+    suspend fun tables() = post("shared-tables-v1","admin/shared-tables/list").rows()
+    suspend fun deleteTable(name: String) {
+        require(name.length in 1..256)
+        post("shared-tables-v1","admin/shared-tables/delete",buildJsonObject { put("name",name) },true).obj()
+    }
+    suspend fun storage() = post("storage-v1","storage/usage",buildJsonObject { put("scope","host") })
+        .obj().apply { if (text("scope") != "host" || get("agentId") != JsonNull) malformed() }
+    suspend fun folders(): JsonObject {
+        need("storage-v1")
+        return post("library-folders-v1","library-folders").obj()
+    }
+    suspend fun renameFolder(id: String, name: String) {
+        need("storage-v1")
+        require(name.trim().length in 1..80)
+        post("library-folders-v1","library-folders/actions",buildJsonObject {
+            put("type","rename")
+            put("folderId",segment(id))
+            put("name",name.trim())
+        },true).obj().rows("folders")
+    }
+}
+
+internal val avatarHues = listOf(null,0,30,55,100,150,185,215,245,280,320)
