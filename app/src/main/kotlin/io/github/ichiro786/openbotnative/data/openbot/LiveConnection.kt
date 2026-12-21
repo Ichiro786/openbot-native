@@ -46,7 +46,7 @@ internal class LiveConnection(private val record: StoredSession) {
                 val next = sync.state
                 // ACK-only changes and partial batches must not rebuild every transcript.
                 if (previous == null || previous.collections !== next.collections || previous.chats !== next.chats ||
-                    previous.runtime !== next.runtime || previous.needsResync != next.needsResync ||
+                    previous.lastBarrier != next.lastBarrier || previous.runtime !== next.runtime || previous.needsResync != next.needsResync ||
                     previous.unavailable !== next.unavailable) publish(next)
                 previous = next
             }

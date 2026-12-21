@@ -8,7 +8,6 @@ import android.os.Build
 class DuskApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        bot.openbot.nativeapp.data.Push.start(this)
         bot.openbot.nativeapp.ui.theme.BotTints.load(this)
         bot.openbot.nativeapp.data.NoticeRules.load(this)
         // Disk cache budget: trimmed off the main thread at each start (see CacheTrim).

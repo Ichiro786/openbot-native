@@ -6,7 +6,12 @@ import java.security.KeyPair
 
 internal class HostKey(val id: String, val name: String, val pem: String)
 
-internal class StoredSession(val account: AccountSession, val host: HostKey, val identity: KeyPair) {
+internal class StoredSession(val account: AccountSession, val host: HostKey, val identity: KeyPair,
+    private val phoneSecret: String? = TeamAuth.randomNonce(32)) {
+    val needsPushKey get() = phoneSecret == null
+    fun withPushKey() = StoredSession(account, host, identity)
+    fun pushKey() = hostSecret(TeamAuth.decodeBase64Url(checkNotNull(phoneSecret)).also { require(it.size == 32) }, host.id)
+
     // Include the issuer. Two self-hosted directories can issue identical account and host IDs.
     val id = "openbot-" + remoteHostFingerprint(buildJsonArray {
         add(account.api)
@@ -21,6 +26,7 @@ internal class StoredSession(val account: AccountSession, val host: HostKey, val
     }
 
     fun encode() = buildJsonObject {
+        phoneSecret?.let { put("phoneSecret", it) }
         put("apiUrl", account.api)
         put("sessionToken", account.sessionToken)
         putJsonObject("user") {
@@ -51,7 +57,7 @@ internal fun restoreSession(id: String, encoded: String): StoredSession = try {
     val identity = KeyPair(TeamAuth.decodePublicKeyPem(field("public")),
         TeamAuth.importPrivateKey(TeamAuth.decodeBase64Url(field("private"))))
     val host = HostKey(account.binding.hostId, field("name"), field("pem"))
-    val record = StoredSession(account, host, identity)
+    val record = StoredSession(account, host, identity, stored.text("phoneSecret"))
     require(id == record.id && TeamAuth.verify(TeamAuth.base64Url(TeamAuth.rawPublicKey(identity.public)),
         id, TeamAuth.sign(identity.private, id)))
     record

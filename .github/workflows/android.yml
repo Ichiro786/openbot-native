@@ -34,7 +34,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           ./gradlew :app:assembleDebug
-          version=$(sed -n 's/^ *versionName = "\([0-9.]*\)".*/\1/p' app/build.gradle.kts)
+          version=$(sed -n 's/^ *versionName = "\([0-9.]*\(-rc[0-9]*\)\?\)".*/\1/p' app/build.gradle.kts)
           test -n "$version"
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk "dist/OpenBotNative-$version-debug.apk"
@@ -89,7 +89,7 @@ jobs:
           OPENBOT_NATIVE_ANDROID_KEY_ALIAS: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEY_ALIAS }}
           OPENBOT_NATIVE_ANDROID_KEY_PASSWORD: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEY_PASSWORD }}
         run: |
-          version=$(sed -n 's/^ *versionName = "\([0-9.]*\)".*/\1/p' app/build.gradle.kts)
+          version=$(sed -n 's/^ *versionName = "\([0-9.]*\(-rc[0-9]*\)\?\)".*/\1/p' app/build.gradle.kts)
           test -n "$version"
           mkdir -p dist
           for abi in arm64-v8a armeabi-v7a; do
@@ -118,6 +118,7 @@ jobs:
         id: apk
         if: github.event_name == 'workflow_dispatch'
         run: |
+          set -o pipefail
           tools="$ANDROID_HOME/build-tools/36.0.0"
           if [ "${{ steps.key.outputs.signed }}" = true ]; then name=OpenBotNative-release-apks
           else name=OpenBotNative-release-apks-UNSIGNED; fi
@@ -127,14 +128,16 @@ jobs:
             if [ "${{ steps.key.outputs.signed }}" = true ]; then
               "$tools/apksigner" verify --print-certs "$apk" | grep -v -i "sha-1"
             fi
-            if "$tools/aapt2" dump badging "$apk" | grep -q "application-debuggable"; then echo "::error::$apk is debuggable"; exit 1; fi
+            badging=$("$tools/aapt2" dump badging "$apk")
+            grep -Fq "package: name='io.github.ichiro786.openbotnative'" <<< "$badging"
+            if grep -q "application-debuggable" <<< "$badging"; then echo "::error::$apk is debuggable"; exit 1; fi
             abis=$(unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u | tr '\n' ' ')
             if [ "$abis" != "$abi " ]; then echo "::error::$apk holds native code for: $abis (expected $abi)"; exit 1; fi
-            unzip -l "$apk" | grep -q 'assets/dexopt/baseline.prof' || { echo "::error::no baseline profile in $apk"; exit 1; }
+            unzip -Z1 "$apk" | grep -Fx 'assets/dexopt/baseline.prof' || { echo "::error::no baseline profile in $apk"; exit 1; }
             {
               echo "### $(basename "$apk")"
               echo "- $(stat -c %s "$apk") bytes, native code: $abis"
-              echo "- $("$tools/aapt2" dump badging "$apk" | head -1)"
+              echo "- ${badging%%$'\n'*}"
             } >> "$GITHUB_STEP_SUMMARY"
           done
           (cd dist && sha256sum *.apk > SHA256SUMS)

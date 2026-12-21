@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">ממתינים לך</string>
+    <string name="platform_clear">אין המתנות</string>
+    <string name="platform_working">עובד</string>
+    <string name="platform_favorites">סוכנים</string>
+    <string name="platform_recent">צ׳אטים אחרונים</string>
+    <string name="platform_routines">שגרות</string>
+    <string name="platform_empty">אין עדיין סוכנים. הוסיפו סוכן ב־OpenBot.</string>
+    <string name="platform_no_runs">אין שגרות מתוכננות.</string>
+    <string name="platform_signed_out">התחברו ל־OpenBot</string>
+    <string name="platform_custom">ווידג׳ט</string>
+    <string name="platform_offline">לא מקוון</string>
+    <string name="platform_done">הסתיים</string>
+    <string name="platform_new">צ\'אט חדש</string>
+    <string name="platform_unavailable">לא זמין</string>
+    <string name="platform_notifications">התראות</string>
+    <string name="platform_open">פתיחה</string>
+    <string name="platform_close">סגירה</string>
+</resources>
