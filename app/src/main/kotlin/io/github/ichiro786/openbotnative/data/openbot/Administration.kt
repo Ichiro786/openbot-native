@@ -12,7 +12,7 @@ internal enum class AdminPage(val capability: String, val path: String) {
 
 internal class Summary(val title: String, val detail: String, val states: List<String> = emptyList())
 
-private fun JsonObject.rows(key: String) = (get(key) as? JsonArray)?.map {
+private fun JsonObject.adminRows(key: String) = (get(key) as? JsonArray)?.map {
     it as? JsonObject ?: throw RpcFailure.Malformed()
 } ?: throw RpcFailure.Malformed()
 
@@ -24,7 +24,7 @@ internal suspend fun OpenBotRpc.summary(page: AdminPage, role: String, absent: S
     val result = http(Route("POST",page.path), JsonObject(emptyMap()), capabilities + page.capability)
         as? JsonObject ?: throw RpcFailure.Malformed()
     return when (page) {
-        AdminPage.Roles -> result.rows("roles").map {
+        AdminPage.Roles -> result.adminRows("roles").map {
             val members = it["memberIds"] as? JsonArray ?: throw RpcFailure.Malformed()
             Summary(it.label("name"), "${members.size} members")
         }
@@ -35,11 +35,11 @@ internal suspend fun OpenBotRpc.summary(page: AdminPage, role: String, absent: S
         AdminPage.Vault -> {
             if (result.text("status") != "ready") throw RpcFailure.Unsupported()
             // Do not retain names, usernames, notes, card data, or any free-form vault values.
-            result.rows("items").groupingBy { it.label("kind",setOf("login","card","contact")) }.eachCount()
+            result.adminRows("items").groupingBy { it.label("kind",setOf("login","card","contact")) }.eachCount()
                 .map { (kind,count) -> Summary(kind, "$count saved") }
         }
-        AdminPage.Providers -> result.rows("providers").map {
-            val states = it.rows("accounts").map { account ->
+        AdminPage.Providers -> result.adminRows("providers").map {
+            val states = it.adminRows("accounts").map { account ->
                 account.label("state", setOf("connected","connecting","checking","signed-out","error"))
             }
             Summary(it.label("provider"), "${states.size} accounts", states)
