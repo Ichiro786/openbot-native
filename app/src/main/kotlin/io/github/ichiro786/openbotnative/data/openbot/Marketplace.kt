@@ -14,12 +14,16 @@ private val catalogClient = OkHttpClient.Builder().followRedirects(false).callTi
 
 internal suspend fun IntegrationSession.catalog(path: String): JsonObject = withContext(Dispatchers.IO) {
     require(path.startsWith("/v1/"))
+    if (offline) return@withContext catalogRead(path) ?: throw RpcFailure.Unsupported()
     val request = Request.Builder().url(apiUrl.trimEnd('/') + path).header("Accept", "application/json").build()
     catalogClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) throw RpcFailure.Http(response.code)
         if (response.body.source().request(4 * 1024 * 1024L + 1)) malformed()
         try {
-            Json.parseToJsonElement(response.body.string()).obj()
+            Json.parseToJsonElement(response.body.string()).obj().also {
+                if (path.startsWith("/v1/plugins/catalog") || path.startsWith("/v1/marketplace/") || path.startsWith("/v1/skills/") ||
+                    path.startsWith("/v1/agent-templates/")) saveCatalog(path, it)
+            }
         } catch (_: IllegalArgumentException) {
             malformed()
         }

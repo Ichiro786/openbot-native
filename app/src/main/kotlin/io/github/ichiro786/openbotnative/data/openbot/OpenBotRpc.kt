@@ -32,8 +32,8 @@ object Routes {
     fun stop(id: String) = agent("POST", id, "interrupt")
 }
 
-class OpenBotRpc internal constructor(private val request: suspend (String, JsonElement, Long) -> JsonElement) {
-    constructor(connection: OpenBotConnection) : this(connection::request)
+class OpenBotRpc internal constructor(private val connection: OpenBotConnection? = null, private val request: suspend (String, JsonElement, Long) -> JsonElement) {
+    constructor(connection: OpenBotConnection) : this(connection, connection::request)
 
     suspend fun call(operation: String, payload: JsonElement, timeoutMillis: Long = 30_000): JsonElement =
         try {
@@ -51,15 +51,46 @@ class OpenBotRpc internal constructor(private val request: suspend (String, Json
             }
         }
 
+    internal suspend fun browserView(tab: String, ready: (suspend (JsonObject) -> Unit) -> Unit,
+        frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
+        val peer = connection ?: throw RpcFailure.Unsupported()
+        val result = http(Route("POST", "/v1/browser/view/sessions"), ref("tabId", tab), capabilities).obj()
+        val id = segment(result.checked().string("id"))
+        val path = "/v1/browser/view/sessions/$id"
+        try {
+            if (result.string("tabId") != tab || result.string("streamPath") != "$path/stream") malformed()
+            peer.browserStream("$path/stream", ready, frame)
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                try { http(Route("DELETE", path), JsonNull, capabilities, 3_000) }
+                catch (_: Exception) { /* The host also releases it on peer close. */ }
+            }
+        }
+    }
+
+    internal suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): JsonObject {
+        val peer = connection ?: throw RpcFailure.Unsupported()
+        val uploadName = name.replace(Regex("[\\p{Cntrl}/\\\\]"), "_").take(255).ifBlank { "attachment" }
+        val encoded = java.net.URLEncoder.encode(uploadName, "UTF-8")
+        val media = java.net.URLEncoder.encode(mime, "UTF-8")
+        val id = peer.upload(uploadName, mime, bytes, progress)
+        return http(Route("POST", "/v1/attachments?name=$encoded&mime=$media"),
+            JsonNull, capabilities, transfer = id to mime).obj()
+    }
+
     // packages/team-client/src/remote-peer.ts sends a single operation for all HTTP routes.
     suspend fun http(
-        route: Route, body: JsonElement, capabilities: Set<String>, timeoutMillis: Long = 30_000,
+        route: Route, body: JsonElement, capabilities: Set<String>, timeoutMillis: Long = 30_000, transfer: Pair<String, String>? = null,
     ): JsonElement {
         val result = call("http.request", buildJsonObject {
             put("client", "phone")
             put("method", route.method)
             put("path", route.path)
             put("body", body)
+            transfer?.let { (id, mime) ->
+                put("bodyTransferId", id)
+                put("contentType", mime)
+            }
             put("capabilities", JsonArray(capabilities.map(::JsonPrimitive)))
         }, timeoutMillis) as? JsonObject ?: throw RpcFailure.Malformed()
         val status = (result["status"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull

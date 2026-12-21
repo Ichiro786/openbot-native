@@ -5,6 +5,20 @@ import java.util.zip.Deflater
 import kotlin.test.*
 
 class WebRtcPayloadTest {
+    @Test fun uploadChunksKeepTheirBinaryTypeThroughRelayFragmentation() {
+        val bytes = ByteArray(30 * 1024) { it.toByte() }
+        val chunk = TeamFraming.encodeChunk(TeamFileChunk("upload", 31, bytes))
+        val frames = webRtcFragments(chunk, 8192, 11, binary = true).toList()
+        val decoder = WebRtcPayload()
+        frames.dropLast(1).forEach { assertNull(decoder.accept(it)) }
+        val payload = assertNotNull(decoder.accept(frames.last()))
+        assertTrue(payload.binary)
+        val received = TeamFraming.decodeChunk(payload.bytes)
+        assertEquals("upload", received.transferId)
+        assertEquals(31L, received.offset)
+        assertContentEquals(bytes, received.bytes)
+    }
+
     @Test fun boundedOrderedFramesAndRawDeflate() {
         val data = "Hello 🚀".repeat(20000).encodeToByteArray()
         val frames = webRtcFragments(data, 1024, 7).toList()

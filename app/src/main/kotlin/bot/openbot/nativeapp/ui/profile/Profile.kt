@@ -1,6 +1,22 @@
 package bot.openbot.nativeapp.ui.profile
 
 import bot.openbot.nativeapp.ui.theme.tint
+import bot.openbot.nativeapp.data.AgentAvatar
+import bot.openbot.nativeapp.data.Link
+import bot.openbot.nativeapp.ui.chat.OpenBotTasks
+import bot.openbot.nativeapp.ui.editors.AgentLook
+import io.github.ichiro786.openbotnative.data.openbot.AGENT_COLORS
+import io.github.ichiro786.openbotnative.data.openbot.Identity
+import io.github.ichiro786.openbotnative.data.openbot.integrationError
+import io.github.ichiro786.openbotnative.data.openbot.operationId
+import io.github.ichiro786.openbotnative.data.openbot.string
+import io.github.ichiro786.openbotnative.data.openbot.text
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material3.TextButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -140,10 +156,11 @@ fun BodyChoices(selected: String?, color: String?, onPick: (String) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutines: () -> Unit, openChat: (String?) -> Unit, openAgent: (String) -> Unit, onDeleted: () -> Unit = onBack, onDuplicated: (String) -> Unit = {}, openCall: (String?) -> Unit = {}) {
+fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutines: () -> Unit, openChat: (String?) -> Unit, openAgent: (String) -> Unit, onDeleted: () -> Unit = onBack, onDuplicated: (String) -> Unit = {}, openCall: (String?) -> Unit = {}, openBrowser: (String?) -> Unit = {}) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return Loading(Modifier.fillMaxSize())
     val state by ws.state.collectAsStateWithLifecycle()
+    if (!state.loaded) return Loading(Modifier.fillMaxSize())
     val bot = state.bots.firstOrNull { it.id == botId }
         ?: return Box(Modifier.fillMaxSize().statusBarsPadding()) {
             GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.padding(12.dp))
@@ -185,9 +202,14 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { openChat(null) }, Modifier.weight(1.3f).height(56.dp)) { Icon(Icons.AutoMirrored.Rounded.Chat, null); Spacer(Modifier.width(8.dp)); Text("Message", style = MaterialTheme.typography.titleSmall) }
-                FilledTonalButton(onClick = { openCall(bot.threadId) }, Modifier.weight(1f).height(56.dp)) { Icon(Icons.Rounded.Call, null); Spacer(Modifier.width(8.dp)); Text("Call", maxLines = 1) }
+                FilledTonalButton(onClick = { openCall(bot.threadId) }, Modifier.weight(1f).height(56.dp), enabled = !ws.isOpenBot) { Icon(Icons.Rounded.Call, null); Spacer(Modifier.width(8.dp)); Text("Call", maxLines = 1) }
             }
         }
+        }
+
+        if (ws.isOpenBot) {
+            OpenBotProfile(ws, bot, state.link is Link.Online, openAgent, openRoutines, openBrowser, onDeleted, onDuplicated)
+            return@Column
         }
 
         SectionLabel("Profile")
@@ -416,16 +438,111 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
 }
 
 @Composable
-private fun ProfileFields(bot: Bot, save: (String, String, String) -> Unit) {
+private fun OpenBotProfile(
+    ws: bot.openbot.nativeapp.data.Workspace,
+    bot: Bot,
+    online: Boolean,
+    open: (String) -> Unit,
+    routines: () -> Unit,
+    browser: (String?) -> Unit,
+    deleted: () -> Unit,
+    duplicated: (String) -> Unit,
+) {
+    val peer by ws.integrations.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+    var busy by remember(bot.id) { mutableStateOf(false) }
+    var confirmDelete by remember(bot.id) { mutableStateOf(false) }
+    var tasks by remember(bot.id) { mutableStateOf(false) }
+    val duplicateOperation = remember(bot.id) { operationId() }
+    fun save(change: suspend () -> Unit) {
+        if (!online || busy) return
+        busy = true
+        scope.launch {
+            try { change() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { snackbar.showSnackbar(integrationError(e)) }
+            finally { busy = false }
+        }
+    }
+
+    SectionLabel("Profile")
+    ProfileFields(bot, openBot = true, enabled = online && !busy) { name, title, about ->
+        save { checkNotNull(peer).editors().edit(bot.id, Identity(name, title, about)) }
+    }
+
+    SectionLabel("Agent")
+    AgentRow("Model", bot.model?.model ?: "Server default", Icons.Rounded.Memory, "agent.row.model") { open("models") }
+    AgentRow("Instructions", "Personality and standing rules", Icons.Rounded.Psychology, "agent.row.instructions") { open("instructions") }
+    AgentRow("Memory", "What the bot keeps between conversations", Icons.AutoMirrored.Rounded.MenuBook, "agent.row.memory") { open("agent-memory") }
+    AgentRow("Skills", "Installed playbooks", Icons.Rounded.Extension, "agent.row.skills") { open("agent-skills") }
+    AgentRow("Connected apps", "Server connections and chat accounts", Icons.Rounded.Apps, "agent.row.apps") { open("apps") }
+    AgentRow("Voice", "Live voice preference", Icons.Rounded.RecordVoiceOver, "agent.row.voice") { open("agent-voice") }
+    AgentRow("Tools & permissions", "Workspace access and computer use", Icons.Rounded.Build, "agent.row.advanced") { open("agent-permissions") }
+    AgentRow("Routines", "Scheduled and repeating work", Icons.Rounded.Schedule, "agent.row.routines", routines)
+    AgentRow("Browser", "View this bot’s server tabs", Icons.Rounded.Language, "agent.row.browser") { browser(bot.threadId) }
+
+    val original = remember(bot.body, bot.raw) {
+        AgentAvatar.fromBody(bot.body)?.copy(
+            hue = bot.raw["appearanceHue"]?.jsonPrimitive?.intOrNull,
+            color = bot.raw.text("appearanceColor"),
+        )
+    }
+    if (original != null) {
+        var look by remember(bot.id, original) { mutableStateOf(original) }
+        AgentLook(look, peer?.absent?.contains(AGENT_COLORS) != true, showPreview = false) { look = it }
+        if (look != original) {
+            Button(
+                onClick = {
+                    save { checkNotNull(peer).editors().edit(bot.id, Identity(bot.name, bot.title, bot.description), look, original) }
+                },
+                enabled = online && !busy,
+                modifier = Modifier.padding(horizontal = 20.dp).testTag("profile.look.save"),
+            ) { Text("Save look") }
+        }
+    }
+
+    SectionLabel("Notifications on this phone")
+    NotifyRuleChoices(bot.id)
+    SectionLabel("Approvals")
+    AgentRow("Approval settings", "Review the server’s policy for this bot", Icons.Rounded.Check, "profile.approvals") { open("agent-permissions") }
+    SectionLabel("Conversations")
+    AgentRow("Conversations", "Open and manage this bot’s tasks", Icons.AutoMirrored.Rounded.Chat, "profile.conversations") { tasks = true }
+    if (tasks) OpenBotTasks(peer, bot.id) { tasks = false }
+
+    SectionLabel("Actions")
+    AgentRow("Duplicate bot", "Copy its profile and settings", Icons.Rounded.ContentCopy, "profile.action.duplicate") {
+        save { duplicated(checkNotNull(peer).editors().duplicate(bot.id, duplicateOperation).string("id")) }
+    }
+    AgentRow(if (bot.hidden) "Unarchive bot" else "Archive bot", "Manage where the bot appears on Home",
+        Icons.Rounded.Archive, "profile.action.archive") { ws.setAgentHidden(bot.id, !bot.hidden) }
+    AgentRow("Delete ${bot.name}", "Permanently remove this bot", Icons.Rounded.Delete, "profile.action.delete") {
+        if (!busy) confirmDelete = true
+    }
+    if (confirmDelete) GlassDialog(
+        title = "Delete ${bot.name}?",
+        message = "This permanently removes the bot and its conversations from the server.",
+        onDismiss = { confirmDelete = false },
+        confirm = DialogAction("Delete", destructive = true, enabled = online) {
+            confirmDelete = false
+            save { ws.deleteBot(bot.id); deleted() }
+        },
+        dismiss = DialogAction("Cancel") { confirmDelete = false },
+    )
+    Spacer(Modifier.height(32.dp))
+}
+
+@Composable
+private fun ProfileFields(bot: Bot, openBot: Boolean = false, enabled: Boolean = true, save: (String, String, String) -> Unit) {
     var name by rememberSaveable(bot.id, bot.name) { mutableStateOf(bot.name) }
     var title by rememberSaveable(bot.id, bot.title) { mutableStateOf(bot.title) }
     var description by rememberSaveable(bot.id, bot.description) { mutableStateOf(bot.description) }
     val changed = name.trim() != bot.name || title.trim() != bot.title || description != bot.description
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(name, { name = it.take(100) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(18.dp), isError = name.isBlank())
-        OutlinedTextField(title, { title = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(18.dp))
-        OutlinedTextField(description, { description = it.take(4000) }, Modifier.fillMaxWidth(), label = { Text("About") }, minLines = 2, maxLines = 6, shape = RoundedCornerShape(18.dp))
-        if (changed) Button(onClick = { save(name.trim(), title.trim(), description) }, enabled = name.isNotBlank(), modifier = Modifier.align(Alignment.End)) { Text("Save") }
+        OutlinedTextField(name, { name = it.take(if (openBot) 80 else 100) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(18.dp), isError = name.isBlank())
+        OutlinedTextField(title, { title = it.take(if (openBot) 120 else 200) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(18.dp))
+        OutlinedTextField(description, { description = it.take(if (openBot) 2000 else 4000) }, Modifier.fillMaxWidth(), label = { Text("About") }, minLines = 2, maxLines = 6, shape = RoundedCornerShape(18.dp))
+        if (changed) Button(onClick = { save(name.trim(), title.trim(), description) }, enabled = enabled && name.isNotBlank(), modifier = Modifier.align(Alignment.End)) { Text("Save") }
     }
 }
 

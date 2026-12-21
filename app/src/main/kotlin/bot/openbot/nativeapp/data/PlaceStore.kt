@@ -57,7 +57,58 @@ class SealedPlaceStore(context: Context, placeId: String, pairing: ByteArray? = 
 
     override suspend fun saveConnectionLog(text: String) = write("log.bin", text)
 
-    override suspend fun clear() = lock.withLock { withContext(Dispatchers.IO) { dir.deleteRecursively(); Unit } }
+    override suspend fun clear() = lock.withLock {
+        screenReads = null
+        withContext(Dispatchers.IO) { dir.deleteRecursively(); Unit }
+    }
+
+    internal suspend fun archiveOverrides() = read("archive.bin")?.let {
+        kotlinx.serialization.json.Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonObject
+    }.orEmpty().mapNotNull { (id, value) ->
+        (value as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()?.let { id to it }
+    }.toMap()
+
+    internal suspend fun saveArchiveOverrides(values: Map<String, Boolean>) =
+        write("archive.bin", kotlinx.serialization.json.JsonObject(values.mapValues {
+            kotlinx.serialization.json.JsonPrimitive(it.value)
+        }).toString())
+
+    private var screenReads: LinkedHashMap<String, kotlinx.serialization.json.JsonElement>? = null
+
+    private suspend fun screenReadIndex() = screenReads ?: LinkedHashMap(
+        read("screens.bin")?.let { text ->
+            withContext(Dispatchers.Default) { runCatching { WireJson.parseToJsonElement(text).jsonObject }.getOrNull() }
+        }.orEmpty()
+    ).also { screenReads = it }
+
+    internal suspend fun screenRead(key: String) = screenReadIndex()[key]
+
+    internal suspend fun saveScreenRead(key: String, data: kotlinx.serialization.json.JsonElement) {
+        val index = screenReadIndex()
+        if (index[key] == data) return
+        val size = withContext(Dispatchers.Default) { data.toString().length }
+        if (size > 512 * 1024) return
+        index.remove(key)
+        index[key] = data
+        val text = withContext(Dispatchers.Default) {
+            while (index.size > 16) index.remove(index.keys.first())
+            var encoded = kotlinx.serialization.json.JsonObject(index).toString()
+            while (encoded.length > 1024 * 1024) {
+                index.remove(index.keys.first())
+                encoded = kotlinx.serialization.json.JsonObject(index).toString()
+            }
+            encoded
+        }
+        write("screens.bin", text)
+    }
+
+    internal suspend fun removeAdminScreenReads() {
+        val index = screenReadIndex()
+        val changed = index.keys.removeAll { key ->
+            key.startsWith("connector:") || key.startsWith("/v1/admin/") || key == "/v1/agents/status" || key == "/v1/mcp-servers"
+        }
+        if (changed) write("screens.bin", withContext(Dispatchers.Default) { kotlinx.serialization.json.JsonObject(index).toString() })
+    }
 
     private suspend fun read(name: String): String? = lock.withLock {
         withContext(Dispatchers.IO) {

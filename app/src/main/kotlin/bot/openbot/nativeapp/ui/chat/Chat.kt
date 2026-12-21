@@ -741,7 +741,7 @@ private fun Conversation(
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { headerHeight = it.height }) {
             ChatBar(
                 LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
-                openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer.takeUnless { ws.isOpenBot },
+                openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = if (ws.isOpenBot && bot != null) ({ openBrowser(threadId, null) }) else openComputer,
                 openBot = ws.isOpenBot,
                 shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },
                 scrolledUnder = { scrolledUnder },
@@ -749,7 +749,7 @@ private fun Conversation(
                 roomWorking = room != null && working && !hasLiveText,
                 listening = { composer.text.text.isNotBlank() },
             )
-            ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
+            if (!ws.isOpenBot || !state.loaded) ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = if (still) EnterTransition.None else fadeIn() + expandVertically(), exit = if (still) ExitTransition.None else fadeOut() + shrinkVertically()) {
                 PinnedBar(
                     pins?.firstOrNull()?.text ?: pinned?.let { splitAttachments(it.text).text } ?: "Pinned message",

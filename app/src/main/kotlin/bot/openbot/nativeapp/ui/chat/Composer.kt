@@ -378,7 +378,9 @@ fun ComposerBar(
                     UploadChip(
                         workspace = previewWorkspace,
                         upload = upload,
-                        onRemove = { state.uploads.remove(upload) },
+                        onRemove = {
+                            if (state.uploads.remove(upload)) upload.path?.let { previewWorkspace?.discardAttachment(it) }
+                        },
                         onRetry = if (upload.failed != null && upload.sourceUri != null && onRetryUpload != null) ({ onRetryUpload(upload) }) else null,
                         modifier = if (m.still) Modifier else Modifier.animateItem(fadeInSpec = m.effects(), placementSpec = m.offset, fadeOutSpec = m.effectsFast()),
                     )
@@ -447,7 +449,7 @@ fun ComposerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PlusButton(state = state, enabled = enabled && state.editing == null, compact = true, haptic = haptic, onPhotos, onCamera, onFiles, previewWorkspace?.isOpenBot == true)
+                    PlusButton(state = state, enabled = enabled && state.editing == null, compact = true, haptic = haptic, onPhotos, onCamera, onFiles)
                     ModelChip(
                         selection = model,
                         instances = instances,
@@ -465,7 +467,7 @@ fun ComposerBar(
             }
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
-                PlusButton(state = state, enabled = enabled && state.editing == null, compact = false, haptic = haptic, onPhotos, onCamera, onFiles, previewWorkspace?.isOpenBot == true)
+                PlusButton(state = state, enabled = enabled && state.editing == null, compact = false, haptic = haptic, onPhotos, onCamera, onFiles)
                 Spacer(Modifier.width(8.dp))
                 Row(
                     Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp), style = LocalDusk.current.chat).padding(start = 20.dp, end = 4.dp),
@@ -500,7 +502,7 @@ private fun Modifier.composerFocus(): Modifier {
 
 @Composable
 private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean, haptic: (Int) -> Unit,
-    onPhotos: () -> Unit, onCamera: () -> Unit, onFiles: () -> Unit, openBot: Boolean) {
+    onPhotos: () -> Unit, onCamera: () -> Unit, onFiles: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val menus = bot.openbot.nativeapp.ui.common.LocalMenus.current
     val active = menus.open?.takeIf { it.tag == ComposerTags.PICKER && menus.closingId != it.id }
@@ -527,8 +529,7 @@ private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean,
         contentAlignment = Alignment.Center,
     ) {
         GlassDropdown(state.picker, { state.picker = false }, ComposerTags.PICKER, above = true) {
-            if (openBot) listOf(MenuHeader("File uploads are unavailable in OpenBot Native."))
-            else listOf(
+            listOf(
                 MenuAction("Photos", Icons.Rounded.PhotoLibrary, "composer.photos", onClick = onPhotos),
                 MenuAction("Camera", Icons.Rounded.PhotoCamera, "composer.camera", onClick = onCamera),
                 MenuAction("Files", Icons.Rounded.Description, "composer.files", onClick = onFiles),
@@ -758,7 +759,9 @@ private fun UploadChip(workspace: Workspace?, upload: Upload, onRemove: () -> Un
                 Text(upload.name, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (upload.path == null && !failed) Box(Modifier.size(72.dp).background(scheme.scrim.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
-                bot.openbot.nativeapp.ui.common.LoadingIndicator(Modifier.size(28.dp))
+                val progress = upload.progress
+                if (progress == null) bot.openbot.nativeapp.ui.common.LoadingIndicator(Modifier.size(28.dp))
+                else androidx.compose.material3.CircularProgressIndicator({ progress }, Modifier.size(28.dp), strokeWidth = 3.dp)
             }
             if (failed) Box(Modifier.size(72.dp).background(scheme.scrim.copy(alpha = 0.48f)), contentAlignment = Alignment.Center) {
                 Icon(if (onRetry != null) Icons.Rounded.Refresh else Icons.Rounded.ErrorOutline, "Retry upload", Modifier.size(24.dp), tint = Color.White)
@@ -889,10 +892,12 @@ internal fun CoroutineScope.attach(
     snackbar: SnackbarHostState?,
     replaceId: String? = null,
 ) {
-    if (workspace.isOpenBot) {
-        launch { snackbar?.showSnackbar("File uploads are unavailable in OpenBot Native.") }
+    if (replaceId == null && state.uploads.size >= 10) {
+        launch { snackbar?.showSnackbar("Attach up to 10 files per message.") }
         return
     }
+    val limit = if (workspace.isOpenBot) bot.openbot.nativeapp.data.openbot.OPENBOT_ATTACHMENT_BYTES.toLong() else MAX_UPLOAD_BYTES.toLong()
+    val tooLarge = "Larger than ${limit / (1024 * 1024)} MB"
     var rawName = uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
     val id = replaceId ?: UUID.randomUUID().toString()
     val entry = Upload(id, rawName, "application/octet-stream", -1, sourceUri = uri.toString())
@@ -916,7 +921,7 @@ internal fun CoroutineScope.attach(
                 rawName = metadata.first
                 val size = metadata.second
                 update { it.copy(name = rawName, size = size) }
-                require(size <= MAX_UPLOAD_BYTES) { "Larger than 50 MB" }
+                require(size <= limit) { tooLarge }
                 // Transport accepts a ByteArray. Stage one bounded file at a time, avoiding a growing
                 // in-memory stream and its second full-size copy, including for unknown-length URIs.
                 val rawBytes = withContext(Dispatchers.IO) {
@@ -931,7 +936,7 @@ internal fun CoroutineScope.attach(
                                     val read = input.read(buffer)
                                     if (read < 0) break
                                     total += read
-                                    require(total <= MAX_UPLOAD_BYTES) { "Larger than 50 MB" }
+                                    require(total <= limit) { tooLarge }
                                     out.write(buffer, 0, read)
                                 }
                                 require(total > 0) { "The file is empty" }
@@ -956,10 +961,15 @@ internal fun CoroutineScope.attach(
                 }
                 if (!state.hasUpload(id)) return@withLock
                 update { it.copy(name = uploadName, mime = uploadMime, size = uploadBytes.size.toLong(), image = isImage, preview = thumbnail) }
-                val client = workspace.client ?: error("Not connected to workspace")
-                val saved = client.upload(uploadName, uploadMime, uploadBytes)
-                update { it.copy(path = saved.path, name = saved.name, mime = saved.mime ?: uploadMime, image = saved.image, size = saved.bytes, failed = null) }
+                require(uploadBytes.size <= limit) { tooLarge }
+                val saved = workspace.uploadAttachment(uploadName, uploadMime, uploadBytes) { progress ->
+                    launch { update { it.copy(progress = progress) } }
+                }
+                if (!state.hasUpload(id)) workspace.discardAttachment(saved.path)
+                else update { it.copy(path = saved.path, name = saved.name, mime = saved.mime ?: uploadMime, image = saved.image, size = saved.bytes, failed = null) }
             }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            fail("Upload timed out")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1117,13 +1127,18 @@ fun Composer(
                 if (accepted && state.editing === editing && state.text.text.trim() == text) sent()
             }) { it.edit(botId, threadId, editing.id, full) }
         } else {
-            val outgoing = if (roomId != null) everyoneCommand(state.outgoing()) else state.outgoing()
+            val draft = if (workspace.isOpenBot) state.text.text.trim() else state.outgoing()
+            val outgoing = if (roomId != null) everyoneCommand(draft) else draft
+            val attachments = if (workspace.isOpenBot) state.uploads.mapNotNull { upload ->
+                upload.path?.let { bot.openbot.nativeapp.protocol.Attachment("openbot", it, upload.mime, upload.name, upload.size) }
+            } else emptyList()
             val activeRefs = state.activeRefs(outgoing)
             workspace.send(
                 botId, roomId, threadId, outgoing, state.replyTo?.id,
                 mentions = if (roomId != null) mentioned(outgoing, members) else emptyList(),
                 refs = activeRefs,
                 followUp = if (working) followUp else null,
+                attachments = attachments,
             )
             sent()
         }

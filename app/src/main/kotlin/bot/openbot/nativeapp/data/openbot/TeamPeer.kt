@@ -147,7 +147,7 @@ class TeamPeer(private val callback: Callback) : ConnectionPeer {
             bytes, TeamFraming.MAX_BINARY_FRAME_BYTES, kotlin.random.Random.nextInt()
         )) sendBinary(channel, part)
     }
-    fun sendBinary(channel: Channel, bytes: ByteArray) = send(channel, bytes.copyOf(), true)
+    override fun sendBinary(channel: Channel, bytes: ByteArray) = send(channel, bytes.copyOf(), true)
 
     private fun send(channel: Channel, bytes: ByteArray, binary: Boolean) = post(PeerError.SEND) {
         val data = channels.getValue(channel)

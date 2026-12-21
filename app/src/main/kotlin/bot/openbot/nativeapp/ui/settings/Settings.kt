@@ -255,7 +255,8 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
     class Entry(val section: String, val title: String, val detail: String, val icon: ImageVector,
                 val route: String, val keywords: String = "", val tag: String? = null)
     val rows = buildList {
-        add(Entry("Account & places", profile?.name ?: profile?.email ?: "Sign in to dusk", profile?.email ?: "Account and cloud access", Icons.Rounded.AccountCircle, Routes.ACCOUNT, "profile email sign in"))
+        add(Entry("Account & places", profile?.name ?: profile?.email ?: if (workspace?.isOpenBot == true) "OpenBot account" else "Sign in to dusk",
+            listOfNotNull(profile?.email, account.server).joinToString(" · ").ifBlank { "Account and server access" }, Icons.Rounded.AccountCircle, Routes.ACCOUNT, "profile email sign in"))
         add(Entry("Account & places", "Workspaces", workspace?.saved?.shown?.let { "Using $it · ${places?.places?.size ?: 0} paired" } ?: "Pair a workspace", Icons.Rounded.Computer, Routes.PLACES, "instabox wake"))
         if (workspace != null) {
             add(Entry("Bots & AI", "Direct Share", "$count of $limit shortcuts selected", Icons.Rounded.Share, "share", "android share sheet agent"))

@@ -13,6 +13,8 @@ internal class IntegrationSession(
     val absent: Set<String> = emptySet(),
     val apiUrl: String = "https://example.org",
     private val changed: () -> Unit = {},
+    private val screens: ScreenReads? = null,
+    val offline: Boolean = false,
 ) {
     val creditRevision = MutableStateFlow(0L)
     val sidebarRevision = MutableStateFlow(0L)
@@ -49,28 +51,75 @@ internal class IntegrationSession(
 
     suspend fun editors() = Editors.open(rpc, offered, absent, changed) { active }
 
-    suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false, admin: Boolean = false): JsonElement {
-        if (admin) {
-            val me = me(write)
-            if (me.text("role") !in setOf("owner", "admin") || me.flag("disabled")) throw RpcFailure.Http(403)
-        }
+    internal suspend fun browserView(tab: String, ready: (suspend (JsonObject) -> Unit) -> Unit,
+        frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
+        if (offline || "browser-view" in absent) throw RpcFailure.Unsupported()
         checkActive()
-        val result = rpc.http(route, body, capabilities)
-        checkActive()
-        if (write) changed()
-        return result
+        rpc.browserView(tab, ready, frame)
     }
+
+    internal val cached: IntegrationSession?
+        get() = if (offline) this else screens?.let { IntegrationSession(rpc, offered, absent, apiUrl, screens = it, offline = true) }
+
+    internal suspend fun catalogRead(key: String): JsonObject? =
+        if (offline) screens?.get("catalog:$key")?.obj() else null
+
+    internal suspend fun saveCatalog(key: String, data: JsonObject) {
+        screens?.save("catalog:$key", data)
+    }
+
+    internal suspend fun connectorRead(id: String): JsonObject =
+        screens?.get("connector:$id", admin = true)?.obj() ?: throw RpcFailure.Unsupported()
+
+    internal suspend fun saveConnector(id: String, data: JsonObject) {
+        screens?.save("connector:$id", data)
+    }
+
+    suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false, admin: Boolean = false): JsonElement {
+        val key = if (write) null else route.screenRead(body)
+        if (offline) return key?.let { screens?.get(it, admin) } ?: throw RpcFailure.Unsupported()
+        if (admin && !mayAdminister(me(write))) throw RpcFailure.Http(403)
+        checkActive()
+        try {
+            val result = rpc.http(route, body, capabilities)
+            checkActive()
+            if (key != null) screens?.save(key, screenProjection(route.path, result))
+            if (route.path == "/v1/me" && !mayAdminister(result.obj())) screens?.revokeAdmin()
+            if (write) changed()
+            return result
+        } catch (e: RpcFailure.Http) {
+            if ((admin || route.path == "/v1/me") && e.status in setOf(401, 403)) screens?.revokeAdmin()
+            throw e
+        }
+    }
+
 }
 
 internal class IntegrationHub {
     private val current = MutableStateFlow<IntegrationSession?>(null)
     val session = current.asStateFlow()
     private val updates = MutableStateFlow(0L)
+    private val stored = MutableStateFlow<IntegrationSession?>(null)
+    val cached = stored.asStateFlow()
+    private var screens: ScreenReads? = null
+
+    fun useCache(store: ScreenReads, apiUrl: String) {
+        screens = store
+        stored.value = IntegrationSession(OpenBotRpc { _, _, _ -> throw RpcFailure.Unsupported() },
+            apiUrl = apiUrl, screens = store, offline = true)
+    }
+
+    fun forgetCache() {
+        stored.value = null
+        screens = null
+        detach()
+    }
     val revision = updates.asStateFlow()
 
     fun attach(peer: OpenBotRpc, apiUrl: String, offered: Set<String>, absent: Set<String>) {
         current.value?.retire()
-        current.value = IntegrationSession(peer, offered, absent, apiUrl, ::invalidate)
+        current.value = IntegrationSession(peer, offered, absent, apiUrl, ::invalidate, screens)
+        stored.value = current.value?.cached
     }
 
     fun detach() {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** What the account screens show. `step` is where a sign-in stands. */
 data class AccountState(
@@ -26,7 +27,34 @@ data class AccountState(
     val clouds: List<AccountCloud> = emptyList(),
     val providers: List<String> = emptyList(),
     val step: SignInStep = SignInStep.Idle,
+    val server: String? = null,
 )
+
+internal fun bot.openbot.nativeapp.protocol.openbot.AccountUser.accountProfile(api: String): AccountProfile {
+    val address = avatarUrl?.let { url ->
+        if (url.startsWith("/") && !url.startsWith("//") && '\\' !in url) api.toHttpUrlOrNull()?.resolve(url)?.toString()
+        else url
+    }
+    return AccountProfile(id, email, name?.trim()?.ifBlank { null }, AccountClient.photo(address))
+}
+
+internal fun AccountProfile.initials(): String =
+    (name ?: email.substringBefore('@')).trim().split(Regex("""\s+""")).filter(String::isNotBlank)
+        .take(2).map { it.first().uppercaseChar() }.joinToString("").ifBlank { "?" }
+
+internal suspend fun AccountClient.loadAccountPhoto(url: String): ImageBitmap? {
+    val bytes = photoBytes(url) ?: return null
+    return withContext(Dispatchers.Default) {
+        // Decode a bounded portrait even if the server sends a very large, highly compressed source.
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 256) sample *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?.asImageBitmap()
+    }
+}
 
 sealed interface SignInStep {
     data object Idle : SignInStep

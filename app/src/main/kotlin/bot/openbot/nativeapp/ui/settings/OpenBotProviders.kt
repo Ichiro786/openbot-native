@@ -22,21 +22,29 @@ import kotlinx.coroutines.launch
 
 // Load sections independently so a missing optional route doesn't hide the provider list.
 @Composable
-private fun <T : Any> providerRead(label: String, revision: Long, poll: (T) -> Boolean = { false },
-    read: suspend () -> T): T? {
+private fun <T : Any> providerRead(label: String, revision: Long, session: IntegrationSession,
+    poll: (T) -> Boolean = { false }, read: suspend (IntegrationSession) -> T): T? {
     var retry by remember { mutableIntStateOf(0) }
     var value by remember { mutableStateOf<T?>(null) }
     var error by remember(revision, retry) { mutableStateOf<String?>(null) }
-    LaunchedEffect(revision, retry) {
+    LaunchedEffect(revision, retry, session) {
+        if (value == null && !session.offline) {
+            try { value = session.cached?.let { read(it) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { }
+        }
         try {
             while (true) {
-                val next = read()
+                val next = read(session)
                 value = next
-                if (!poll(next)) break
+                if (session.offline || !poll(next)) break
                 delay(2500)
             }
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { value = null; error = integrationError(e) }
+        catch (e: Exception) {
+            if (e is RpcFailure.Http && e.status in setOf(401, 403, 404)) value = null
+            error = integrationError(e)
+        }
     }
     if (error != null) SettingRow("$label unavailable", error) {
         TextButton(onClick = { retry++ }) { Text("Retry") }
@@ -70,6 +78,7 @@ internal fun OpenBotProviders(
     val scope = rememberCoroutineScope()
     fun submit(run: suspend () -> Unit) {
         if (busy) return
+        if (session.offline) { issue = "Changes are available when the server reconnects."; return }
         busy = true
         issue = null
         scope.launch {
@@ -93,12 +102,14 @@ internal fun OpenBotProviders(
         }
         issue?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
         note?.let { Text(it, Modifier.padding(horizontal = 20.dp)) }
+        if (session.offline) Text("Offline · saved data", Modifier.padding(horizontal = 20.dp),
+            style = MaterialTheme.typography.labelMedium)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val rows = providerRead("Providers", version) { api.status() } ?: return@Column
-        val disabled = if (api.usage) providerRead("Provider settings", version) { api.disabled().toSet() } else emptySet()
-        val default = if (api.defaults) providerRead("Default provider", version) { api.defaultProvider() } else null
+        val rows = providerRead("Providers", version, session) { ProviderAdmin(it).status() } ?: return@Column
+        val disabled = if (api.usage) providerRead("Provider settings", version, session) { ProviderAdmin(it).disabled().toSet() } else emptySet()
+        val default = if (api.defaults) providerRead("Default provider", version, session) { ProviderAdmin(it).defaultProvider() } else null
         if (id == null) {
-            val endpoints = providerRead("Custom endpoints", version) { api.endpoints() }
+            val endpoints = providerRead("Custom endpoints", version, session) { ProviderAdmin(it).endpoints() }
             val keyed = rows.filter { api.acceptsKey(it.id) }
             if (choosingKey) GlassDialog("Choose a provider", onDismiss = { choosingKey = false }, scrollBody = true,
                 confirm = DialogAction("Cancel") { choosingKey = false }) {
@@ -146,17 +157,17 @@ internal fun OpenBotProviders(
             }
             val off = disabled?.contains(id)
             val ready = row.state == "available" && off == false
-            val accounts = if (api.accounts) providerRead("Accounts", version) { api.accounts(id) } else null
-            val usage = if (!accounts.isNullOrEmpty()) providerRead("Account usage", version) { api.usageByAccount(id) } else null
-            val agents = if (!accounts.isNullOrEmpty()) providerRead("Account assignments", version) {
-                session.editors().agents().filter { it.text("provider") == id }
+            val accounts = if (api.accounts) providerRead("Accounts", version, session) { ProviderAdmin(it).accounts(id) } else null
+            val usage = if (!accounts.isNullOrEmpty()) providerRead("Account usage", version, session) { ProviderAdmin(it).usageByAccount(id) } else null
+            val agents = if (!accounts.isNullOrEmpty()) providerRead("Account assignments", version, session) {
+                it.editors().agents().filter { it.text("provider") == id }
             } else null
-            val keyState = if (api.acceptsKey(id)) providerRead("API key", version) { api.keyState(id) } else null
-            val runtime = if (api.runtimeSupport) providerRead("Runtime", version,
-                poll = { it[id]?.phase in setOf("downloading", "finishing") }) { api.runtimes() }?.get(id) else null
-            val models = if (off == false) providerRead("Models", version) {
-                if (api.visibility) api.visibility(id) else {
-                    val ids = session.editors().models().filter { it.provider == id }.map { it.model }
+            val keyState = if (api.acceptsKey(id)) providerRead("API key", version, session) { ProviderAdmin(it).keyState(id) } else null
+            val runtime = if (api.runtimeSupport) providerRead("Runtime", version, session,
+                poll = { it[id]?.phase in setOf("downloading", "finishing") }) { ProviderAdmin(it).runtimes() }?.get(id) else null
+            val models = if (off == false) providerRead("Models", version, session) {
+                if (api.visibility) ProviderAdmin(it).visibility(id) else {
+                    val ids = it.editors().models().filter { it.provider == id }.map { it.model }
                     ProviderVisibility(ids.associateWith { it }, ids, false)
                 }
             } else null

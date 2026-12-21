@@ -14,6 +14,7 @@ private const val CUSTOM_HARNESS = "custom-provider-harness-choice-v1"
 private val baseline = setOf(AGENT_COLORS, CUSTOM_HARNESS,
     "agent-create-model", "agent-create-operation-v1", "agent-pending-runtime-v1", "agent-instructions-v1",
     "agent-backup-models-v1", "agent-publish-v1", "agent-install-v1", "channel-chats-v1", "channel-delete-v1",
+    "agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1",
     "agent-analytics", "host-analytics", "storage-v1", "library-folders-v1", "shared-tables-v1",
     "routines-once-v1", "workflows-v1", "workflows-github-v1", "local-servers-v1",
 )
@@ -96,7 +97,7 @@ internal class Editors private constructor(
     internal suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false): JsonElement {
         if (write) authorize()
         if (!active()) throw RpcFailure.Unsupported()
-        val value = rpc.http(route, body, capabilities + supported.intersect(extensions))
+        val value = rpc.http(route, body, capabilities + supported.intersect(extensions + setOf("agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1")))
         if (!active()) throw RpcFailure.Unsupported()
         if (write) changed()
         return value
@@ -374,4 +375,36 @@ internal class Editors private constructor(
             put("name",name.trim())
         },true).obj().rows("folders")
     }
+}
+
+internal suspend fun Editors.agentMemories(id: String) =
+    call(Route("GET", "/v1/agents/${segment(id)}/memories")).rows().onEach { it.checked().string("text") }
+
+internal suspend fun Editors.addAgentMemory(id: String, value: String) {
+    require(value.isNotBlank() && value.length <= 500)
+    call(Route("POST", "/v1/agents/${segment(id)}/memories"),
+        buildJsonObject { put("text", value) }, write = true).obj().checked()
+}
+
+internal suspend fun Editors.removeAgentMemory(id: String, memory: String) {
+    call(Route("DELETE", "/v1/agents/${segment(id)}/memories/${segment(memory)}"), write = true)
+}
+
+internal suspend fun Editors.agentAccess(id: String): JsonObject =
+    post("agent-admin-v1", "admin/agents/settings", ref("agentId", id)).obj()
+
+internal suspend fun Editors.computerAccess(id: String): JsonObject =
+    post("agent-host-settings-v1", "admin/agents/host-settings", ref("agentId", id)).obj()
+
+internal val liveVoices = listOf("juniper", "maple", "spruce", "ember", "vale", "breeze", "arbor", "sol", "cove", "aube",
+    "bubbie", "haetsal", "hanul", "himari", "leher", "miko", "neer", "porto", "rindo", "rio", "rivage", "selva", "sonna", "tinta", "viola")
+
+internal suspend fun Editors.agentVoice(id: String): JsonObject =
+    post("agent-voices-v1", "agent-voices").obj().rows("agents").firstOrNull { it.text("agentId") == id } ?: emptyBody
+
+internal suspend fun Editors.setAgentVoice(id: String, voice: String?) {
+    require(voice == null || voice in liveVoices)
+    post("agent-voices-v1", "agent-voices/set", buildJsonObject {
+        putJsonArray("agents") { addJsonObject { put("agentId", segment(id)); put("live", voice) } }
+    }, write = true).obj().rows("agents")
 }

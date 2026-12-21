@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.data.AccountState
+import bot.openbot.nativeapp.data.initials
 import bot.openbot.nativeapp.data.SignInStep
 import bot.openbot.nativeapp.ui.common.DialogAction
 import bot.openbot.nativeapp.ui.common.GlassDialog
@@ -82,7 +83,9 @@ fun AccountScreen(model: AppModel, onBack: () -> Unit) {
             transitionSpec = { (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 12 }) togetherWith fadeOut() },
             label = "account",
         ) { signedIn ->
-            if (signedIn) SignedIn(model, account) else SignIn(model, account)
+            if (signedIn) SignedIn(model, account)
+            else if (model.openBotActive) Text("Opening account…", Modifier.padding(24.dp))
+            else SignIn(model, account)
         }
     }
 }
@@ -96,11 +99,16 @@ private fun SignedIn(model: AppModel, account: AccountState) {
             Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                 val photo = account.photo
                 if (photo != null) Image(photo, null, Modifier.size(96.dp), contentScale = ContentScale.Crop)
-                else Icon(Icons.Rounded.Person, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Text(profile.initials(), style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(14.dp))
             Text(profile.name ?: profile.email.substringBefore('@'), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("account.name"))
             Text(profile.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            account.server?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
         }
         if (account.clouds.isNotEmpty()) {
             SectionLabel("Your dusk clouds")

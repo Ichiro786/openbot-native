@@ -289,12 +289,14 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
+    val point = pressPoint(press)
+    var menuPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     Box(
         modifier.rowAnchor(chatBoundsKey(bot.id, null), 32.dp, ground).pressScale(press, 0.96f).background(ground).border(1.dp, borderColor, RoundedCornerShape(32.dp))
-            .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); run { menuPoint = point; menu = true } })
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.${bot.name}"),
     ) {
-        PixelSprite(bot.body, tint, avatarModifier.size(64.dp).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
+        PixelSprite(bot.body, tint, avatarModifier.size(PinnedBotFace + 8.dp).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
         if (bot.mood(state) == Mood.Working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = ink, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
             Text(bot.name, style = MaterialTheme.typography.headlineMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -310,7 +312,7 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
                 Text(sub, style = MaterialTheme.typography.bodyLarge, color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        BotMenu(bot, menu) { menu = false }
+        BotMenu(bot, menu, menuPoint) { menu = false }
     }
 }
 
@@ -321,13 +323,15 @@ private fun PixelRoomTile(room: Room, state: WorkspaceState, modifier: Modifier,
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
+    val point = pressPoint(press)
+    var menuPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val members = room.members(state)
     val working = room.working || room.threadId in state.working
     Box(
         modifier.rowAnchor(chatBoundsKey(null, room.id), 32.dp, scheme.surfaceContainerHigh)
             .pressScale(press, 0.96f).background(scheme.surfaceContainerHigh)
             .border(1.dp, scheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(32.dp))
-            .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menuPoint = point; menu = true })
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.room.${room.name}"),
     ) {
         RoomAvatar(members, 64.dp, avatarModifier.align(Alignment.TopStart), working = room.working)
@@ -341,7 +345,7 @@ private fun PixelRoomTile(room: Room, state: WorkspaceState, modifier: Modifier,
             }
             Text(sub, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        RoomMenu(room, menu) { menu = false }
+        RoomMenu(room, menu, menuPoint) { menu = false }
     }
 }
 
@@ -351,10 +355,12 @@ private fun BareRoomTile(room: Room, state: WorkspaceState, onClick: () -> Unit)
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
+    val point = pressPoint(press)
+    var menuPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val members = room.members(state)
     Column(
         Modifier.width(86.dp).pressScale(press, 0.9f).clip(RoundedCornerShape(20.dp))
-            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menuPoint = point; menu = true })
             .padding(vertical = 8.dp).testTag("tile.room.${room.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -367,7 +373,7 @@ private fun BareRoomTile(room: Room, state: WorkspaceState, onClick: () -> Unit)
             room.title(members), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             fontWeight = if (room.unread) FontWeight.Bold else FontWeight.Normal,
         )
-        RoomMenu(room, menu) { menu = false }
+        RoomMenu(room, menu, menuPoint) { menu = false }
     }
 }
 
@@ -377,15 +383,17 @@ private fun BareTile(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
+    val point = pressPoint(press)
+    var menuPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val unread = bot.unreadChats() > 0
     Column(
         Modifier.width(86.dp).pressScale(press, 0.9f).clip(RoundedCornerShape(20.dp))
-            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); run { menuPoint = point; menu = true } })
             .padding(vertical = 8.dp).testTag("tile.${bot.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-            PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(52.dp), bot.mood(state))
+        Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+            PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(PinnedBotFace), bot.mood(state))
             when {
                 bot.mood(state) == Mood.Working -> CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
                 unread -> Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(11.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape))
@@ -396,7 +404,7 @@ private fun BareTile(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
             bot.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
         )
-        BotMenu(bot, menu) { menu = false }
+        BotMenu(bot, menu, menuPoint) { menu = false }
     }
 }
 
@@ -406,13 +414,17 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
+    val point = pressPoint(press)
+    var menuPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val home = LocalHome.current
     val picked = entry.key in home.selected
     val pick = animateFloatAsState(if (picked) 1f else 0f, motion.effects(), label = "picked")
+    val ground = MaterialTheme.colorScheme.background
     val pickColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+    SwipeBotRow((entry as? ChatEntry.OfBot)?.bot) {
     Box(modifier.chatBounds(entry.boundsKey)
         .rowAnchor(entry.boundsKey, 0.dp, MaterialTheme.colorScheme.background)
-        .pressScale(press, 0.98f).drawBehind { if (pick.value > 0f) drawRect(pickColor.copy(alpha = pickColor.alpha * pick.value)) }) {
+        .background(ground).pressScale(press, 0.98f).drawBehind { if (pick.value > 0f) drawRect(pickColor.copy(alpha = pickColor.alpha * pick.value)) }) {
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(
@@ -426,7 +438,7 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
                     },
                     onLongClick = {
                         haptic(Haptic.LONG)
-                        if (home.selecting) home.toggle(entry.key) else menu = true
+                        if (home.selecting) home.toggle(entry.key) else run { menuPoint = point; menu = true }
                     },
                 )
                 .semantics { if (home.selecting) selected = picked }
@@ -441,16 +453,17 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
             if (home.selecting) SelectMark(picked)
         }
         when (entry) {
-            is ChatEntry.OfBot -> BotMenu(entry.bot, menu) { menu = false }
-            is ChatEntry.OfRoom -> RoomMenu(entry.room, menu) { menu = false }
+            is ChatEntry.OfBot -> BotMenu(entry.bot, menu, menuPoint) { menu = false }
+            is ChatEntry.OfRoom -> RoomMenu(entry.room, menu, menuPoint) { menu = false }
         }
+    }
     }
 }
 
 @Composable
 private fun Face(bot: Bot, state: WorkspaceState, style: FlatStyle) {
-    if (style == FlatStyle.Pixel) BotAvatar(bot.name, bot.body, bot.tint, 56.dp, mood = bot.mood(state))
-    else Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(44.dp), bot.mood(state)) }
+    if (style == FlatStyle.Pixel) BotAvatar(bot.name, bot.body, bot.tint, RowBotFace, mood = bot.mood(state))
+    else Box(Modifier.size(RowBotFace), contentAlignment = Alignment.Center) { PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(44.dp), bot.mood(state)) }
 }
 
 @Composable

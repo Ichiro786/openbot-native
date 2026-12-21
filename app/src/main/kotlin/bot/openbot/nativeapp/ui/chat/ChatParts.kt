@@ -335,7 +335,7 @@ fun ChatBar(
         if (bot != null && openComputer != null) Box(contentAlignment = Alignment.Center) {
             val live = bot.busy
             IconButton(onClick = openComputer, modifier = Modifier.testTag("chat.computer")) {
-                Icon(Icons.Rounded.Monitor, if (live) "Computer, live" else "Computer")
+                Icon(Icons.Rounded.Monitor, if (openBot) "Browser" else if (live) "Computer, live" else "Computer")
             }
             if (live) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(8.dp).background(Color(0xFF34C759), CircleShape))
         }
@@ -346,7 +346,7 @@ fun ChatBar(
                     if (openBot) null else MenuAction("New conversation", Icons.Rounded.Add, "chat.new") { newTask() },
                     MenuAction(if (openBot) "Tasks" else "Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
                     MenuAction("Bot profile", Icons.Rounded.Person, "chat.menu.profile") { openProfile() },
-                    openComputer?.let { MenuAction("Watch its computer", Icons.Rounded.Monitor, "chat.menu.computer") { it() } },
+                    openComputer?.let { MenuAction(if (openBot) "Browser" else "Watch its computer", Icons.Rounded.Monitor, "chat.menu.computer") { it() } },
                     shareChat?.let { MenuAction("Share this conversation", Icons.Rounded.Share, "chat.menu.share") { it() } },
                 )
             }

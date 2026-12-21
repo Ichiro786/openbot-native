@@ -107,7 +107,7 @@ fun TemplatesScreen(
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
     if (ws.isOpenBot) {
-        IntegrationPage(ws, "Bot templates", onBack) { session, revision ->
+        IntegrationPage(ws, "Bot templates", onBack, showCache = true) { session, revision ->
             Column(Modifier.fillMaxSize().navigationBarsPadding()) {
                 GlassTopBar("Bot templates", onBack, subtitle = ws.saved.shown)
                 OpenBotTemplates(session, revision, installUrl, openBot)

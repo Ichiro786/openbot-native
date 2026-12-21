@@ -102,8 +102,6 @@ internal fun Panel.agent(id: String) {
             action("Save profile", valid && (draft != initial || avatar != original), close = true) {
                 edit(id, draft, avatar, original)
             }
-            SettingRow("Instructions file",onClick = { open("instructions",id) })
-            SettingRow("Model",agent.text("model"),onClick = { open("models",id) })
             SettingRow("Backup models",onClick = { open("backups",id) })
             SettingRow("Template",onClick = { open("template",id) })
             SettingRow("Usage",onClick = { open("usage",id) })
@@ -272,4 +270,61 @@ internal fun Panel.channelRecords(id: String, page: String) {
             action("Remove folder",warning="Remove channel access to $current?") { changeFolder(id,current,false) }
         }
     }
+}
+
+
+@Composable
+internal fun Panel.agentMemory(id: String) {
+    load({ agentMemories(id) }) { rows ->
+        var draft by remember { mutableStateOf("") }
+        field("New memory", draft, 500, multi = true) { draft = it }
+        action("Save memory", draft.isNotBlank()) { addAgentMemory(id, draft.trim()); draft = "" }
+        records(rows) { memory ->
+            SettingRow(memory.string("text"))
+            action("Delete memory", warning = "Delete this memory from the bot?") {
+                removeAgentMemory(id, memory.string("id"))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Panel.agentSkillsPage(id: String, peer: IntegrationSession) {
+    load({ peer.agentSkills(id) }) { skills ->
+        records(skills.installed) { skill ->
+            val enabled = skill["enabled"] != JsonPrimitive(false)
+            SettingRow(skill.string("name"), if (enabled) "Enabled" else "Disabled")
+            if (skills.manage) action(if (enabled) "Disable" else "Enable") {
+                peer.enableSkill(id, skill.string("skillId"), !enabled)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Panel.agentVoicePage(id: String) {
+    load({ agentVoice(id) }) { record ->
+        val current = record.text("live")
+        SettingRow("Current voice", current?.replaceFirstChar { it.uppercase() } ?: "Server default")
+        (listOf(null) + liveVoices).forEach { voice ->
+            action(voice?.replaceFirstChar { it.uppercase() } ?: "Server default", voice != current, close = true) {
+                setAgentVoice(id, voice)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Panel.agentPermissions(id: String) {
+    if (api.has("agent-admin-v1")) load({ agentAccess(id) }) { value ->
+        SettingRow("Access", if (value.string("access") == "full") "Full access" else "Workspace only")
+        SettingRow("Approvals", if (value.flag("autoApprove")) "Server auto-approves" else "Review required")
+    }
+    if (api.has("agent-host-settings-v1")) load({ computerAccess(id) }) { value ->
+        SettingRow("Computer use", if (value.flag("computerUse")) "Allowed" else "Off")
+        SettingRow("Automation", if (value.flag("allowAutomation")) "Allowed" else "Off")
+        SettingRow("Messages during a turn", value.text("busyMessageMode") ?: value.string("defaultBusyMessageMode"))
+    }
+    if (!api.has("agent-admin-v1") && !api.has("agent-host-settings-v1"))
+        Text("This server does not expose per-bot permissions.")
 }
