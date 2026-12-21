@@ -20,7 +20,8 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal class AppPage(val ws: Workspace, val peer: IntegrationSession, private val scope: CoroutineScope) {
+internal class AppPage(val ws: Workspace, peer: IntegrationSession, private val scope: CoroutineScope) {
+    var peer by mutableStateOf(peer)
     var revision by mutableLongStateOf(0)
     var upstream = 0L
     var busy by mutableStateOf(false)
@@ -31,10 +32,11 @@ internal class AppPage(val ws: Workspace, val peer: IntegrationSession, private 
 
     fun run(block: suspend () -> Unit) {
         if (busy) return
+        if (peer.offline) { notice = "Changes are available when the server reconnects."; return }
         busy = true
         notice = null
         scope.launch {
-            try { block() }
+            try { block(); revision++ }
             catch (e: CancellationException) { throw e }
             catch (e: McpTestFailure) { notice = "Connection test failed. Check the address and credentials." }
             catch (e: Exception) { notice = integrationError(e) }
@@ -50,16 +52,19 @@ internal class AppPage(val ws: Workspace, val peer: IntegrationSession, private 
 
 @Composable
 internal fun OpenBotAppPage(ws: Workspace, title: String, onBack: () -> Unit, content: @Composable (AppPage) -> Unit) {
-    IntegrationPage(ws, title, onBack) { peer, revision ->
+    IntegrationPage(ws, title, onBack, showCache = true) { peer, revision ->
         val scope = rememberCoroutineScope()
         val page = remember { AppPage(ws,peer,scope).also { it.upstream = revision } }
-        LaunchedEffect(revision) {
+        SideEffect { page.peer = peer }
+        LaunchedEffect(revision, peer) {
             if (page.upstream != revision) { page.upstream = revision; page.revision++ }
         }
         Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
             GlassTopBar(title, onBack, subtitle = ws.saved.shown) {
                 IconButton({ page.revision++ }, enabled = !page.busy) { Icon(Icons.Rounded.Refresh,"Refresh") }
             }
+            if (peer.offline) Text("Offline · saved data", Modifier.padding(horizontal = 20.dp),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (page.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             page.notice?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.primary) }
             content(page)
@@ -76,11 +81,20 @@ internal fun OpenBotAppPage(ws: Workspace, title: String, onBack: () -> Unit, co
 internal fun <T : Any> AppData(page: AppPage, load: suspend IntegrationSession.() -> T, content: @Composable (T) -> Unit) {
     var data by remember { mutableStateOf<T?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(page.revision) {
+    LaunchedEffect(page.revision, page.peer) {
         error = null
-        try { data = load(page.peer) }
+        val peer = page.peer
+        if (data == null && !peer.offline) {
+            try { data = peer.cached?.let { load(it) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { }
+        }
+        try { data = load(peer) }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { data = null; error = integrationError(e) }
+        catch (e: Exception) {
+            if (e is RpcFailure.Http && e.status in setOf(401, 403, 404)) data = null
+            error = integrationError(e)
+        }
     }
     val value = data
     when {

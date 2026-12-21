@@ -197,6 +197,7 @@ fun BrowserScreen(model: AppModel, botId: String, threadId: String?, onBack: () 
     val ws = workspace ?: return Loading(Modifier.fillMaxSize())
     val state by ws.state.collectAsStateWithLifecycle()
     val bot = state.bots.firstOrNull { it.id == botId }
+    if (ws.isOpenBot) return OpenBotBrowser(ws, botId, bot?.name ?: "OpenBot", threadId, startUrl, onBack)
     val scope = rememberCoroutineScope()
     val session = remember(ws, botId, startUrl) { BrowserSession(scope, ws, botId, threadId, startUrl) }
     val still = LocalDusk.current.reducedMotion

@@ -34,8 +34,13 @@ internal fun OpenBotTemplates(
     var reload by remember { mutableIntStateOf(0) }
     var agents by remember { mutableStateOf<List<MarketAgent>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(revision, reload) {
+    LaunchedEffect(revision, reload, session) {
         failure = null
+        if (agents == null && !session.offline) {
+            try { agents = session.cached?.marketplaceAgents() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { }
+        }
         try { agents = session.marketplaceAgents() }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { agents = null; failure = integrationError(e) }
@@ -133,13 +138,26 @@ private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, a
         var request by remember { mutableIntStateOf(0) }
         var busy by remember { mutableStateOf(true) }
         var failure by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(request) {
+        LaunchedEffect(request, session) {
             busy = true
             failure = null
+            val group = category.takeUnless { it == "all" }
+            val cursor = next.takeIf { request > 0 }
+            if (listings.isEmpty() && !session.offline) {
+                try {
+                    val cache = session.cached
+                    if (cache != null) {
+                        val saved = Marketplace(cache::catalog).page(type, query, group, cursor)
+                        listings = saved.rows
+                        next = saved.next
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { }
+            }
             try {
-                if (query.isNotBlank() && next == null) delay(220)
-                val page = market.page(type, query, category.takeUnless { it == "all" }, next)
-                listings = (listings + page.rows).distinctBy { it.string("id") }
+                if (query.isNotBlank() && cursor == null) delay(220)
+                val page = market.page(type, query, group, cursor)
+                listings = ((if (cursor == null) emptyList() else listings) + page.rows).distinctBy { it.string("id") }
                 next = page.next
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { failure = integrationError(e) }
@@ -159,7 +177,7 @@ private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, a
             }
             item {
                 when {
-                    busy -> Loading(Modifier.fillMaxWidth())
+                    busy && listings.isEmpty() -> Loading(Modifier.fillMaxWidth())
                     failure != null -> SettingRow("Retry", failure, onClick = { request++ })
                     next != null -> SettingRow("Load more", onClick = { request++ })
                     listings.isEmpty() -> Empty("No matches", "Try a different search or category.")

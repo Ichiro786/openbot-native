@@ -45,7 +45,13 @@ internal class OpenBotWorkspace(
     private var restart: Job? = null
     private var delivery: Job? = null
     private val peerLock = Mutex()
+    private val archiveLock = Mutex()
+    private var archive = emptyMap<String, Boolean>()
+    private val syncedArchive = mutableMapOf<String, Boolean>()
+    private val unsupportedArchive = mutableSetOf<String>()
+    private var archiveSync: Job? = null
     private val restoring = scope.launch {
+        archive = store.archiveOverrides()
         val cached = store.snapshot()
         if (cached != null && !base.loaded && state.value.link !is Link.Removed) {
             base = cached.cachedHome()
@@ -63,9 +69,13 @@ internal class OpenBotWorkspace(
     private var sidebar: Sidebar? = null
 
     init {
+        hub.useCache(ScreenReads(store), record.account.api)
         scope.launch {
             hub.session.collectLatest { peer ->
                 sidebar = null
+                syncedArchive.clear()
+                unsupportedArchive.clear()
+                if (peer != null) syncArchive()
                 if (peer != null && "sidebar-folders-v1" !in peer.absent) {
                     peer.sidebarRevision.collectLatest {
                         try {
@@ -199,6 +209,7 @@ internal class OpenBotWorkspace(
                     }
                     excluded = exclusions
                     if (status is Link.Online) {
+                        syncArchive()
                         saveHome()
                         flush()
                     }
@@ -216,6 +227,7 @@ internal class OpenBotWorkspace(
                 if (e is ConnectionFailure && e.error == ConnectionError.SESSION_REVOKED) {
                     base = WorkspaceState(link = Link.Removed)
                     state.value = base
+                    hub.forgetCache()
                     pending.clear()
                     failed.clear()
                     revoked()
@@ -231,6 +243,7 @@ internal class OpenBotWorkspace(
                     state.value = base
                     if (e is ConnectionFailure) {
                         saving?.cancelAndJoin()
+                        hub.forgetCache()
                         store.clear()
                     }
                     return@coroutineScope
@@ -277,9 +290,66 @@ internal class OpenBotWorkspace(
         if (thread == active?.thread && live.rpc != null) live.sync.older()
     }
 
+    fun setArchived(id: String, archived: Boolean) {
+        scope.launch {
+            restoring.join()
+            archiveLock.withLock {
+                val next = archive + (id to archived)
+                try { store.saveArchiveOverrides(next) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error("Could not save the archive on this phone."); return@withLock }
+                archive = next
+                unsupportedArchive.remove(id)
+                render()
+            }
+            syncArchive()
+        }
+    }
+
+    private fun syncArchive() {
+        val peer = hub.session.value ?: return
+        if (base.link !is Link.Online || "agent-hidden-v1" in peer.absent || archive.isEmpty() || archiveSync?.isActive == true) return
+        archiveSync = scope.launch {
+            restoring.join()
+            archiveLock.withLock {
+                var next = archive
+                for ((id, hidden) in archive) {
+                    val bot = base.bots.firstOrNull { it.id == id } ?: continue
+                    when (archiveStep(bot.hidden, hidden, syncedArchive[id])) {
+                        ArchiveStep.Settled -> {
+                            next = next - id
+                            syncedArchive.remove(id)
+                        }
+                        ArchiveStep.Wait -> Unit
+                        ArchiveStep.Send -> if (id !in unsupportedArchive) {
+                            try {
+                                peer.hideAgent(id, hidden)
+                                syncedArchive[id] = hidden
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: RpcFailure.Unsupported) { unsupportedArchive.add(id) }
+                            catch (e: RpcFailure.Http) {
+                                if (e.status in setOf(400, 403, 404, 405)) unsupportedArchive.add(id)
+                            } catch (_: Exception) { break }
+                        }
+                    }
+                }
+                if (next != archive) {
+                    try { store.saveArchiveOverrides(next) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { return@withLock }
+                    archive = next
+                    render()
+                }
+            }
+        }
+    }
+
     private fun render(link: Link = state.value.link) {
+        val visible = base.copy(bots = base.bots.map { bot ->
+            archive[bot.id]?.let { hidden -> if (hidden == bot.hidden) bot else bot.copy(hidden = hidden) } ?: bot
+        })
         if (pending.isEmpty()) {
-            state.value = base.copy(link = link)
+            state.value = visible.copy(link = link)
             return
         }
         fun transcript(thread: String, rows: List<Message>?): List<Message>? {
@@ -288,12 +358,30 @@ internal class OpenBotWorkspace(
                 rows?.any { it.sendId == message.sendId } == true
             }
         }
-        state.value = base.copy(link = link, failedSends = failed.toSet(),
-            bots = base.bots.map { it.copy(messages = transcript(it.threadId, it.messages)) },
+        state.value = visible.copy(link = link, failedSends = failed.toSet(),
+            bots = visible.bots.map { it.copy(messages = transcript(it.threadId, it.messages)) },
             rooms = base.rooms.map { it.copy(messages = transcript(it.threadId, it.messages)) })
     }
 
     private fun remote() = live.rpc?.takeIf { state.value.link is Link.Online } ?: throw RpcFailure.Unsupported()
+
+    suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): bot.openbot.nativeapp.protocol.Uploaded {
+        val peer = remote()
+        val draft = peer.upload(name, mime, bytes, progress)
+        if (live.rpc !== peer) throw RpcFailure.Unsupported()
+        return bot.openbot.nativeapp.protocol.Uploaded(
+            segment(draft.string("id")), draft.string("name"), draft.count("size"),
+            draft.string("mimeType"), draft.text("kind") == "image",
+        )
+    }
+
+    fun discardAttachment(id: String) {
+        scope.launch {
+            try { remote().http(Route("DELETE", "/v1/attachments/${segment(id)}"), JsonNull, capabilities) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Unused drafts expire on the host. */ }
+        }
+    }
 
     fun send(item: Outgoing, local: Message) {
         val chat = item.botId?.let { ChatKey(TargetKind.AGENT, it) }
@@ -330,7 +418,7 @@ internal class OpenBotWorkspace(
                 try {
                     val unavailable = live.sync.state.unavailable
                     check(item.deliverable(base) && chat.logName !in unavailable && chat.metaName !in unavailable)
-                    live.sends.send(rpc, chat, item.text, item.sendId, item.replyToId)
+                    live.sends.send(rpc, chat, item.text, item.sendId, item.replyToId, item.attachments.map { it.path })
                     pending.remove(item.sendId)
                 } catch (e: CancellationException) {
                     throw e
@@ -347,6 +435,12 @@ internal class OpenBotWorkspace(
                 persist()
             }
         }
+    }
+
+    fun removedBot(id: String) {
+        base = base.copy(bots = base.bots.filterNot { it.id == id })
+        render()
+        saveHome()
     }
 
     fun discard(id: String) {
@@ -404,4 +498,14 @@ internal class OpenBotWorkspace(
             done(accepted)
         }
     }
+}
+
+
+internal enum class ArchiveStep { Send, Wait, Settled }
+
+internal fun archiveStep(live: Boolean, desired: Boolean, acknowledged: Boolean?) = when {
+    acknowledged != null && acknowledged != desired -> ArchiveStep.Send
+    live == desired -> ArchiveStep.Settled
+    acknowledged == desired -> ArchiveStep.Wait
+    else -> ArchiveStep.Send
 }

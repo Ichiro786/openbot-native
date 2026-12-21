@@ -23,7 +23,6 @@ import kotlinx.coroutines.NonCancellable
 import bot.openbot.nativeapp.protocol.openbot.AccountClient as MobileAccount
 import bot.openbot.nativeapp.protocol.openbot.RemoteDirectory
 import bot.openbot.nativeapp.protocol.openbot.TransportError
-import bot.openbot.nativeapp.protocol.AccountProfile
 import bot.openbot.nativeapp.protocol.Place
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,6 +37,8 @@ import android.provider.Settings.Global
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import bot.openbot.nativeapp.data.AccountState
+import bot.openbot.nativeapp.data.accountProfile
+import bot.openbot.nativeapp.data.loadAccountPhoto
 import bot.openbot.nativeapp.data.Accounts
 import bot.openbot.nativeapp.data.Appearance
 import bot.openbot.nativeapp.data.SavedPlace
@@ -112,7 +113,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var loadingVault = false
     val vaultUnavailable = MutableStateFlow(false)
 
-    private val accounts = Accounts(viewModelScope, vault, AccountClient(AccountClient.PRODUCTION, AccountDevice(deviceName(), BuildConfig.VERSION_NAME)))
+    private val accountClient = AccountClient(AccountClient.PRODUCTION, AccountDevice(deviceName(), BuildConfig.VERSION_NAME))
+    private val accounts = Accounts(viewModelScope, vault, accountClient)
+    private var accountPhoto: Job? = null
     private val mobileAccount = MutableStateFlow<AccountState?>(null)
     val account: StateFlow<AccountState> = mobileAccount.flatMapLatest {
         if (it == null) accounts.state else flowOf(it)
@@ -300,6 +303,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         _workspace.value?.stop()
         wakeSetting?.cancel()
         val id = saved.place.id
+        accountPhoto?.cancel()
         mobileAccount.value = null
         if (saved.place.transport == "openbot" || openBotActive) {
             Push.activeId = null
@@ -326,8 +330,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     if (_workspace.value !== ws) return@launch
                     if (next?.sessions?.get(id) == updated) record = upgraded
                 }
-                val user = record.account.user
-                mobileAccount.value = AccountState(profile = AccountProfile(user.id,user.email,user.name))
+                showMobileAccount(ws, record.account)
                 ws.startOpenBot(getApplication(),record) {
                     if (_workspace.value === ws) forget(id)
                 }
@@ -436,9 +439,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         return result
     }
 
+    private fun showMobileAccount(ws: Workspace, session: AccountSession) {
+        val profile = session.user.accountProfile(session.api)
+        val previous = mobileAccount.value
+        val url = profile.avatarUrl
+        val retained = previous?.photo?.takeIf { previous.profile?.avatarUrl == url }
+        mobileAccount.value = AccountState(profile = profile, photo = retained, server = ws.saved.shown)
+        accountPhoto?.cancel()
+        if (url != null && retained == null) accountPhoto = viewModelScope.launch {
+            val photo = accountClient.loadAccountPhoto(url)
+            val current = mobileAccount.value
+            if (_workspace.value === ws && current?.profile == profile) {
+                mobileAccount.value = current.copy(photo = photo)
+            }
+        }
+    }
+
     internal suspend fun refreshProfile(ws: Workspace, name: String? = null) {
         val session = mobileRequest(ws) { MobileAccount().profile(it, name) }
-        val user = session.user
         val id = ws.saved.place.id
         val previous = checkNotNull(_vault.value?.sessions?.get(id))
         val updated = withContext(Dispatchers.Default) { restoreSession(id, previous).withProfile(session).encode() }
@@ -448,7 +466,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             check(saved?.sessions?.get(id) == updated)
         }
-        if (_workspace.value === ws) mobileAccount.value = AccountState(profile = AccountProfile(user.id, user.email, user.name))
+        if (_workspace.value === ws) showMobileAccount(ws, session)
     }
 
     fun refreshAccount() { if (!openBotActive) viewModelScope.launch { accounts.refresh() } }

@@ -55,7 +55,7 @@ enum class Reorder { Pinned, Chats, Folders }
  * and the rooms pinned on this phone, which the home's menus change.
  */
 @Stable
-class HomeControl {
+class HomeControl(val swipeBots: Boolean = false) {
     var selected by mutableStateOf(setOf<String>())
         private set
     var reordering by mutableStateOf<Reorder?>(null)
@@ -67,6 +67,8 @@ class HomeControl {
     var folderCount by mutableStateOf(0)
     var allCollapsed by mutableStateOf(false)
     var collapseAll: (Boolean) -> Unit = {}
+    var deletingBot by mutableStateOf<bot.openbot.nativeapp.protocol.Bot?>(null)
+    var archiveBot: (bot.openbot.nativeapp.protocol.Bot, Boolean) -> Unit = { _, _ -> }
     var openProfile: (String) -> Unit = {}
     var pinnedRooms by mutableStateOf(setOf<String>())
     var pinnedCount by mutableStateOf(0)

@@ -465,7 +465,7 @@ class OpenBotConnectionTest {
         assertTrue(rpc.isEmpty())
 
         val server = if (relay) {
-            advanceTimeBy(2001)
+            advanceTimeBy(1201)
             assertEquals("team-relay-request", signal.sent.last().value("type"))
             signal.receive(""""type":"team-relay-grant","connectionId":"c","grant":"r_${"a".repeat(43)}"""")
             runCurrent()
@@ -486,7 +486,7 @@ class OpenBotConnectionTest {
             runCurrent()
             if (server == null) return (if (channel == RPC) rpc else controls).removeAt(0)
             val data = server.decrypt(sockets[1].records[index++].toByteArray())
-            assertEquals(if (channel == RPC) 128 else 129, data.first().toInt() and 255)
+            assertEquals("record $index header ${data.first().toInt() and 255} body ${data.decodeToString(1).take(120)}", if (channel == RPC) 128 else 129, data.first().toInt() and 255)
             return Json.parseToJsonElement(data.decodeToString(1)).jsonObject
         }
         fun send(channel: TeamPeer.Channel, text: String) {

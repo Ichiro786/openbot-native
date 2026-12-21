@@ -20,6 +20,7 @@ data class Outgoing(
     /** How a message sent while the bot works meets the running turn: steer, queue or restart (shared/follow-up.ts). */
     val followUp: String? = null,
     val failed: Boolean = false,
+    val attachments: List<Attachment> = emptyList(),
 )
 
 sealed interface Flushed {

@@ -1,5 +1,6 @@
 package bot.openbot.nativeapp.ui.home
 
+import androidx.compose.material.icons.rounded.Delete
 import bot.openbot.nativeapp.ui.theme.LocalBackdrop
 import bot.openbot.nativeapp.ui.theme.recede
 import bot.openbot.nativeapp.ui.rooms.NewRoomSheet
@@ -98,6 +99,7 @@ import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.data.Preset
 import bot.openbot.nativeapp.data.WorkspaceState
 import bot.openbot.nativeapp.protocol.Bot
+import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.protocol.HomeLayout
 import bot.openbot.nativeapp.protocol.FolderMoves
 import bot.openbot.nativeapp.protocol.FolderOrder
@@ -139,7 +141,7 @@ fun Bot.mood(state: WorkspaceState): Mood {
 fun Bot.status(state: WorkspaceState): String = when {
     waitingOnYou -> "Needs you"
     busy || threadId in state.working -> task?.title?.takeIf { it.isNotBlank() }?.let { "Working · $it" } ?: "Working…"
-    else -> messages?.lastOrNull { !it.hidden && it.kind != "activity" }?.let(::preview) ?: description.ifBlank { "Say hello" }
+    else -> messages?.lastOrNull { !it.hidden && it.kind != "activity" }?.let(::preview) ?: raw.str("preview")?.ifBlank { null } ?: description.ifBlank { "Say hello" }
 }
 
 @Composable
@@ -178,7 +180,7 @@ fun HomeScreen(
         val keys = remember(lists) { (lists.pinned + lists.chats).map { it.boundsKey } }
         SideEffect { anchors.updateKeys(keys) }
     }
-    val home = remember(ws) { HomeControl() }
+    val home = remember(ws) { HomeControl(ws.isOpenBot) }
     SideEffect {
         home.pinnedRooms = layout.pinnedRooms
         home.pinnedCount = lists.pinned.size
@@ -187,6 +189,7 @@ fun HomeScreen(
             if (ws.isOpenBot) ws.pinChat("channel", roomId, on) else model.saveHomeLayout(placeId, layout.pin(roomId, on))
         }
         home.openProfile = openProfile
+        home.archiveBot = { bot, archived -> ws.setAgentHidden(bot.id, archived) }
     }
     val saveOrder = { order: List<String> ->
         model.saveHomeLayout(placeId, layout.moved(lists.keys, order))
@@ -235,16 +238,27 @@ fun HomeScreen(
     val online = state.link is Link.Online
     LaunchedEffect(ws, online) { if (online) { ws.present(); model.pullFolderOrder(ws) } }
     var refreshing by remember { mutableStateOf(false) }
-    var showingHidden by remember(ws) { mutableStateOf(false) }
-    val hidden = remember(ws, state.bots) { if (ws.isOpenBot) state.bots.filter { it.hidden } else emptyList() }
-    if (showingHidden) GlassDialog("Hidden bots", { showingHidden = false },
-        confirm = DialogAction("Done") { showingHidden = false }, scrollBody = true) {
-        hidden.forEach { bot ->
-            TextButton(enabled = online, onClick = {
-                ws.setAgentHidden(bot.id, false)
-                showingHidden = false
-            }) { Text("Show ${bot.name}") }
-        }
+    var showingArchived by rememberSaveable(placeId) { mutableStateOf(false) }
+    val archived = remember(ws, state.bots) { if (ws.isOpenBot) state.bots.filter { it.hidden } else emptyList() }
+    home.deletingBot?.let { bot ->
+        GlassDialog(
+            title = "Delete ${bot.name}?",
+            message = if (online) "This permanently removes the bot and its conversations from the server."
+                else "Reconnect to the server to delete this bot.",
+            onDismiss = { home.deletingBot = null },
+            confirm = DialogAction("Delete", "home.delete.confirm", destructive = true, enabled = online) {
+                home.deletingBot = null
+                scope.launch {
+                    try { ws.deleteBot(bot.id) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) {
+                        snackbar.showSnackbar(io.github.ichiro786.openbotnative.data.openbot.integrationError(e))
+                    }
+                }
+            },
+            dismiss = DialogAction("Cancel") { home.deletingBot = null },
+            tag = "home.delete",
+        )
     }
     val pull = rememberPullToRefreshState()
     val tonal = preset == Preset.Tonal
@@ -290,7 +304,7 @@ fun HomeScreen(
                     ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot,
                 )
             }
-            item { ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake) }
+            if (!ws.isOpenBot || !state.loaded) item { ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake) }
             if (!(ws.isOpenBot && state.loaded) && (state.link is Link.Asleep || state.link is Link.Offline || state.link is Link.Limited || state.link is Link.Gone)) item(key = "recovery") {
                 val spec = recoverySpecFor(state.link, ws.saved.shown, ws::wake, ws::retry, addPlace)
                 if (spec != null) Column(
@@ -341,9 +355,6 @@ fun HomeScreen(
                     Preset.Amoled -> flatHome(FlatStyle.Pixel, state, tiles, chats, folders, collapsed, toggle, open, enter)
                     Preset.Ink -> flatHome(FlatStyle.Ink, state, tiles, chats, folders, collapsed, toggle, open, enter)
                 }
-                if (hidden.isNotEmpty() && group == null) item(key = "bots.hidden") {
-                    TextButton(onClick = { showingHidden = true }) { Text("Hidden bots · ${hidden.size}") }
-                }
                 if (ws.isOpenBot && state.bots.isEmpty() && state.rooms.isEmpty()) {
                     if (online && warning == null) item(key = "bots.empty") {
                         Empty("No bots yet", "Create your first bot on this server.", Modifier.fillMaxWidth()) {
@@ -363,6 +374,20 @@ fun HomeScreen(
                         else organizeRows(lists.chats, state, reorder, organized, stop)
                     Reorder.Folders -> folderRows(folders.map { name -> name to lists.chats.count { it.section == name } }, reorder, saveFolders, stop)
                     else -> Unit
+                }
+                if (archived.isNotEmpty() && group == null && !home.selecting) {
+                    item(key = "bots.archived") {
+                        bot.openbot.nativeapp.ui.common.SettingRow(
+                            "Archived", "${archived.size} bots", Icons.Rounded.Folder,
+                            onClick = { showingArchived = !showingArchived },
+                        )
+                    }
+                    if (showingArchived) items(archived, key = { "archived:${it.id}" }) { bot ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(bot.name, Modifier.weight(1f))
+                            TextButton(onClick = { home.archiveBot(bot, false) }) { Text("Unarchive") }
+                        }
+                    }
                 }
             }
         }
@@ -401,11 +426,11 @@ fun PlaceMenu(expanded: Boolean, places: List<Pair<String, String>>, active: Str
 }
 
 @Composable
-fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
+fun BotMenu(bot: Bot, expanded: Boolean, point: androidx.compose.ui.geometry.Offset? = null, onDismiss: () -> Unit) {
     val model = LocalModel.current
     val home = LocalHome.current
     val context = LocalContext.current
-    GlassDropdown(expanded, onDismiss, tag = "home.bot.menu") {
+    GlassDropdown(expanded, onDismiss, tag = "home.bot.menu", point = point) {
         val ws = model.workspace.value ?: return@GlassDropdown emptyList()
         listOfNotNull(
             MenuAction(if (bot.pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.bot.pin") {
@@ -418,9 +443,8 @@ fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
             reorderAction(home, bot.pinned, "home.bot.reorder"),
             if (!bot.pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.bot.select") { home.toggle(HomeLayout.botKey(bot.id)) } else null,
             MenuAction("Move to folder", Icons.Rounded.Folder, "home.bot.folder") { home.moving = listOf(bot) },
-            if (ws.isOpenBot && ws.integrations.value?.absent?.contains("agent-hidden-v1") == false)
-                MenuAction("Hide on server", Icons.Rounded.VisibilityOff, "home.bot.hide") { ws.setAgentHidden(bot.id, true) }
-            else null,
+            if (ws.isOpenBot) MenuAction("Archive", Icons.Rounded.VisibilityOff, "home.bot.hide") { home.archiveBot(bot, true) } else null,
+            if (ws.isOpenBot) MenuAction("Delete", Icons.Rounded.Delete, "home.bot.delete", destructive = true) { home.deletingBot = bot } else null,
             MenuAction("Open profile", Icons.Rounded.Person, "home.bot.profile") { home.openProfile(bot.id) },
             MenuAction("Copy desktop link", Icons.AutoMirrored.Rounded.OpenInNew, "home.bot.desktop") {
                 val cm = context.getSystemService(ClipboardManager::class.java)
@@ -444,11 +468,11 @@ fun Room.title(members: List<Bot>): String = name.ifBlank { members.joinToString
 
 /** A room's hold menu. Its pin is this phone's own: the workspace keeps no pins for rooms. */
 @Composable
-fun RoomMenu(room: Room, expanded: Boolean, onDismiss: () -> Unit) {
+fun RoomMenu(room: Room, expanded: Boolean, point: androidx.compose.ui.geometry.Offset? = null, onDismiss: () -> Unit) {
     val model = LocalModel.current
     val home = LocalHome.current
     val pinned = room.id in home.pinnedRooms
-    GlassDropdown(expanded, onDismiss, tag = "home.room.menu") {
+    GlassDropdown(expanded, onDismiss, tag = "home.room.menu", point = point) {
         val ws = model.workspace.value ?: return@GlassDropdown emptyList()
         listOfNotNull(
             MenuAction(if (pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.room.pin") { home.pinRoom(room.id, !pinned) },

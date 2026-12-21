@@ -95,6 +95,10 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
         val title = when (page) {
             "new-agent" -> "New bot"
             "agent" -> "Bot profile"
+            "agent-voice" -> "Voice"
+            "agent-memory" -> "Memory"
+            "agent-skills" -> "Skills"
+            "agent-permissions" -> "Tools & permissions"
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
         }
         GlassTopBar(title, back, subtitle = workspace?.saved?.shown)
@@ -138,6 +142,10 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "channel","new-channel" -> channel(id,child)
                             "models","backups" -> modelsPage(id,page == "backups")
                             "instructions" -> filePage(id)
+                            "agent-memory" -> agentMemory(id)
+                            "agent-skills" -> agentSkillsPage(id, peer)
+                            "agent-voice" -> agentVoicePage(id)
+                            "agent-permissions" -> agentPermissions(id)
                             "template" -> template(id)
                             "memories","channel-folders" -> channelRecords(id,page)
                             "usage","dashboard","library","tables","local-servers" -> serverPage(page,id)

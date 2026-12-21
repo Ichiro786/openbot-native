@@ -8,12 +8,12 @@ import java.util.zip.Inflater
 private const val MAGIC = 0x4f425732
 private const val HEADER = 17
 
-fun webRtcFragments(bytes: ByteArray, limit: Int, id: Int): Sequence<ByteArray> = sequence {
+fun webRtcFragments(bytes: ByteArray, limit: Int, id: Int, binary: Boolean = false): Sequence<ByteArray> = sequence {
     require(bytes.size in 1..TeamFraming.MAX_JSON_FRAME_BYTES && limit > HEADER)
     for (offset in bytes.indices step (limit - HEADER)) {
         val count = minOf(bytes.size - offset, limit - HEADER)
         yield(ByteBuffer.allocate(HEADER + count).putInt(MAGIC).putInt(id).putInt(bytes.size)
-            .putInt(offset).put(1).put(bytes, offset, count).array())
+            .putInt(offset).put(if (binary) 2 else 1).put(bytes, offset, count).array())
     }
 }
 

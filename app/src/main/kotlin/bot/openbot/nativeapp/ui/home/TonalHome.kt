@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.data.Link
 import bot.openbot.nativeapp.ui.common.dot
 import bot.openbot.nativeapp.data.WorkspaceState
+import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.protocol.Bot
 import bot.openbot.nativeapp.protocol.HomeLayout
 import bot.openbot.nativeapp.protocol.Room
@@ -204,15 +205,17 @@ private fun PinnedCookie(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
     val ground = if (dusk.dark) mix(tint, scheme.surface, 0.30f) else mix(tint, Color.White, 0.20f)
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
+    val point = pressPoint(press)
+    var menuPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     Column(
         Modifier.width(84.dp).pressScale(press, 0.9f).clip(RoundedCornerShape(20.dp))
-            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); run { menuPoint = point; menu = true } })
             .padding(vertical = 6.dp).testTag("tile.${bot.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(68.dp)) {
-            Box(Modifier.size(68.dp).clip(Cookie9).background(ground), contentAlignment = Alignment.Center) {
-                PixelSprite(bot.body, tint, Modifier.size(38.dp), bot.mood(state), eyes = Color.White)
+        Box(Modifier.size(78.dp)) {
+            Box(Modifier.size(78.dp).clip(Cookie9).background(ground), contentAlignment = Alignment.Center) {
+                PixelSprite(bot.body, tint, Modifier.size(PinnedBotFace), bot.mood(state), eyes = Color.White)
             }
             val ring = scheme.surfaceContainer
             when {
@@ -226,7 +229,7 @@ private fun PinnedCookie(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         Text(bot.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        BotMenu(bot, menu) { menu = false }
+        BotMenu(bot, menu, menuPoint) { menu = false }
     }
 }
 
@@ -237,10 +240,12 @@ private fun PinnedRoomCookie(room: Room, state: WorkspaceState, onClick: () -> U
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
+    val point = pressPoint(press)
+    var menuPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val members = room.members(state)
     Column(
         Modifier.width(84.dp).pressScale(press, 0.9f).clip(RoundedCornerShape(20.dp))
-            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menuPoint = point; menu = true })
             .padding(vertical = 6.dp).testTag("tile.room.${room.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -260,7 +265,7 @@ private fun PinnedRoomCookie(room: Room, state: WorkspaceState, onClick: () -> U
         }
         Spacer(Modifier.height(6.dp))
         Text(room.title(members), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        RoomMenu(room, menu) { menu = false }
+        RoomMenu(room, menu, menuPoint) { menu = false }
     }
 }
 
@@ -293,11 +298,14 @@ private fun EntryRow(
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
+    val point = pressPoint(press)
+    var menuPoint by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val home = LocalHome.current
     val picked = entry.key in home.selected
     val row = Modifier.chatBounds(entry.boundsKey)
         .rowAnchor(entry.boundsKey, if (top && bottom) 26.dp else 6.dp, segmentColor())
         .pressScale(press, 0.97f)
+    SwipeBotRow((entry as? ChatEntry.OfBot)?.bot) {
     Segment(top, bottom, row, picked) {
         Row(
             Modifier.fillMaxWidth()
@@ -312,7 +320,7 @@ private fun EntryRow(
                     },
                     onLongClick = {
                         haptic(Haptic.LONG)
-                        if (home.selecting) home.toggle(entry.key) else menu = true
+                        if (home.selecting) home.toggle(entry.key) else run { menuPoint = point; menu = true }
                     },
                 )
                 .semantics { if (home.selecting) selected = picked }
@@ -327,19 +335,20 @@ private fun EntryRow(
             if (home.selecting) SelectMark(picked)
         }
         when (entry) {
-            is ChatEntry.OfBot -> BotMenu(entry.bot, menu) { menu = false }
-            is ChatEntry.OfRoom -> RoomMenu(entry.room, menu) { menu = false }
+            is ChatEntry.OfBot -> BotMenu(entry.bot, menu, menuPoint) { menu = false }
+            is ChatEntry.OfRoom -> RoomMenu(entry.room, menu, menuPoint) { menu = false }
         }
+    }
     }
 }
 
 @Composable
-private fun RoundSprite(body: String?, color: String?, size: Int, mood: Mood = Mood.Idle) {
+private fun RoundSprite(body: String?, color: String?, size: androidx.compose.ui.unit.Dp, mood: Mood = Mood.Idle) {
     val dusk = LocalDusk.current
     val tint = BotColors.of(color)
     val ground = if (dusk.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
-    Box(Modifier.size(size.dp).background(ground, CircleShape), contentAlignment = Alignment.Center) {
-        PixelSprite(body, tint, Modifier.size((size * 0.58f).dp), mood)
+    Box(Modifier.size(size).background(ground, CircleShape), contentAlignment = Alignment.Center) {
+        PixelSprite(body, tint, Modifier.size(size * 0.78f), mood)
     }
 }
 
@@ -348,7 +357,7 @@ private fun androidx.compose.foundation.layout.RowScope.BotRowBody(bot: Bot, sta
     val scheme = MaterialTheme.colorScheme
     val mood = bot.mood(state)
     val unread = bot.unreadChats()
-    RoundSprite(bot.body, bot.tint, 46, mood)
+    RoundSprite(bot.body, bot.tint, RowBotFace, mood)
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -361,7 +370,7 @@ private fun androidx.compose.foundation.layout.RowScope.BotRowBody(bot: Bot, sta
         }
         Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val last = bot.messages?.lastOrNull { !it.hidden && it.kind != "activity" }?.let(::preview) ?: bot.description.ifBlank { "Say hello" }
+            val last = bot.messages?.lastOrNull { !it.hidden && it.kind != "activity" }?.let(::preview) ?: bot.raw.str("preview")?.ifBlank { null } ?: bot.description.ifBlank { "Say hello" }
             when (mood) {
                 Mood.Waiting -> {
                     NeedsYou()

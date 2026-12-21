@@ -22,11 +22,12 @@ import io.github.ichiro786.openbotnative.data.openbot.ModelChoice
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun AgentLook(avatar: AgentAvatar, exactColors: Boolean, select: (AgentAvatar) -> Unit) {
+internal fun AgentLook(avatar: AgentAvatar, exactColors: Boolean, showPreview: Boolean = true, select: (AgentAvatar) -> Unit) {
     var wheel by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    if (showPreview) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         BotAvatar("${avatar.shape}, ${avatar.expression}, ${avatar.hex}", avatar.body, avatar.hex, 112.dp)
     }
+    SectionLabel("Look")
     FaceOptions("Shape", AgentAvatar.shapes, avatar.shape, avatar, select) { avatar.withFace(it, avatar.expression) }
     FaceOptions("Eyes", AgentAvatar.expressions, avatar.expression, avatar, select) { avatar.withFace(avatar.shape, it) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -52,6 +53,20 @@ internal fun AgentLook(avatar: AgentAvatar, exactColors: Boolean, select: (Agent
         FilterChip(avatar.hue == null && avatar.color == null, { select(avatar.copy(hue = null, color = null)) },
             label = { Text("Automatic") })
         if (exactColors) OutlinedButton(onClick = { wheel = true }) { Text("Custom colour") }
+    }
+    if (exactColors) {
+        val base = BotColors.of(avatar.hue?.let(AgentAvatar.hues::get) ?: avatar.hex)
+        val shades = listOf(0.25f, 0.50f, 0.70f).flatMap { fraction ->
+            listOf(bot.openbot.nativeapp.ui.theme.mix(base, androidx.compose.ui.graphics.Color.Black, fraction),
+                bot.openbot.nativeapp.ui.theme.mix(base, androidx.compose.ui.graphics.Color.White, fraction))
+        }
+        Text("Tonal palette", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            shades.forEachIndexed { index, shade ->
+                val hex = "#%06x".format(shade.toArgb() and 0xffffff)
+                Swatch(shade, avatar.color == hex, "Tone ${index + 1}", 40) { select(avatar.custom(hex)) }
+            }
+        }
     }
     if (!exactColors) Text("This server supports preset hues only.")
     if (wheel) {

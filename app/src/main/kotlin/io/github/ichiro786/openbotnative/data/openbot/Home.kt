@@ -38,6 +38,20 @@ internal fun ServerState.turn(id: String): String? {
     return runtime.objects("activeTurns").find { it.text("botId") == id }?.text("turnId")
 }
 
+private val internalItems = setOf("commentary", "reasoning", "reasoning_text", "plan", "subagents",
+    "tool", "tool_call", "tool_result", "command_execution")
+private val narration = Regex(""":narration:\d+(?::aside)?$""")
+
+internal fun JsonObject.visibleChatMessage(): Boolean = when (text("author")) {
+    "user" -> true
+    "agent", "assistant" -> when (text("itemType")) {
+        "final_answer" -> true
+        in internalItems -> false
+        else -> text("id")?.let(narration::containsMatchIn) != true
+    }
+    else -> false
+}
+
 private fun LogState.messages(chat: ChatKey): List<JsonObject> = rows.values.sortedBy { it.order }.mapNotNull { row ->
     val outer = row.value as? JsonObject ?: return@mapNotNull null
     if (outer.text("id") != row.key) return@mapNotNull null
@@ -45,12 +59,26 @@ private fun LogState.messages(chat: ChatKey): List<JsonObject> = rows.values.sor
     if (channel && outer.text("channelId") != chat.id) return@mapNotNull null
     val author = outer["author"] as? JsonObject
     val message = if (channel) outer["message"] as? JsonObject ?: return@mapNotNull null else outer
+    if (!message.visibleChatMessage()) return@mapNotNull null
     val text = message.text("text") ?: return@mapNotNull null
     buildJsonObject {
         put("id", row.key)
         if (channel) outer["sequence"]?.let { put("sequence", it) }
         put("role", if (message.text("author") == "user") "user" else "bot")
         put("text", text)
+        putJsonArray("attachments") {
+            for (file in message.objects("attachments")) {
+                val id = file.text("id")?.takeIf(identifier::matches) ?: continue
+                val name = file.text("name")?.take(255) ?: continue
+                addJsonObject {
+                    put("kind", "openbot")
+                    put("path", id)
+                    put("name", name)
+                    file.text("mimeType")?.let { put("mime", it) }
+                    file["size"]?.let { put("bytes", it) }
+                }
+            }
+        }
         put("at", message.text("createdAt").millis())
         put("sendId", message.text("clientMessageId"))
         putJsonArray("reactions") {
@@ -133,7 +161,13 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
             }
             put("threadId", chat.thread)
             put("title", item.text("title"))
-            put("description", item.text("preview")?.ifBlank { null } ?: item.text("description"))
+            put("description", item.text("description"))
+            put("preview", item.text("preview"))
+            if (agent) {
+                put("appearanceSeed", item.text("avatarSeed"))
+                item["avatarHue"]?.let { put("appearanceHue", it) }
+                put("appearanceColor", colors[id])
+            }
             put("createdAt", (item.text("updatedAt") ?: item.text("createdAt")).millis())
             put("hidden", agent && id in hidden || item.text("hiddenAt") != null)
             put("pinned", if (agent) ("bot" to id) in pins || ("agent" to id) in pins else ("channel" to id) in pins)

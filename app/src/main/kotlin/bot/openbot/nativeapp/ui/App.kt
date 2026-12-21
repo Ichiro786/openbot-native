@@ -694,17 +694,24 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         }
         screen(Routes.PROFILE) { nav, entry ->
             val botId = entry.arguments?.getString("botId") ?: return@screen
-            if (workspace?.isOpenBot == true) EditorScreen(workspace, "agent", botId, "",
-                back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
-            else ProfileScreen(
+            ProfileScreen(
                 model, botId,
                 onBack = { nav.popBackStack() },
-                openRoutines = { nav.navigate(Routes.routines(botId)) },
+                openRoutines = {
+                    nav.navigate(if (workspace?.isOpenBot == true) editorRoute("agent-routines", botId) else Routes.routines(botId))
+                },
                 openChat = { thread -> nav.navigate(Routes.chat(botId, thread)) { popUpTo(Routes.HOME) } },
-                openAgent = { page -> nav.navigate(Routes.agent(botId, page)) },
+                openAgent = { page ->
+                    nav.navigate(when {
+                        workspace?.isOpenBot != true -> Routes.agent(botId, page)
+                        page == "apps" -> Routes.chatApps(botId)
+                        else -> editorRoute(page, botId)
+                    })
+                },
                 onDeleted = { nav.navigate(Routes.HOME) { popUpTo(Routes.HOME) { inclusive = false } } },
                 onDuplicated = { newId -> nav.navigate(Routes.chat(newId)) { popUpTo(Routes.HOME) } },
                 openCall = { thread -> nav.navigate(Routes.liveCall(botId, thread)) },
+                openBrowser = { thread -> nav.navigate(Routes.browser(botId, thread)) },
             )
         }
         screen(Routes.CREATE) { nav, _ ->
@@ -838,9 +845,18 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         }
         screen(Routes.AGENT) { nav, entry ->
             val botId = entry.arguments?.getString("botId") ?: return@screen
-            if (workspace?.isOpenBot == true) EditorScreen(workspace, "agent", botId, "",
-                back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
-            else AgentPage(model, botId, entry.arguments?.getString("page").orEmpty(), onBack = { nav.popBackStack() })
+            if (workspace?.isOpenBot == true) {
+                val page = when (entry.arguments?.getString("page")) {
+                    "model" -> "models"
+                    "instructions" -> "instructions"
+                    "memory" -> "agent-memory"
+                    "skills" -> "agent-skills"
+                    "voice" -> "agent-voice"
+                    "advanced" -> "agent-permissions"
+                    else -> "agent"
+                }
+                EditorScreen(workspace, page, botId, "", back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
+            } else AgentPage(model, botId, entry.arguments?.getString("page").orEmpty(), onBack = { nav.popBackStack() })
         }
         screen(Routes.ARTIFACTS) { nav, _ ->
             if (workspace?.isOpenBot == true) EditorScreen(workspace, "library", "", "",

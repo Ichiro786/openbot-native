@@ -126,6 +126,7 @@ data class Upload(
     val failed: String? = null,
     val preview: ImageBitmap? = null,
     val sourceUri: String? = null,
+    val progress: Float? = null,
 )
 
 data class SessionModelVariants(
@@ -370,6 +371,7 @@ class Workspace(
     private var mobile: OpenBotWorkspace? = null
     private val integrationHub = io.github.ichiro786.openbotnative.data.openbot.IntegrationHub()
     internal val integrations = integrationHub.session
+    internal val cachedIntegrations = integrationHub.cached
     internal val integrationRevision = integrationHub.revision
 
     internal suspend fun unregisterMobile() = mobile?.unregister()
@@ -1122,7 +1124,7 @@ class Workspace(
 
     private fun local(item: Outgoing) = Message(
         id = "$LOCAL${item.sendId}", role = "user", kind = "text", at = item.at, text = item.text,
-        parentId = null, sendId = item.sendId, from = null, tool = null, card = null, attachments = emptyList(),
+        parentId = null, sendId = item.sendId, from = null, tool = null, card = null, attachments = item.attachments,
         raw = buildJsonObject {
             put("pending", true)
             item.replyToId?.let { put("replyToId", it) }
@@ -1144,6 +1146,11 @@ class Workspace(
      * Shows the message at once and queues it; it goes as soon as the workspace is live, waking a sleeping Cloud for it,
      * and goes once however many times the connection drops on the way.
      */
+    internal suspend fun uploadAttachment(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit) =
+        if (isOpenBot) checkNotNull(mobile).upload(name, mime, bytes, progress) else need().upload(name, mime, bytes)
+
+    internal fun discardAttachment(id: String) { mobile?.discardAttachment(id) }
+
     fun send(
         botId: String?,
         roomId: String?,
@@ -1154,8 +1161,9 @@ class Workspace(
         mentions: List<String> = emptyList(),
         refs: List<bot.openbot.nativeapp.protocol.MessageRef> = emptyList(),
         followUp: String? = null,
+        attachments: List<bot.openbot.nativeapp.protocol.Attachment> = emptyList(),
     ) {
-        val item = Outgoing(botId, roomId, threadId, text, replyToId, sendId, System.currentTimeMillis(), mentions, refs, followUp)
+        val item = Outgoing(botId, roomId, threadId, text, replyToId, sendId, System.currentTimeMillis(), mentions, refs, followUp, attachments = attachments)
         if (isOpenBot) {
             mobile?.send(item,local(item))
             return
@@ -1484,7 +1492,7 @@ class Workspace(
         else if (roomId != null && (message == null || sequence != null)) team { markChannelRead(roomId, sequence) }
     }
 
-    internal fun setAgentHidden(botId: String, hidden: Boolean) = team { hideAgent(botId, hidden) }
+    internal fun setAgentHidden(botId: String, hidden: Boolean) { mobile?.setArchived(botId, hidden) }
 
     internal fun markUnreadFrom(botId: String, message: String) = team { unreadFrom(botId, message) }
 
@@ -1594,10 +1602,16 @@ class Workspace(
         val replyToId = prior?.replyToId ?: message.replyToId
         val mentions = prior?.mentions?.takeIf { it.isNotEmpty() } ?: message.mentions
         val refs = prior?.refs?.takeIf { it.isNotEmpty() } ?: message.refs
-        send(botId, roomId, threadId, message.text, replyToId = replyToId, sendId = sendId, mentions = mentions, refs = refs, followUp = prior?.followUp)
+        send(botId, roomId, threadId, message.text, replyToId = replyToId, sendId = sendId, mentions = mentions, refs = refs, followUp = prior?.followUp, attachments = if (isOpenBot) message.attachments else emptyList())
     }
 
     suspend fun deleteBot(botId: String) {
+        if (isOpenBot) {
+            val peer = integrations.value ?: throw RpcFailure.Unsupported()
+            peer.editors().deleteAgent(botId)
+            if (integrations.value === peer) mobile?.removedBot(botId)
+            return
+        }
         need().deleteBot(botId)
         _state.update { s -> s.copy(bots = s.bots.filterNot { it.id == botId }) }
     }

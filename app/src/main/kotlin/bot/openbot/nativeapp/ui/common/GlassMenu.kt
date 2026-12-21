@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,7 +46,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -115,14 +120,18 @@ fun Modifier.menuAnchor(onBounds: (Rect) -> Unit): Modifier = onGloballyPosition
  * then, so [onDismiss] runs as it opens.
  */
 @Composable
-fun GlassDropdown(expanded: Boolean, onDismiss: () -> Unit, tag: String = "menu.glass", above: Boolean = false, entries: () -> List<MenuEntry>) {
+fun GlassDropdown(expanded: Boolean, onDismiss: () -> Unit, tag: String = "menu.glass", above: Boolean = false, point: Offset? = null, entries: () -> List<MenuEntry>) {
     val menus = LocalMenus.current
     val haze = LocalHaze.current
-    var bounds by remember { mutableStateOf(Rect.Zero) }
-    Spacer(Modifier.size(0.dp).onGloballyPositioned { bounds = (it.parentLayoutCoordinates ?: it).boundsInRoot() })
+    var parent by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    Spacer(Modifier.size(0.dp).onGloballyPositioned { parent = it.parentLayoutCoordinates ?: it })
     LaunchedEffect(expanded) {
         if (expanded) {
-            menus.show(bounds, entries(), tag, haze, above)
+            val coordinates = parent?.takeIf { it.isAttached }
+            val anchor = if (coordinates != null && point != null) Rect(
+                coordinates.localToRoot(point), androidx.compose.ui.geometry.Size.Zero,
+            ) else coordinates?.boundsInRoot() ?: Rect.Zero
+            menus.show(anchor, entries(), tag, haze, above)
             onDismiss()
         }
     }
@@ -157,6 +166,9 @@ fun MenuLayer(menus: Menus) {
     val margin = with(density) { 12.dp.toPx() }
     val gap = with(density) { 6.dp.toPx() }
     val anchor = open.anchor
+    val safe = WindowInsets.safeDrawing.asPaddingValues()
+    val topInset = with(density) { safe.calculateTopPadding().toPx() }
+    val bottomInset = with(density) { safe.calculateBottomPadding().toPx() }
     var origin by remember(open.id) { mutableStateOf(TransformOrigin(1f, 0f)) }
     CompositionLocalProvider(LocalHaze provides open.haze) {
     Box(Modifier.fillMaxSize().pointerInput(open.id) { detectTapGestures { close() } }.testTag("menu.scrim")) {
@@ -223,14 +235,18 @@ fun MenuLayer(menus: Menus) {
                 }
             },
         ) { measurables, constraints ->
-            val card = measurables.first().measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = ((if (open.above) anchor.top - gap else constraints.maxHeight.toFloat()) - 2 * margin).roundToInt().coerceAtLeast(0)))
-            val rightSide = anchor.center.x > constraints.maxWidth / 2f
-            val x = (if (rightSide) anchor.right - card.width else anchor.left).coerceIn(margin, (constraints.maxWidth - card.width - margin).coerceAtLeast(margin))
-            val below = anchor.bottom + gap
-            val fitsBelow = !open.above && below + card.height <= constraints.maxHeight - margin
-            val y = if (fitsBelow) below else (anchor.top - gap - card.height).coerceAtLeast(margin)
-            origin = TransformOrigin(if (rightSide) 1f else 0f, if (fitsBelow) 0f else 1f)
-            layout(constraints.maxWidth, constraints.maxHeight) { card.place(x.roundToInt(), y.roundToInt()) }
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val top = topInset + margin
+            val bottom = height - bottomInset - margin
+            val available = if (open.above) minOf(anchor.top - gap, bottom) - top else bottom - top
+            val card = measurables.first().measure(Constraints(
+                maxWidth = (width - 2 * margin).roundToInt().coerceAtLeast(0),
+                maxHeight = available.roundToInt().coerceIn(0, height),
+            ))
+            val offset = menuPosition(anchor, width, height, card.width, card.height, margin, gap, open.above, topInset, bottomInset)
+            origin = TransformOrigin(if (anchor.center.x > width / 2f) 1f else 0f, if (offset.y >= anchor.bottom) 0f else 1f)
+            layout(width, height) { card.place(offset.x, offset.y) }
         }
     }
     }
@@ -260,4 +276,18 @@ private fun MenuRow(entry: MenuAction, modifier: Modifier, onClick: () -> Unit) 
         Text(entry.label, style = MaterialTheme.typography.bodyLarge, color = tint, modifier = Modifier.weight(1f))
         if (entry.selected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = scheme.primary)
     }
+}
+
+
+internal fun menuPosition(anchor: Rect, width: Int, height: Int, cardWidth: Int, cardHeight: Int,
+    margin: Float, gap: Float, above: Boolean, topInset: Float = 0f, bottomInset: Float = 0f): IntOffset {
+    val x = if (anchor.center.x > width / 2f) anchor.right - cardWidth else anchor.left
+    val below = anchor.bottom + gap
+    val top = margin + topInset
+    val bottom = height - margin - bottomInset
+    val y = if (!above && below + cardHeight <= bottom) below else anchor.top - gap - cardHeight
+    return IntOffset(
+        x.coerceIn(margin, (width - cardWidth - margin).coerceAtLeast(margin)).roundToInt(),
+        y.coerceIn(top, (bottom - cardHeight).coerceAtLeast(top)).roundToInt(),
+    )
 }

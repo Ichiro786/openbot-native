@@ -180,7 +180,7 @@ private fun rememberProviders(ws: Workspace, reload: Int, client: WorkspaceClien
 fun ProvidersScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
-    if (ws.isOpenBot) return IntegrationPage(ws, "Providers", onBack) { session, revision ->
+    if (ws.isOpenBot) return IntegrationPage(ws, "Providers", onBack, showCache = true) { session, revision ->
         OpenBotProviders(session, revision, ws.saved.shown, onBack, open = open)
     }
     var reload by remember { mutableIntStateOf(0) }
@@ -256,7 +256,7 @@ private class Note(val text: String, val ok: Boolean)
 fun ProviderScreen(model: AppModel, id: String, onBack: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
-    if (ws.isOpenBot) return IntegrationPage(ws, "Provider", onBack) { session, revision ->
+    if (ws.isOpenBot) return IntegrationPage(ws, "Provider", onBack, showCache = true) { session, revision ->
         OpenBotProviders(session, revision, ws.saved.shown, onBack, id) {}
     }
     var reload by remember { mutableIntStateOf(0) }

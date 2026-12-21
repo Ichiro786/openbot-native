@@ -8,6 +8,10 @@ import bot.openbot.nativeapp.data.openbot.TeamPeer.Channel
 import bot.openbot.nativeapp.protocol.openbot.*
 import bot.openbot.nativeapp.protocol.openbot.SignalMessage.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel as Mailbox
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.security.MessageDigest
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okio.ByteString
@@ -20,6 +24,7 @@ internal interface ConnectionPeer {
     fun applyAnswer(sdp: String)
     fun addIceCandidate(candidate: IceCandidate)
     fun sendText(channel: Channel, text: String)
+    fun sendBinary(channel: Channel, bytes: ByteArray) { error("Binary channel unavailable") }
     fun dispose()
 }
 
@@ -205,6 +210,59 @@ class OpenBotConnection internal constructor(
             }
         }
 
+    private val uploading = Mutex()
+
+    internal suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): String =
+        uploading.withLock {
+            require(bytes.size in 1..OPENBOT_ATTACHMENT_BYTES)
+            require(name.isNotBlank() && name.length <= 255 && mime.length in 1..255)
+            val digest = withContext(Dispatchers.Default) {
+                MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            }
+            withContext(dispatcher) {
+                val attempt = active?.takeIf { it.authenticated && !closed.get() }
+                    ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
+                attempt.upload(name, mime, bytes, digest, progress)
+            }
+        }
+
+    internal suspend fun browserStream(path: String, ready: (suspend (JsonObject) -> Unit) -> Unit,
+        frame: suspend (BrowserFrame) -> Unit) {
+        val stream = TeamAuth.randomNonce(16)
+        val opened = CompletableDeferred<Unit>()
+        val frames = Mailbox<BrowserFrame>(Mailbox.CONFLATED)
+        val attempt = withContext(dispatcher) {
+            val current = active?.takeIf { it.authenticated && !closed.get() }
+                ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
+            current.browserStreams[stream] = BrowserStream(opened, frames)
+            current.desktop(stream, "open", "path", path)
+            current
+        }
+        try {
+            if (withTimeoutOrNull(8_000) { opened.await(); true } != true) throw ConnectionFailure(ConnectionError.TIMEOUT)
+            ready { input ->
+                withContext(dispatcher) {
+                    if (active === attempt && !closed.get()) attempt.desktop(stream, "text", "data", input.toString())
+                }
+            }
+            for (image in frames) frame(image)
+        } finally {
+            withContext(NonCancellable + dispatcher) {
+                attempt.browserStreams.remove(stream)
+                frames.cancel()
+                if (active === attempt && !closed.get()) runCatching { attempt.desktop(stream, "close") }
+            }
+        }
+    }
+
+    private class BrowserStream(val opened: CompletableDeferred<Unit>, val frames: Mailbox<BrowserFrame>) {
+        fun close() {
+            val error = ConnectionFailure(ConnectionError.CLOSED)
+            opened.completeExceptionally(error)
+            frames.close(error)
+        }
+    }
+
     private inner class Attempt(var ticket: Bootstrap, val resuming: Boolean) : WebSocketListener(), TeamPeer.Callback {
         private lateinit var socket: WebSocket
         private var peer: ConnectionPeer? = null
@@ -226,6 +284,78 @@ class OpenBotConnection internal constructor(
         fun sendEvent(text: String) = sendText(Channel.EVENTS, text)
         private fun sendText(channel: Channel, text: String) {
             if (relayed) checkNotNull(relay).send(channel, text) else peer!!.sendText(channel, text)
+        }
+
+        private val uploads = mutableMapOf<String, Mailbox<Long>>()
+
+        suspend fun upload(name: String, mime: String, bytes: ByteArray, digest: String, progress: (Float) -> Unit): String {
+            val transfer = TeamAuth.randomNonce(16)
+            val replies = Mailbox<Long>(Mailbox.CONFLATED)
+            uploads[transfer] = replies
+            fun control(type: String, fields: JsonObjectBuilder.() -> Unit = {}) =
+                sendText(Channel.FILES, TeamFraming.encode(buildJsonObject {
+                    put("version", 2)
+                    put("type", type)
+                    put("transferId", transfer)
+                    fields()
+                }))
+            suspend fun awaitOffset(minimum: Int) = withTimeout(60_000) {
+                while (true) {
+                    val received = replies.receive()
+                    if (received < 0 || received > bytes.size) throw IOException("The host rejected the attachment")
+                    if (received >= minimum) break
+                }
+            }
+            var complete = false
+            try {
+                control("file-open") {
+                    put("name", name)
+                    put("mimeType", mime)
+                    put("size", bytes.size)
+                    put("sha256", digest)
+                }
+                awaitOffset(0)
+                var offset = 0
+                for (boundary in uploadBoundaries(bytes.size)) {
+                    while (offset < boundary) {
+                        currentCoroutineContext().ensureActive()
+                        val end = minOf(offset + UPLOAD_CHUNK_BYTES, boundary)
+                        val chunk = TeamFraming.encodeChunk(TeamFileChunk(transfer, offset.toLong(), bytes.copyOfRange(offset, end)))
+                        val limit = if (relayed) SignalCodec.MAX_TEAM_RELAY_FRAME_BYTES - 17 else TeamFraming.MAX_BINARY_FRAME_BYTES
+                        webRtcFragments(chunk, limit, kotlin.random.Random.nextInt(), binary = true).forEach { frame ->
+                            if (relayed) checkNotNull(relay).sendBinary(Channel.FILES, frame)
+                            else checkNotNull(peer).sendBinary(Channel.FILES, frame)
+                        }
+                        offset = end
+                    }
+                    awaitOffset(boundary)
+                    progress(boundary.toFloat() / bytes.size)
+                }
+                control("file-complete")
+                complete = true
+                return transfer
+            } finally {
+                uploads.remove(transfer)
+                replies.cancel()
+                if (!complete && active === this && !closed.get()) {
+                    runCatching { control("file-cancel") { put("reason", "Upload interrupted") } }
+                }
+            }
+        }
+
+        val browserStreams = mutableMapOf<String, BrowserStream>()
+
+        fun desktop(id: String, type: String, field: String? = null, value: String? = null) =
+            sendText(Channel.DESKTOP, buildJsonObject {
+                put("streamId", id)
+                put("type", type)
+                field?.let { put(it, value) }
+            }.toString())
+
+        private fun browserBinary(bytes: ByteArray) {
+            browserStreams.forEach { (key, stream) ->
+                if (stream.opened.isCompleted) browserFrame(bytes, key)?.let { stream.frames.trySend(it) }
+            }
         }
 
         private fun requestRelay() {
@@ -289,6 +419,10 @@ class OpenBotConnection internal constructor(
             disconnected?.cancel()
             relay?.close()
             peer?.dispose()
+            browserStreams.values.forEach { it.close() }
+            browserStreams.clear()
+            uploads.values.forEach { it.close(ConnectionFailure(reason)) }
+            uploads.clear()
             pending.values.forEach { it.completeExceptionally(ConnectionFailure(reason)) }
             pending.clear()
             events.clear()
@@ -458,19 +592,35 @@ class OpenBotConnection internal constructor(
         override fun onText(channel: Channel, text: String) = rtc { textFrame(channel, text) }
 
         private fun receive(channel: Channel, bytes: ByteArray, binary: Boolean) {
-            if (channel == Channel.DESKTOP || (channel == Channel.FILES && !authenticated)) return
+            if (!authenticated && (channel == Channel.DESKTOP || channel == Channel.FILES)) return
+            if (channel == Channel.DESKTOP && browserStreams.isEmpty()) return
             if (!binary) return textFrame(channel, bytes.decodeToString(throwOnInvalidSequence = true))
+            if (channel == Channel.DESKTOP && bytes.size >= 4 && java.nio.ByteBuffer.wrap(bytes).int == 0x4f424431)
+                return browserBinary(bytes)
             if (channel == Channel.FILES && bytes.firstOrNull()?.toInt() == TeamFraming.VERSION)
                 return callback.onChunk(TeamFraming.decodeChunk(bytes))
             val frame = decoders.getValue(channel).accept(bytes) ?: return
             if (frame.binary) {
-                check(channel == Channel.FILES)
-                callback.onChunk(TeamFraming.decodeChunk(frame.bytes))
+                when (channel) {
+                    Channel.DESKTOP -> browserBinary(frame.bytes)
+                    Channel.FILES -> callback.onChunk(TeamFraming.decodeChunk(frame.bytes))
+                    else -> error("Unexpected Team binary frame")
+                }
             } else textFrame(channel, frame.bytes.decodeToString(throwOnInvalidSequence = true))
         }
 
         private fun textFrame(channel: Channel, text: String) {
-            if (channel == Channel.DESKTOP || (channel == Channel.FILES && !authenticated)) return
+            if (!authenticated && (channel == Channel.DESKTOP || channel == Channel.FILES)) return
+            if (channel == Channel.DESKTOP) {
+                if (browserStreams.isEmpty()) return
+                val signal = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+                val stream = (signal["streamId"] as? JsonPrimitive)?.content?.let(browserStreams::get) ?: return
+                when ((signal["type"] as? JsonPrimitive)?.content) {
+                    "opened" -> stream.opened.complete(Unit)
+                    "close", "error" -> stream.close()
+                }
+                return
+            }
             val frame = TeamFraming.decode(text)
             val type = frame.value("type")
             when (channel) {
@@ -488,7 +638,13 @@ class OpenBotConnection internal constructor(
                 Channel.DESKTOP -> Unit
                 Channel.FILES -> {
                     check(type.startsWith("file-"))
-                    callback.onFile(frame)
+                    val upload = uploads[frame.value("transferId")]
+                    if (upload != null) {
+                        when (type) {
+                            "file-ack" -> upload.trySend(frame.getValue("receivedThrough").jsonPrimitive.long)
+                            "file-cancel" -> upload.close(IOException("The host rejected the attachment"))
+                        }
+                    } else callback.onFile(frame)
                 }
             }
         }
@@ -535,3 +691,13 @@ private fun JsonObject.value(key: String) = getValue(key).jsonPrimitive.content
 
 private fun peerFactory(context: Context): (Ready, TeamPeer.Callback) -> ConnectionPeer =
     { ready, callback -> TeamPeer(callback).apply { createOffer(context, ready) } }
+
+
+internal const val OPENBOT_ATTACHMENT_BYTES = 10 * 1024 * 1024
+private const val UPLOAD_CHUNK_BYTES = 30 * 1024
+
+// v0.92 acknowledges each MiB and the final byte. Keep batches below the Team channel's buffer limit.
+internal fun uploadBoundaries(size: Int): Sequence<Int> {
+    val window = ((1024 * 1024 + UPLOAD_CHUNK_BYTES - 1) / UPLOAD_CHUNK_BYTES) * UPLOAD_CHUNK_BYTES
+    return (window until size step window).asSequence() + sequenceOf(size)
+}

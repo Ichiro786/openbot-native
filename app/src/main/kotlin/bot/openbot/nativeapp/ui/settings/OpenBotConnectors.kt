@@ -1,6 +1,18 @@
 package bot.openbot.nativeapp.ui.settings
 
+import android.content.Intent
+import android.os.Bundle
+import androidx.core.net.toUri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.Image
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import bot.openbot.nativeapp.R
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -8,7 +20,6 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,12 +46,21 @@ internal fun connectorSummaries(page: AppPage): Map<String,ConnectorSummary> {
     val rows = remember { mutableStateMapOf<String,ConnectorSummary>() }
     val state by page.ws.state.collectAsStateWithLifecycle()
     val bots = remember(state.bots) { state.bots.map { it.id }.toSet() }
-    LaunchedEffect(page.revision, bots) {
+    LaunchedEffect(page.peer, page.revision, bots) {
         connectorLabels.keys.filter(page.peer::hasConnector).forEach { id ->
             launch {
-                rows[id] = try { connectorSummary(page.peer.connectorStatus(id), id, bots) }
+                val peer = page.peer
+                if (rows[id] == null && !peer.offline) {
+                    try { rows[id] = connectorSummary(peer.connectorRead(id), id, bots) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { }
+                }
+                rows[id] = try { connectorSummary(peer.connectorStatus(id), id, bots) }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { ConnectorSummary(if (e is RpcFailure.Http && e.status == 403) "Admin access required" else "Status unavailable",false) }
+                catch (e: Exception) {
+                    if (e is RpcFailure.Http && e.status == 403) ConnectorSummary("Admin access required", false)
+                    else rows[id] ?: ConnectorSummary("Status unavailable", false)
+                }
             }
         }
     }
@@ -50,15 +70,70 @@ internal fun connectorSummaries(page: AppPage): Map<String,ConnectorSummary> {
 @Composable
 internal fun OpenBotConnectors(page: AppPage, openPhone: () -> Unit, openChat: (String) -> Unit, openPlugins: () -> Unit) {
     val summaries = connectorSummaries(page)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("connectors")) {
-        SettingRow("Apps & plugins","Plugin directory and custom MCP servers",Icons.Rounded.Extension, openPlugins)
-        SectionLabel("Server accounts")
-        connectorLabels.forEach { (id,label) ->
-            val enabled = page.peer.hasConnector(id)
-            SettingRow(label,if (enabled) summaries[id]?.label ?: "Checking…" else "Unavailable on this server", Icons.Rounded.Link,
-                if (enabled) ({ openChat("connector:$id") }) else null,Modifier.testTag("connectors.$id"))
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("All") }
+    val categories = listOf("All", "Connected") + connectorBrands.values.map { it.category }.distinct()
+    val rows = connectorBrands.entries.filter { (id, brand) ->
+        (category == "All" || category == brand.category || category == "Connected" && summaries[id]?.installed == true) &&
+            (connectorLabels.getValue(id).contains(query.trim(), ignoreCase = true) || brand.category.contains(query.trim(), ignoreCase = true))
+    }.sortedByDescending { (id, _) -> summaries[id]?.installed == true }
+    Column(Modifier.fillMaxSize().testTag("connectors")) {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            label = { Text("Search connectors") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            singleLine = true, shape = MaterialTheme.shapes.large)
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(categories) { name -> FilterChip(category == name, { category = name }, { Text(name) }) }
         }
-        SettingRow("Phone apps","Unavailable on OpenBot",Icons.Rounded.PhoneAndroid,openPhone)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            items(rows, key = { it.key }) { (id, brand) ->
+                val enabled = page.peer.hasConnector(id)
+                val summary = summaries[id]
+                val status = when {
+                    !enabled -> "Unavailable on this server"
+                    summary?.label in setOf("No accounts", "Disconnected", "Not linked") -> "Set up"
+                    else -> summary?.label ?: "Checking status…"
+                }
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    SettingRow(connectorLabels.getValue(id), status, onClick = if (enabled) ({ openChat("connector:$id") }) else null,
+                        modifier = Modifier.testTag("connectors.$id"), leading = { ConnectorLogo(brand) })
+                }
+            }
+            if (rows.isEmpty()) item { Empty("No matching connectors", "Try another search or category.") }
+            if (query.isBlank() && category == "All") {
+                item { SettingRow("Apps & plugins", "Plugin directory and MCP servers", Icons.Rounded.Extension, openPlugins) }
+                item { SettingRow("Phone apps", icon = Icons.Rounded.PhoneAndroid, onClick = openPhone) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectorLogo(brand: ConnectorBrand) {
+    val mark = when (brand.logo) {
+        "github" -> R.drawable.connector_github
+        "slack" -> R.drawable.connector_slack
+        "discord" -> R.drawable.connector_discord
+        "telegram" -> R.drawable.connector_telegram
+        "whatsapp" -> R.drawable.connector_whatsapp
+        "onepassword" -> R.drawable.connector_onepassword
+        "bitwarden" -> R.drawable.connector_bitwarden
+        "protonpass" -> R.drawable.connector_protonpass
+        else -> error("Unknown connector mark")
+    }
+    Surface(Modifier.size(44.dp), shape = MaterialTheme.shapes.medium, color = Color(brand.color)) {
+        Box(contentAlignment = Alignment.Center) { Image(painterResource(mark), null, Modifier.size(24.dp)) }
+    }
+}
+
+// Browser-owned sign-in keeps credentials out of the app while preserving the return intent.
+@Composable
+private fun connectorBrowser(): (String) -> Unit {
+    val context = LocalContext.current
+    return { address ->
+        context.startActivity(Intent(Intent.ACTION_VIEW, address.toUri()).apply {
+            putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        })
     }
 }
 
@@ -77,10 +152,17 @@ internal fun OpenBotChatApps(page: AppPage, target: String) {
                 }
             }
         }
-        Text(connectorLabels.getValue(id),style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ConnectorLogo(connectorBrands.getValue(id))
+            Text(connectorLabels.getValue(id), style = MaterialTheme.typography.headlineMedium)
+        }
         key(id) {
             val platform = id
             AppData(page, { connectorStatus(platform) }) { status ->
+                if (page.peer.offline) {
+                    SettingRow(connectorSummary(status, platform).label, "Connect to the server to manage this account")
+                    return@AppData
+                }
                 when (platform) {
                     "github" -> GitHubAccount(page,status)
                     "protonpass" -> ProtonPass(page,status)
@@ -94,14 +176,14 @@ internal fun OpenBotChatApps(page: AppPage, target: String) {
 
 @Composable
 private fun GitHubAccount(page: AppPage, status: JsonObject) {
-    val browser = LocalUriHandler.current
+    val browser = connectorBrowser()
     val state = status.string("state")
     Text(state.replaceFirstChar { it.uppercase() })
     if (state == "pending") {
         LaunchedEffect(page.revision) { delay(3000); page.revision++ }
         status.text("userCode")?.let { Text(it,style = MaterialTheme.typography.headlineSmall) }
         platformPage("github",status.text("verificationUri"))?.let { address ->
-            Button({ page.run { browser.openUri(address) } }) { Text("Enter code on GitHub") }
+            Button({ page.run { browser(address) } }) { Text("Enter code on GitHub") }
         }
         TextButton({ page.run { page.peer.connector("github","cancel") } }) { Text("Cancel sign-in") }
         return
@@ -162,7 +244,7 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
     val accounts = status.rows("connections")
     val whatsapp = id == "whatsapp"
     val agent = id == "whatsapp-agent"
-    val browser = LocalUriHandler.current
+    val browser = connectorBrowser()
     var nonce by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         messagingReturns.collect { address ->
@@ -172,6 +254,7 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
             try {
                 val result = page.peer.connector(id,"complete", buildJsonObject { put("nonce",pending); put("grant",grant) })
                 if (!result.flag("accepted")) page.notice = "The server declined this connection."
+                else page.revision++
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { page.notice = integrationError(e) }
         }
@@ -183,7 +266,7 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
         val address = result.text("url") ?: return@run
         val safe = platformPage(id,address) ?: malformed()
         if (id != "telegram") nonce = result.checked(key = "nonce").string("nonce")
-        browser.openUri(safe)
+        browser(safe)
     }
     val shared = id == "telegram" || whatsapp
     val sharedBot = if (shared) host.bots.find { bot -> accounts.any { it.text("orchestratorAgentId") == bot.id } } else null
@@ -306,7 +389,7 @@ private fun WhatsAppRequests(page: AppPage, status: JsonObject, workspace: Strin
 
 @Composable
 private fun ProtonPass(page: AppPage, status: JsonObject) {
-    val browser = LocalUriHandler.current
+    val browser = connectorBrowser()
     val state = status.string("state")
     val step = status.text("step")
     val methods = status["methods"] as? JsonArray
@@ -330,7 +413,7 @@ private fun ProtonPass(page: AppPage, status: JsonObject) {
     if (waiting) {
         if (step != "extra-password") LaunchedEffect(page.revision) { delay(3000); page.revision++ }
         if (step == "browser") platformPage("protonpass",status.text("signInUrl"))?.let {
-            Button({ page.run { browser.openUri(it) } }) { Text("Open Proton Pass") }
+            Button({ page.run { browser(it) } }) { Text("Open Proton Pass") }
         }
         TextButton({ page.run { page.peer.connector("protonpass","cancel") } }) { Text("Cancel sign-in") }
     } else if (methods?.contains(JsonPrimitive("browser")) == true) {

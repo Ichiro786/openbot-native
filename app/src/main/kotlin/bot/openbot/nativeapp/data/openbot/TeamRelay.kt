@@ -118,6 +118,14 @@ internal class TeamRelay(
         drain()
     }
 
+    fun sendBinary(channel: TeamPeer.Channel, bytes: ByteArray) {
+        require(bytes.size <= SignalCodec.MAX_TEAM_RELAY_FRAME_BYTES - 17)
+        queue.addLast(byteArrayOf(channel.ordinal.toByte()) + bytes)
+        queued += bytes.size + 1
+        if (queued > TeamFraming.BUFFERED_HIGH_BYTES) return fail()
+        drain()
+    }
+
     private fun drain() {
         while (!closed && queue.isNotEmpty() && outstanding + queue.first().size <= 512 * 1024) {
             val record = queue.removeFirst()

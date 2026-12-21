@@ -49,6 +49,19 @@ private val allowedStates = setOf("connecting","connected","reconnecting","pause
     "secret_storage_unavailable","error","relay_unavailable","removed","not_linked")
 
 internal suspend fun IntegrationSession.connectorStatus(id: String): JsonObject {
+    if (offline) return connectorRead(id)
+    val snapshot = loadConnectorStatus(id)
+    val connections = snapshot["connections"]
+    val safe = if (connections != null) JsonObject(mapOf("connections" to connections)) else {
+        val state = snapshot.text("state")
+        if (state !in setOf("connected", "disconnected", "expired", "failed")) return snapshot
+        JsonObject(snapshot.filterKeys { it in setOf("state", "login", "errorCode") })
+    }
+    saveConnector(id, safe)
+    return snapshot
+}
+
+private suspend fun IntegrationSession.loadConnectorStatus(id: String): JsonObject {
     if (id in messaging || id.startsWith("whatsapp")) {
         val overview = connector(id,"overview")
         overview.rows("connections").forEach {
@@ -125,3 +138,17 @@ internal fun connectorSummary(status: JsonObject, platform: String = "", bots: S
     }
     return ConnectorSummary(label,connections.isNotEmpty())
 }
+
+internal data class ConnectorBrand(val logo: String, val category: String, val color: Long)
+
+internal val connectorBrands = linkedMapOf(
+    "github" to ConnectorBrand("github", "Development", 0xFF24292F),
+    "slack" to ConnectorBrand("slack", "Messaging", 0xFF611F69),
+    "discord" to ConnectorBrand("discord", "Messaging", 0xFF4652CD),
+    "telegram" to ConnectorBrand("telegram", "Messaging", 0xFF1179AE),
+    "whatsapp" to ConnectorBrand("whatsapp", "Messaging", 0xFF14854F),
+    "whatsapp-agent" to ConnectorBrand("whatsapp", "Messaging", 0xFF14854F),
+    "onepassword" to ConnectorBrand("onepassword", "Password managers", 0xFF0572E6),
+    "bitwarden" to ConnectorBrand("bitwarden", "Password managers", 0xFF175DDC),
+    "protonpass" to ConnectorBrand("protonpass", "Password managers", 0xFF6D4AFF),
+)
