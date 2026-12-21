@@ -1,0 +1,7 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp" android:minHeight="120dp"
+    android:minResizeWidth="140dp" android:minResizeHeight="110dp"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"
+    android:initialLayout="@layout/platform_widget" android:previewLayout="@layout/platform_widget"
+    android:updatePeriodMillis="1800000"
+    android:configure="bot.openbot.nativeapp.platform.WidgetConfig" android:widgetFeatures="reconfigurable" />

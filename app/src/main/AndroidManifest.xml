@@ -37,6 +37,7 @@
 
     <application
         android:name=".DuskApp"
+        android:localeConfig="@xml/locales"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
@@ -98,10 +99,16 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
-        <!-- Pushes, when the build carries a Firebase app (see data/Push.kt); without one nothing ever arrives here. -->
+        <service android:name=".platform.RefreshJob" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <activity android:name=".platform.WidgetConfig" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <service android:name=".data.CallService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="true" />
         <service
-            android:name=".data.DuskPushService"
+            android:name=".platform.OpenBotMessagingService"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
@@ -110,5 +117,40 @@
         <!-- The token is asked for only once the build has a Firebase app and a workspace is online. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <receiver android:name=".platform.NeedsWidget" android:exported="false"
+            android:label="@string/platform_needs">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_needs" />
+        </receiver>
+        <receiver android:name=".platform.FavoritesWidget" android:exported="false"
+            android:label="@string/platform_favorites">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_favorites" />
+        </receiver>
+        <receiver android:name=".platform.RecentWidget" android:exported="false"
+            android:label="@string/platform_recent">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_recent" />
+        </receiver>
+        <receiver android:name=".platform.RoutinesWidget" android:exported="false"
+            android:label="@string/platform_routines">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_routines" />
+        </receiver>
+        <receiver android:name=".platform.CustomWidget" android:exported="false"
+            android:label="@string/platform_custom">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_custom" />
+        </receiver>
     </application>
 </manifest>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">Wacht op jou</string>
+    <string name="platform_clear">Alles afgehandeld</string>
+    <string name="platform_working">Bezig</string>
+    <string name="platform_favorites">Agents</string>
+    <string name="platform_recent">Recente chats</string>
+    <string name="platform_routines">Routines</string>
+    <string name="platform_empty">Nog geen agents. Voeg een agent toe in OpenBot.</string>
+    <string name="platform_no_runs">Geen routines gepland.</string>
+    <string name="platform_signed_out">Log in bij OpenBot</string>
+    <string name="platform_custom">Widget</string>
+    <string name="platform_offline">Offline</string>
+    <string name="platform_done">Klaar</string>
+    <string name="platform_new">Nieuwe chat</string>
+    <string name="platform_unavailable">Niet beschikbaar</string>
+    <string name="platform_notifications">Meldingen</string>
+    <string name="platform_open">Openen</string>
+    <string name="platform_close">Sluiten</string>
+</resources>

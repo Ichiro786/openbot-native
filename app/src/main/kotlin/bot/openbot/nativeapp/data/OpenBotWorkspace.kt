@@ -32,12 +32,19 @@ internal class OpenBotWorkspace(
     private var active: ChatKey? = null
     private var base = WorkspaceState()
 
-    fun close() = scope.cancel()
+    private val platform = bot.openbot.nativeapp.platform.PlatformSession(context, record, scope, live)
+    suspend fun unregister() = platform.unregister()
+
+    fun close() {
+        scope.cancel()
+        platform.close()
+    }
 
     fun connect() {
         val previous = connection
         connection = scope.launch {
             previous?.cancelAndJoin()
+            platform.disconnect()
             var wait = 1000L
             while (isActive) {
                 state.value = state.value.copy(link = Link.Connecting)
@@ -51,16 +58,19 @@ internal class OpenBotWorkspace(
                             else -> Link.Online("OpenBot")
                         }
                         val approvals = live.sync.canApprove
-                        base = withContext(Dispatchers.Default) {
+                        val (workspace, projection) = withContext(Dispatchers.Default) {
                             val home = snapshot.home(approvals)
                             val bots = home.bots.mapNotNull { Bot.from(it) }
                             val rooms = home.rooms.mapNotNull { Room.from(it) }
                             WorkspaceState(link = status, loaded = SyncNames.AGENTS in snapshot.collections,
                                 bots = bots, rooms = rooms,
                                 working = bots.filter { snapshot.turn(it.id) != null }.map { it.threadId }.toSet() +
-                                    rooms.filter { it.working }.map { it.threadId })
+                                    rooms.filter { it.working }.map { it.threadId }) to snapshot.projection(home, emptyList())
                         }
+                        base = workspace
                         render(status)
+                        if (status is Link.Online && snapshot.lastBarrier != null) platform.publish(projection)
+                        else platform.disconnect()
                         val chat = active
                         if (chat != null && (chat.logName in snapshot.unavailable || chat.metaName in snapshot.unavailable)) {
                             error("This OpenBot conversation is unavailable.")
@@ -69,6 +79,7 @@ internal class OpenBotWorkspace(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    platform.disconnect()
                     if (e is ConnectionFailure && e.error == ConnectionError.SESSION_REVOKED) {
                         base = WorkspaceState(link = Link.Removed)
                         state.value = base

@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">Ждут вас</string>
+    <string name="platform_clear">Всё в порядке</string>
+    <string name="platform_working">Работает</string>
+    <string name="platform_favorites">Агенты</string>
+    <string name="platform_recent">Недавние чаты</string>
+    <string name="platform_routines">Регламенты</string>
+    <string name="platform_empty">Агентов пока нет. Добавьте агента в OpenBot.</string>
+    <string name="platform_no_runs">Нет запланированных регламентов.</string>
+    <string name="platform_signed_out">Войдите в OpenBot</string>
+    <string name="platform_custom">Виджет</string>
+    <string name="platform_offline">Офлайн</string>
+    <string name="platform_done">Готово</string>
+    <string name="platform_new">Новый чат</string>
+    <string name="platform_unavailable">Нет в наличии</string>
+    <string name="platform_notifications">Уведомления</string>
+    <string name="platform_open">Открыть</string>
+    <string name="platform_close">Закрыть</string>
+</resources>

@@ -11,7 +11,7 @@ private const val CHANNELS = "channel-chats-v1"
 private const val PINS = "sidebar-pins-v1"
 internal const val REQUEST_SCOPE = "approval-request-scope-v1"
 private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
-internal val capabilities = required + setOf("long-capability-lists-v1", REQUEST_SCOPE)
+internal val capabilities = required + setOf("long-capability-lists-v1", REQUEST_SCOPE, CALENDAR, ANDROID_PUSH)
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 internal class Gap : IOException("Event sequence gap")
@@ -30,6 +30,10 @@ internal class LiveSync(private val key: ServerKey) {
     private lateinit var write: (SyncFrame) -> Unit
     private var active: ChatKey? = null
     private var ready = false
+    var canPush = false
+        private set
+    var canCalendar = false
+        private set
     var canApprove = false
         private set
 
@@ -42,6 +46,8 @@ internal class LiveSync(private val key: ServerKey) {
         if (host["absent"] !is JsonArray || 10 !in protocol.getValue("minimum").jsonPrimitive.int..protocol.getValue("maximum").jsonPrimitive.int ||
             !offered.containsAll(required) || absent.any { it in setOf(IDS, CHANNELS, PINS) })
             throw RpcFailure.Unsupported()
+        canPush = ANDROID_PUSH !in absent
+        canCalendar = CALENDAR in offered
         canApprove = REQUEST_SCOPE in offered
         write = send
         session = store.connect(key)

@@ -25,13 +25,13 @@ internal fun AppModel.watchShareTargets(context: Context) {
         workspace.collectLatest { ws ->
             if (ws == null && places.value == null) return@collectLatest
             val place = ws?.saved?.place?.id
-            val capacity = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
+            val capacity = (ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) - 3).coerceAtLeast(0)
             val targets = if (ws == null || place == null) flowOf(emptyList<Pair<String, String>>() to emptyList<Target>()) else
                 combine(ws.state.filter { it.loaded }, settings.shareBots(place), homeLayout(place)) { state, selected, layout ->
                     val pinned = homeLists(state, layout).pinned.mapNotNull { (it as? ChatEntry.OfBot)?.bot }
                         .filter { it.name.isNotBlank() }.take(4)
                     val shares = state.bots.filter { !it.hidden && (selected == null || it.id in selected) }
-                    val home = pinned.take(if (shares.isEmpty()) capacity else capacity - shareLimit(capacity, pinned.size))
+                    val home = pinned.take(if (ws.isOpenBot || shares.isEmpty()) capacity else capacity - shareLimit(capacity, pinned.size))
                         .map { it.id to it.name }
                     home to shares.take(capacity - home.size).map {
                         Target(shareId(place, it.id), it.name, it.body, it.color)
@@ -55,7 +55,7 @@ internal fun AppModel.watchShareTargets(context: Context) {
                         val obsolete = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }
                             .filter { id -> id.startsWith("share:") && shortcuts.none { it.id == id } }
                         if (obsolete.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, obsolete)
-                        ShortcutManagerCompat.setDynamicShortcuts(context, launcherShortcuts(context, home) + shortcuts)
+                        ShortcutManagerCompat.setDynamicShortcuts(context, launcherShortcuts(context, home, place?.takeIf { ws?.isOpenBot == true }) + shortcuts)
                     } catch (_: RuntimeException) {
                         // Android may still have the launcher locked during startup.
                     }

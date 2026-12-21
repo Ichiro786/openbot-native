@@ -27,7 +27,7 @@ internal fun AppModel.watchTurns(app: Application) {
     val manager = app.getSystemService(NotificationManager::class.java)
     viewModelScope.launch {
         workspace.collectLatest { ws ->
-            if (ws == null) return@collectLatest
+            if (ws == null || ws.isOpenBot) return@collectLatest
             val env = ws.saved.place.environmentId
             val shown = mutableMapOf<String, TurnCard>()
             fun cancel(thread: String) = manager.cancel("turn:$env:$thread", 1)
