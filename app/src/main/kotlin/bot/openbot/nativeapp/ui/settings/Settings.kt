@@ -1,5 +1,7 @@
 package bot.openbot.nativeapp.ui.settings
 
+import bot.openbot.nativeapp.ui.theme.LocalCustom
+import bot.openbot.nativeapp.data.Option
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.snapshotFlow
@@ -246,7 +248,9 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
             bot.openbot.nativeapp.ui.chat.ModelSheet(ws, agent, agent.threadId, { modelBot = null }, model.settings)
         }
     }
-    val motion = bot.openbot.nativeapp.ui.theme.motion
+    val inherited = bot.openbot.nativeapp.ui.theme.motion
+    val motion = if (LocalCustom.current.animate(Option.Search, inherited.still)) inherited
+        else remember { bot.openbot.nativeapp.ui.theme.MotionSpecs(true) }
     class Entry(val section: String, val title: String, val detail: String, val icon: ImageVector,
                 val route: String, val keywords: String = "", val tag: String? = null)
     val rows = buildList {

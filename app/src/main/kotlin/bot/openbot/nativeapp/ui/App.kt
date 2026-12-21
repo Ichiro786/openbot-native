@@ -227,7 +227,14 @@ fun AppRoot(model: AppModel) {
         return
     }
     val vault = places ?: return
-    DuskTheme(settled) {
+    val workspace by model.workspace.collectAsStateWithLifecycle()
+    val id = workspace?.takeIf { it.isOpenBot }?.saved?.place?.id
+    val custom = androidx.compose.runtime.key(id) {
+        if (id == null) bot.openbot.nativeapp.data.Customization()
+        else remember(id) { model.settings.customization(id) }
+            .collectAsStateWithLifecycle(bot.openbot.nativeapp.data.Customization()).value
+    }
+    DuskTheme(settled, custom) {
         val snackbar = remember { SnackbarHostState() }
         val menus = remember { Menus() }
         val backdrop = remember { Backdrop() }

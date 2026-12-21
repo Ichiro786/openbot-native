@@ -47,6 +47,17 @@ internal fun Intent.sharedStreams(readable: (Uri) -> Boolean): List<Uri>? {
 }
 
 class MainActivity : ComponentActivity() {
+    private val privacy = Privacy(this)
+
+    override fun onStart() {
+        privacy.foreground()
+        super.onStart()
+    }
+
+    override fun onStop() {
+        privacy.background()
+        super.onStop()
+    }
     private val model: AppModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,7 +72,8 @@ class MainActivity : ComponentActivity() {
             getPreferences(MODE_PRIVATE).edit().putBoolean("lanAsked", true).apply()
             requestPermissions(arrayOf(lan), 9001)
         }
-        setContent { AppRoot(model) }
+        privacy.load()
+        setContent { privacy.Gate { AppRoot(model) } }
     }
 
     override fun onNewIntent(intent: Intent) {

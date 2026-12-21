@@ -1,5 +1,7 @@
 package bot.openbot.nativeapp.ui.chat
 
+import bot.openbot.nativeapp.ui.theme.LocalCustom
+import bot.openbot.nativeapp.data.Option
 import bot.openbot.nativeapp.ui.theme.motion
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Rect
@@ -809,6 +811,7 @@ fun BubbleBody(
 ) {
     val dusk = LocalDusk.current
     val scheme = MaterialTheme.colorScheme
+    val prefs = LocalCustom.current
     val flat = dusk.chat == Preset.Tonal && !mine
     val background = when {
         highlighted -> scheme.tertiaryContainer
@@ -821,9 +824,13 @@ fun BubbleBody(
     Box(
         modifier
             .widthIn(max = if (flat) 640.dp else 320.dp)
-            .clip(BubbleShape(mine))
+            .clip(when (prefs[Option.Bubble]) {
+                "Round" -> RoundedCornerShape(24.dp)
+                "Square" -> RoundedCornerShape(8.dp)
+                else -> BubbleShape(mine)
+            })
             .drawBehind { drawRect(ground) }
-            .padding(horizontal = if (flat) 8.dp else 16.dp, vertical = 11.dp),
+            .padding(horizontal = if (flat) 8.dp else 16.dp, vertical = if (prefs[Option.Compact] == "On") 5.dp else 11.dp),
     ) {
         if (mine) {
             RefAwareParagraph(

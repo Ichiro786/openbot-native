@@ -8,6 +8,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.security.MessageDigest
 import java.util.Base64
 
+class Invitation(val role: String, val expires: Long, val used: Boolean, val revoked: Boolean, val permanent: Boolean)
+
 class RemoteHost internal constructor(
     val hostId: String,
     val name: String,
@@ -90,6 +92,31 @@ class RemoteDirectory(
                 if ("storageGb" in host) host.integer("storageGb", 1) else null,
             )
         }
+    }
+
+    private fun hostRead(action: String): JsonObject {
+        val id = session.binding.hostId
+        if (id == "." || id == ".." || id.isBlank()) invalid()
+        val url = "$root/hosts/".toHttpUrl().newBuilder().addPathSegment(id).addPathSegment(action).build()
+        return http.send(request().url(url).build(),session.sessionToken)
+    }
+
+    fun invitations(): List<Invitation> {
+        val rows = hostRead("invites")["invites"] as? JsonArray ?: invalid()
+        return rows.map {
+            val row = it as? JsonObject ?: invalid()
+            Invitation(row.required("role").takeIf { role -> role in setOf("member","admin") } ?: invalid(),
+                row.integer("expiresAt"), row["usedAt"] != JsonNull, row["revokedAt"] != JsonNull,
+                row["permanent"] == JsonPrimitive(true))
+        }
+    }
+
+    fun transferExpiry(): Long? {
+        val transfer = hostRead("owner-transfer")["transfer"]
+        if (transfer == JsonNull) return null
+        val row = transfer as? JsonObject ?: invalid()
+        if (row.required("hostId") != session.binding.hostId) throw TransportError.IdentityMismatch()
+        return row.integer("expiresAt")
     }
 
     fun createBootstrap(hostId: String, clientPublicKey: String, existingSessionId: String? = null): Bootstrap {

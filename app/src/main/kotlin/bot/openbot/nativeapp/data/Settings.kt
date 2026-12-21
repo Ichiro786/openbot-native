@@ -120,6 +120,15 @@ internal fun readAppearance(p: Preferences): Appearance {
 
 /** Appearance and drafts. Only keys the user sets are written, so a new version's defaults never overwrite a choice. */
 class Settings(private val context: Context) {
+    internal fun customization(id: String) = context.store.data.map {
+        decodeCustomization(it[stringPreferencesKey(customKey(id))])
+    }
+
+    internal suspend fun customize(id: String, change: (Customization) -> Customization) {
+        val key = stringPreferencesKey(customKey(id))
+        context.store.edit { it[key] = change(decodeCustomization(it[key])).encode() }
+    }
+
     private fun shareKey(place: String) = androidx.datastore.preferences.core.stringSetPreferencesKey("share.$place")
     fun shareBots(place: String) = context.store.data.map { it[shareKey(place)] }
     suspend fun setShareBot(place: String, id: String, selected: Boolean, defaults: Set<String> = emptySet()) {
@@ -163,6 +172,7 @@ class Settings(private val context: Context) {
         it.remove(K.starredModels(placeId))
         it.asMap().keys.filter { key -> key.name.startsWith("model.fastPrevious.$placeId.") }
             .forEach { key -> it.remove(stringPreferencesKey(key.name)) }
+        it.remove(stringPreferencesKey(customKey(placeId)))
         val prefix = "draft.${placeId.length}:$placeId|"
         it.asMap().keys.filter { key -> key.name.startsWith(prefix) }.forEach { key -> it.remove(stringPreferencesKey(key.name)) }
     }

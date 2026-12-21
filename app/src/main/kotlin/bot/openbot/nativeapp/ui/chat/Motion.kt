@@ -1,5 +1,7 @@
 package bot.openbot.nativeapp.ui.chat
 
+import bot.openbot.nativeapp.ui.theme.LocalCustom
+import bot.openbot.nativeapp.data.Option
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -27,7 +29,7 @@ val Emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 /** Shows [target] growing smoothly from [from] characters, so text that arrives in bursts reads as steady typing. */
 @Composable
 fun rememberReveal(target: String, from: Int = 0): String {
-    val still = LocalDusk.current.reducedMotion
+    val still = !LocalCustom.current.animate(Option.Reveal, LocalDusk.current.reducedMotion)
     var shown by remember { mutableIntStateOf(from.coerceIn(0, target.length)) }
     val latest by rememberUpdatedState(target)
     LaunchedEffect(still) {

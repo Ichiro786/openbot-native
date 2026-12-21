@@ -1,5 +1,7 @@
 package bot.openbot.nativeapp.ui.theme
 
+import bot.openbot.nativeapp.data.Customization
+import bot.openbot.nativeapp.data.Option
 import android.app.Activity
 import android.os.Build
 import androidx.compose.runtime.SideEffect
@@ -133,7 +135,13 @@ private fun ink(base: ColorScheme, dark: Boolean): ColorScheme = if (!dark) base
 )
 
 @Composable
-fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
+fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) =
+    DuskTheme(appearance, Customization(), content)
+
+internal val LocalCustom = staticCompositionLocalOf { Customization() }
+
+@Composable
+internal fun DuskTheme(appearance: Appearance, custom: Customization, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val skin = appearance.skin?.let(Skins::of)
@@ -153,7 +161,12 @@ fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
         else -> (if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainer).copy(alpha = if (dark) 0.62f else 0.70f)
     }
     val bubbles = if (skin != null) Bubbles(skin.userBubble, skin.onUserBubble, scheme.surfaceContainer) else bubbles(appearance.chat, scheme, dark, black)
-    val (user, onUser, bot) = bubbles
+    val (user, onUser, bot) = when (custom[Option.Messages]) {
+        "Mint" -> Bubbles(Color(0xFFADF5D9), Color.Black, bubbles.bot)
+        "Lilac" -> Bubbles(Color(0xFFE0CAFF), Color.Black, bubbles.bot)
+        "Peach" -> Bubbles(Color(0xFFFFD1B8), Color.Black, bubbles.bot)
+        else -> bubbles
+    }
     // Android's "Remove animations" (animator duration scale 0) counts as reduced motion too: the transforms, halos and
     // pulses the app draws itself then cut instead of running at zero length.
     val resolver = context.contentResolver
@@ -185,6 +198,7 @@ fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
 
     val density = LocalDensity.current
     CompositionLocalProvider(
+        LocalCustom provides custom,
         LocalDusk provides tokens,
         LocalDensity provides Density(density.density, density.fontScale * appearance.textScale),
     ) {

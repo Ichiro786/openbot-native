@@ -33,6 +33,7 @@ internal class LiveSync(private val key: ServerKey) {
     var canPush = false
         private set
     var canCalendar = false
+    var absentCapabilities: Set<String> = emptySet()
         private set
     private var offeredFeatures = emptySet<String>()
     private var absentFeatures = emptySet<String>()
@@ -56,6 +57,7 @@ internal class LiveSync(private val key: ServerKey) {
         canCalendar = CALENDAR in offered
         offeredFeatures = offered.toSet()
         absentFeatures = absent.toSet()
+        absentCapabilities = absent.toSet()
         canApprove = REQUEST_SCOPE in offered
         write = send
         session = store.connect(key)
