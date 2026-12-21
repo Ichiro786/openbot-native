@@ -128,6 +128,8 @@ jobs:
             if [ "${{ steps.key.outputs.signed }}" = true ]; then
               "$tools/apksigner" verify --print-certs "$apk" | grep -v -i "sha-1"
             fi
+            # WebRTC loads this private method by name in JNI_OnLoad, before any sync frames.
+            "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code --class org.jni_zero.JniZero --method 'init()[Ljava/lang/Object;' "$apk" >/dev/null
             badging=$("$tools/aapt2" dump badging "$apk")
             grep -Fq "package: name='io.github.ichiro786.openbotnative'" <<< "$badging"
             if grep -q "application-debuggable" <<< "$badging"; then echo "::error::$apk is debuggable"; exit 1; fi

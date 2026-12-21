@@ -4,7 +4,11 @@ import io.github.ichiro786.openbotnative.protocol.openbot.*
 import kotlinx.serialization.json.*
 import java.time.Instant
 
-internal class Home(val bots: List<JsonObject>, val rooms: List<JsonObject>)
+internal class Home(val bots: List<JsonObject>, val rooms: List<JsonObject>, val invalidRows: Int = 0)
+
+internal val ServerState.awaitingHome: Boolean
+    get() = SyncNames.AGENTS !in unavailable && (needsResync || SyncNames.AGENTS !in collections ||
+                (SyncNames.CHANNELS !in collections && SyncNames.CHANNELS !in unavailable))
 
 internal val identifier = Regex("[A-Za-z0-9_-]{1,128}")
 internal fun JsonObject?.objects(key: String) = (this?.get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
@@ -67,11 +71,16 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
     val pins = (collections[SyncNames.PINS]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject).objects("items")
         .map { it.text("kind") to it.text("id") }.toSet()
     val approvals = runtime.objects("pendingApprovals").groupBy { it.text("botId") }
+    var invalidRows = 0
     fun entries(name: String, kind: TargetKind) = collections[name].orEmpty().values.mapNotNull { row ->
-        val item = row.value as? JsonObject ?: return@mapNotNull null
+        val item = row.value as? JsonObject
         val id = row.key
-        if (!identifier.matches(id) || item.text("id") != id || item["archived"] == JsonPrimitive(true)) return@mapNotNull null
-        val label = item.text("name") ?: return@mapNotNull null
+        if (item?.get("archived") == JsonPrimitive(true)) return@mapNotNull null
+        val label = item?.text("name")
+        if (item == null || !identifier.matches(id) || item.text("id") != id || label == null) {
+            invalidRows++
+            return@mapNotNull null
+        }
         val chat = ChatKey(kind, id)
         val log = chats[chat]?.takeUnless { chat.metaName in unavailable || chat.logName in unavailable }
         val agent = kind == TargetKind.AGENT
@@ -96,5 +105,5 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
             }
         }
     }
-    return Home(entries(SyncNames.AGENTS, TargetKind.AGENT), entries(SyncNames.CHANNELS, TargetKind.CHANNEL))
+    return Home(entries(SyncNames.AGENTS, TargetKind.AGENT), entries(SyncNames.CHANNELS, TargetKind.CHANNEL), invalidRows)
 }

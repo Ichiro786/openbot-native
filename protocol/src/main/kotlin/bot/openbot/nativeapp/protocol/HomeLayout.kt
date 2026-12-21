@@ -22,5 +22,10 @@ data class HomeLayout(val pinnedRooms: Set<String> = emptySet(), val order: List
 
     companion object {
         const val ROOM = "room-"
+        private const val ESCAPE = "bot:"
+
+        // Preserve existing orders while keeping arbitrary server IDs distinct from room keys.
+        fun botKey(id: String) = if (id.startsWith(ROOM) || id.startsWith(ESCAPE)) ESCAPE + id else id
+        fun botId(key: String) = key.takeUnless { it.startsWith(ROOM) }?.removePrefix(ESCAPE)
     }
 }

@@ -7,6 +7,8 @@
 
 # The WebRTC AAR looks up Java types and callbacks by name from JNI.
 -keep class org.webrtc.** { *; }
+# libjingle calls this outside org.webrtc during JNI_OnLoad.
+-keep class org.jni_zero.JniZero { private static java.lang.Object[] init(); }
 
 # Bouncy Castle registers the Ed25519 services by class name.
 -keep class org.bouncycastle.jcajce.provider.asymmetric.EdEC$Mappings { *; }

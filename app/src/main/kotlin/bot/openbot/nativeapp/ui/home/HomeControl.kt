@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.data.WorkspaceState
+import bot.openbot.nativeapp.protocol.HomeLayout
 import bot.openbot.nativeapp.ui.common.Haptic
 import bot.openbot.nativeapp.ui.common.rememberHaptic
 import bot.openbot.nativeapp.ui.theme.glass
@@ -101,7 +102,7 @@ fun SelectMark(picked: Boolean) {
 @Composable
 fun SelectionBar(ws: Workspace, state: WorkspaceState, control: HomeControl, modifier: Modifier = Modifier) {
     val haptic = rememberHaptic()
-    val bots = state.bots.filter { it.id in control.selected }
+    val bots = state.bots.filter { HomeLayout.botKey(it.id) in control.selected }
     val rooms = state.rooms.filter { "room-${it.id}" in control.selected }
     val allPinned = (bots.isNotEmpty() || rooms.isNotEmpty()) && bots.all { it.pinned } && rooms.all { it.id in control.pinnedRooms }
     Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {

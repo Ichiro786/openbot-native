@@ -133,6 +133,7 @@ data class WorkspaceState(
     val steerQueue: Map<String, List<QueuedItem>> = emptyMap(),
     /** Each bot computer's control and the bot's plea for help, by bot id (computer-control frames). */
     val control: Map<String, bot.openbot.nativeapp.protocol.ComputerControlState> = emptyMap(),
+    val syncWarning: String? = null,
 )
 
 /**

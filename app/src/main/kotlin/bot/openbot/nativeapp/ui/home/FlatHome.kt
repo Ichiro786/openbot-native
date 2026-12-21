@@ -171,13 +171,13 @@ fun LazyListScope.flatHome(
     }
     val (loose, grouped) = byFolder(entries, folders)
     loose.forEach { entry ->
-        item(key = entry.key, contentType = "chat") { FlatRow(entry, state, style, open, openRoom, homeItem()) }
+        item(key = entry.boundsKey, contentType = "chat") { FlatRow(entry, state, style, open, openRoom, homeItem()) }
     }
     grouped.forEach { (name, list) ->
         val expanded = name !in collapsed
         item(key = "folder-$name", contentType = "folder") { FlatFolder(name, list, expanded, style, homeItem()) { toggle(name) } }
         if (expanded) list.forEach { entry ->
-            item(key = "$name/${entry.key}", contentType = "chat") { FlatRow(entry, state, style, open, openRoom, homeItem()) }
+            item(key = "group/$name/${entry.key}", contentType = "chat") { FlatRow(entry, state, style, open, openRoom, homeItem()) }
         }
     }
 }
