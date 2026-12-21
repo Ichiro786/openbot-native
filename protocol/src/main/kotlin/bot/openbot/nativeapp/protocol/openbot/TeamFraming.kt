@@ -1,5 +1,6 @@
 package bot.openbot.nativeapp.protocol.openbot
 
+import io.github.ichiro786.openbotnative.protocol.openbot.SyncCodec
 import kotlinx.serialization.json.*
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
@@ -8,6 +9,7 @@ sealed class ProtocolError(message: String) : IllegalArgumentException(message) 
     class InvalidSignal : ProtocolError("Invalid Signal message")
     class SignalOversize : ProtocolError("Signal message exceeds 64 KiB")
     class MissingFingerprint : ProtocolError("Missing SDP SHA-256 fingerprint")
+    class InvalidSync : ProtocolError("Invalid sync message")
     class InvalidFrame : ProtocolError("Invalid Team frame")
     class UnknownFrameType : ProtocolError("Unknown Team frame type")
     class Oversize : ProtocolError("Team JSON frame exceeds 2 MiB")
@@ -38,6 +40,8 @@ object TeamFraming {
     const val BUFFERED_LOW_BYTES = 1024 * 1024
     const val INITIAL_SYNC_LIMIT = 256
 
+    private val rpcId = Regex("[A-Za-z0-9:_-]{1,128}")
+    private val operation = Regex("[a-z0-9][a-z0-9._:/-]{0,127}")
     private const val MAX_ID_LENGTH = 256
     private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
 
@@ -111,6 +115,22 @@ object TeamFraming {
         if (values.any { it.string() == null }) malformed()
     }
 
+    // webrtc-framing.ts isJson counts depth from the payload, excluding envelope fields.
+    private fun JsonElement.checkPayload(depth: Int = 0) {
+        if (depth > 32) malformed()
+        when (this) {
+            is JsonArray -> {
+                if (size > 10_000) malformed()
+                forEach { it.checkPayload(depth + 1) }
+            }
+            is JsonObject -> {
+                if (size > 10_000) malformed()
+                values.forEach { it.checkPayload(depth + 1) }
+            }
+            is JsonPrimitive -> if (!isString && doubleOrNull?.isFinite() == false) malformed()
+        }
+    }
+
     private fun validate(frame: JsonElement): JsonObject {
         if (frame !is JsonObject || frame["version"] != JsonPrimitive(VERSION)) malformed()
         if (!frame.hasValidLiterals()) malformed()
@@ -119,20 +139,19 @@ object TeamFraming {
             when (text("type")) {
                 "request" -> {
                     only("requestId", "operation", "payload")
-                    id("requestId")
-                    id("operation")
-                    if ("payload" !in this) malformed()
+                    if (!rpcId.matches(text("requestId")) || !operation.matches(text("operation"))) malformed()
+                    (get("payload") ?: malformed()).checkPayload()
                 }
                 "response" -> {
                     only("requestId", "result", "error")
-                    id("requestId")
+                    if (!rpcId.matches(text("requestId"))) malformed()
                     if (("result" in this) == ("error" in this)) malformed()
+                    get("result")?.checkPayload()
                     if ("error" in this) with(obj("error")) {
                         fields("code", "message", "retryable", "status")
-                        id("code")
-                        text("message")
+                        if (!operation.matches(text("code")) || text("message").length !in 1..512) malformed()
                         flag("retryable")
-                        if ("status" in this) number("status")
+                        if ("status" in this && number("status") !in 400L..599L) malformed()
                     }
                 }
                 "auth-init" -> {
@@ -160,7 +179,8 @@ object TeamFraming {
                     }
                     if ("sync" in this) {
                         val sync = get("sync") as? JsonArray ?: malformed()
-                        if (sync.size > INITIAL_SYNC_LIMIT) malformed()
+                        if (sync.size > INITIAL_SYNC_LIMIT || "compatibilityRequest" !in this) malformed()
+                        sync.forEach { SyncCodec.client(it, initial = true) }
                     }
                 }
                 "auth-confirmed" -> {
@@ -172,40 +192,21 @@ object TeamFraming {
                         number("status")
                         if ("body" !in this) malformed()
                     }
-                    if ("initialSyncAccepted" in this && get("initialSyncAccepted") != JsonPrimitive(true)) malformed()
+                    if ("initialSyncAccepted" in this && ("compatibility" !in this || get("initialSyncAccepted") != JsonPrimitive(true))) malformed()
                 }
                 "event" -> {
-                    only("sequence", "payload")
-                    number("sequence")
-                    if ("payload" !in this) malformed()
+                    if (number("sequence") == 0L) malformed()
+                    val payload = get("payload") ?: malformed()
+                    payload.checkPayload()
+                    SyncCodec.server(payload)
                 }
                 "event-ack" -> {
-                    only("throughSequence")
                     number("throughSequence")
                 }
                 "event-reset" -> {
-                    only("nextSequence")
-                    number("nextSequence")
+                    if (number("nextSequence") == 0L) malformed()
                 }
-                "event-control" -> {
-                    only("control")
-                    with(obj("control")) {
-                        when (id("type")) {
-                            "runtime-snapshot-request" -> fields("type")
-                            "team-typing" -> {
-                                fields("type", "botId", "typing")
-                                if (get("botId") != JsonNull) id("botId")
-                                flag("typing")
-                            }
-                            "team-direct-typing" -> {
-                                fields("type", "recipientMemberId", "typing")
-                                id("recipientMemberId")
-                                flag("typing")
-                            }
-                            // Other sync controls remain opaque.
-                        }
-                    }
-                }
+                "event-control" -> SyncCodec.client(obj("control"))
                 "file-open" -> {
                     only("transferId", "name", "size", "mimeType", "sha256", "requestId")
                     id("transferId")

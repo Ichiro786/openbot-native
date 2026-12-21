@@ -2,6 +2,8 @@ package bot.openbot.nativeapp.data.openbot
 
 import bot.openbot.nativeapp.data.openbot.TeamPeer.Channel.*
 import bot.openbot.nativeapp.protocol.openbot.*
+import io.github.ichiro786.openbotnative.data.openbot.OpenBotRpc
+import io.github.ichiro786.openbotnative.data.openbot.RpcFailure
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
@@ -125,7 +127,7 @@ class OpenBotConnectionTest {
         val nonce = initAuth()
         val file = """{"version":2,"type":"file-complete","transferId":"file"}"""
         val chunk = TeamFraming.encodeChunk(TeamFileChunk("f", 0, byteArrayOf(1)))
-        repeat(257) { peer.onText(EVENTS, """{"version":2,"type":"event","sequence":$it,"payload":null}""") }
+        repeat(257) { peer.onText(EVENTS, """{"version":2,"type":"event","sequence":${it + 1},"payload":null}""") }
         peer.onText(FILES, file)
         peer.onBinary(FILES, chunk)
         ready(nonce)
@@ -136,7 +138,7 @@ class OpenBotConnectionTest {
         peer.onText(FILES, file)
         peer.onBinary(FILES, chunk)
         runCurrent()
-        assertEquals(listOf("auth") + (1..256).map { it.toString() } + listOf("file", "chunk"), delivered)
+        assertEquals(listOf("auth") + (2..257).map { it.toString() } + listOf("file", "chunk"), delivered)
         val a = async { connection.request("one", JsonNull) }
         val b = async { connection.request("two", JsonPrimitive(2)) }
         runCurrent()
@@ -198,11 +200,11 @@ class OpenBotConnectionTest {
     @Test fun largeEarlyEventsAlsoRespectByteBudget() = runTest {
         val nonce = initAuth()
         val payload = "x".repeat(1024 * 1024)
-        repeat(4) { peer.onText(EVENTS, """{"version":2,"type":"event","sequence":$it,"payload":"$payload"}""") }
+        repeat(4) { peer.onText(EVENTS, """{"version":2,"type":"event","sequence":${it + 1},"payload":"$payload"}""") }
         ready(nonce)
         confirm(nonce)
         runCurrent()
-        assertEquals(listOf("auth", "1", "2", "3"), delivered)
+        assertEquals(listOf("auth", "2", "3", "4"), delivered)
         connection.close()
         runCurrent()
     }
@@ -237,6 +239,24 @@ class OpenBotConnectionTest {
         runCurrent()
         assertEquals(listOf(ConnectionError.AUTH), errors)
         assertEquals(1, rpc.size)
+    }
+
+    @Test fun rpcCapabilityFailureIsRedacted() = runTest {
+        val nonce = initAuth()
+        ready(nonce)
+        confirm(nonce)
+        runCurrent()
+        val failure = async {
+            runCatching { OpenBotRpc(connection).call("http.request", JsonNull) }.exceptionOrNull()
+        }
+        runCurrent()
+        val id = rpc.last().value("requestId")
+        peer.onText(RPC, """{"version":2,"type":"response","requestId":"$id",
+            "error":{"code":"capabilities_required","message":"private","retryable":false,"status":400}}""")
+        assertTrue(failure.await() is RpcFailure.Unsupported)
+        assertFalse(failure.await().toString().contains("private"))
+        connection.close()
+        runCurrent()
     }
 
     @Test fun failedAndInterruptedRequests() = runTest {
