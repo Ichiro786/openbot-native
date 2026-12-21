@@ -1,0 +1,250 @@
+package bot.openbot.nativeapp.ui.editors
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
+import bot.openbot.nativeapp.ui.avatar.BotAvatar
+import bot.openbot.nativeapp.ui.common.SectionLabel
+import bot.openbot.nativeapp.ui.common.SettingRow
+import io.github.ichiro786.openbotnative.data.openbot.*
+import kotlinx.serialization.json.*
+
+@Composable
+internal fun Panel.directory() {
+    SettingRow("New agent",onClick = { open("new-agent") })
+    SettingRow("New channel",onClick = { open("new-channel") })
+    SectionLabel("Server")
+    for (page in listOf("usage","dashboard","library","tables","calendar","workflows","local-servers")) {
+        SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() },onClick = { open(page) })
+    }
+    SectionLabel("Agents")
+    load({ agents() }) { agents ->
+        records(agents) { agent ->
+            val name = agent.string("name")
+            SettingRow(name,agent.text("model"),leading = { BotAvatar(name,null,agent.text("avatarColor"),40.dp) },
+                onClick = { open("agent",agent.string("id")) })
+        }
+    }
+    SectionLabel("Channels")
+    load({ channels() }) { channels ->
+        records(channels) { channel ->
+            SettingRow(channel.string("name"),if (channel["archived"] == JsonPrimitive(true)) "Archived" else channel.text("title"),
+                onClick = { open("channel",channel.string("id")) })
+        }
+    }
+}
+
+@Composable
+private fun identityFields(initial: Identity, title: Boolean, channel: Boolean): Identity {
+    var draft by remember { mutableStateOf(initial) }
+    field("Name",draft.name,80) { draft = draft.copy(name = it) }
+    if (title) field("Title",draft.title,120) { draft = draft.copy(title = it) }
+    field(if (channel) "Instructions" else "Role description",draft.instructions,2000,true) {
+        draft = draft.copy(instructions = it)
+    }
+    return draft
+}
+
+@Composable
+internal fun Panel.agent(id: String) {
+    val creating = id.isEmpty()
+    load({
+        if (creating) emptyBody else agents().single { it.text("id") == id }.apply {
+            string("title")
+            string("description")
+        }
+    }) { agent ->
+        val initial = Identity(agent.text("name").orEmpty(),agent.text("title").orEmpty(),agent.text("description").orEmpty())
+        val original = (agent["avatarHue"] as? JsonPrimitive)?.intOrNull
+        var hue by remember { mutableStateOf(original) }
+        val seed = remember { "mobile:" + operationId().replace("-","") }
+        val draft = identityFields(initial,!creating,false)
+        val color = hue?.let { "#%06x".format(android.graphics.Color.HSVToColor(floatArrayOf(it.toFloat(),0.55f,0.82f)) and 0xffffff) }
+        SettingRow("Avatar hue",hue?.toString() ?: "Automatic",leading = {
+            BotAvatar(draft.name.ifBlank { "Agent" },null,color,56.dp)
+        },onClick = { hue = avatarHues[(avatarHues.indexOf(hue)+1) % avatarHues.size] })
+        val valid = runCatching { draft.validate() }.isSuccess
+        if (creating) {
+            var model by remember { mutableStateOf<ModelChoice?>(null) }
+            val operation = remember(draft,hue,model) { operationId() }
+            action("Create agent",valid,close=true) { create(draft,model,seed,hue,operation) }
+            if (api.has("agent-create-model")) {
+                SettingRow("Model",model?.label() ?: "Server default",onClick = { model = null })
+                load({ models() }) { options -> choices(options) { model = it } }
+            } else Text("This host chooses the initial model.")
+        } else {
+            action("Save profile",valid && (draft != initial || hue != original),close=true) {
+                edit(id,draft,hue,hue != original)
+            }
+            SettingRow("Instructions file",onClick = { open("instructions",id) })
+            SettingRow("Model",agent.text("model"),onClick = { open("models",id) })
+            SettingRow("Backup models",onClick = { open("backups",id) })
+            SettingRow("Template",onClick = { open("template",id) })
+            SettingRow("Usage",onClick = { open("usage",id) })
+            SettingRow("Routines",onClick = { open("agent-routines",id) })
+            val operation = remember { operationId() }
+            action("Duplicate agent",warning="Create a copy of ${initial.name}?",close=true) { duplicate(id,operation) }
+            action("Delete agent",warning="Permanently delete ${initial.name} and its data?",close=true) { deleteAgent(id) }
+        }
+    }
+}
+
+private fun ModelChoice.label() = listOfNotNull(provider,model,account,effort).joinToString(" · ")
+
+@Composable
+private fun choices(options: List<ModelChoice>, select: (ModelChoice) -> Unit) {
+    var filter by remember { mutableStateOf("") }
+    field("Find a model",filter,160) { filter = it }
+    records(options.filter { it.label().contains(filter,true) }) { model ->
+        SettingRow(model.label(),onClick = { select(model) })
+    }
+}
+
+@Composable
+internal fun Panel.modelsPage(id: String, backup: Boolean) {
+    load({
+        val current = agents().single { it.text("id") == id }
+        val saved = if (backup) backups(id) else null
+        Triple(current,saved,models())
+    }) { (current,saved,options) ->
+        val primary = ModelChoice(current.text("provider").orEmpty(),current.text("model").orEmpty())
+        SettingRow("Current model",primary.label())
+        if (!backup) {
+            var choice by remember { mutableStateOf<ModelChoice?>(null) }
+            action("Apply model",choice != null,warning="Request a change to ${choice?.label()}? It may be queued.",close=true) {
+                setModel(id,requireNotNull(choice))
+            }
+            choice?.let { Text(it.label()) }
+            choices(options) { choice = it }
+        } else {
+            var order by remember { mutableStateOf(saved?.order.orEmpty()) }
+            var automatic by remember { mutableStateOf(saved?.automatic == true) }
+            toggle("Switch automatically",automatic) { automatic = it }
+            order.forEachIndexed { index, model ->
+                SettingRow("${index+1}. ${model.label()}",trailing = {
+                    Row {
+                        if (index > 0) TextButton(onClick = {
+                            order = order.toMutableList().apply { add(index-1,removeAt(index)) }
+                        }) { Text("Up") }
+                        TextButton(onClick = { order = order - model }) { Text("Remove") }
+                    }
+                })
+            }
+            action("Save backups",close=true) { backups(id,Backups(automatic,order)) }
+            if (order.size < 8) choices(options.filter { it != primary && it !in order }) { order = order + it }
+        }
+    }
+}
+
+@Composable
+internal fun Panel.filePage(id: String) {
+    load({ instructions(id) }) { file ->
+        val original = file.string("text")
+        var contents by remember { mutableStateOf(original) }
+        field(file.string("fileName"),contents,32000,true) { contents = it }
+        action("Save instructions",contents != original && contents.length <= 32000,close=true) {
+            instructions(id,contents,original)
+        }
+    }
+}
+
+@Composable
+internal fun Panel.template(id: String) {
+    load({ preview(id).apply { string("name"); string("description") } }) { preview ->
+        SectionLabel(preview.string("name"))
+        Text(preview.string("description"))
+        for (key in listOf("skills","routines")) {
+            SectionLabel(key.replaceFirstChar { it.uppercase() })
+            records(preview.rows(key)) { entry ->
+                Text(entry.text("name").orEmpty())
+                entry.text("markdown")?.let { Text(it) }
+                entry.text("instruction")?.let { Text(it) }
+            }
+        }
+        val publication = preview["publication"] as? JsonObject
+        if (publication == null) {
+            action("Publish template",warning="Share this profile, avatar, skills and routines by link? Check them for private information first.") {
+                publish(id,true)
+            }
+        } else {
+            androidx.compose.foundation.text.selection.SelectionContainer { Text(publication.text("shareUrl").orEmpty()) }
+            action("Unpublish",warning="Stop sharing this template?") { publish(id,false) }
+        }
+    }
+}
+
+@Composable
+internal fun Panel.channel(id: String, preselect: String) {
+    val creating = id.isEmpty()
+    load({
+        val channel = if (creating) emptyBody else channels().single { it.text("id") == id }.apply {
+            string("instructions")
+            string("title")
+            rows("members").forEach { it.string("agentId") }
+            flag("archived")
+        }
+        channel to agents()
+    }) { (channel,agents) ->
+        val target = remember { id.ifEmpty { "channel-${operationId()}" } }
+        val initial = Identity(channel.text("name").orEmpty(),channel.text("title").orEmpty(),channel.text("instructions").orEmpty())
+        if (!creating && channel.flag("archived")) {
+            action("Restore ${initial.name}",close=true) { archive(id,false) }
+        } else {
+            val draft = identityFields(initial,true,true)
+            val original = if (creating) agents.map { it.string("id") }.filter { it == preselect }
+                else channel.rows("members").map { it.string("agentId") }
+            var members by remember { mutableStateOf(original) }
+            var lead by remember { mutableStateOf(channel.text("leadAgentId") ?: members.firstOrNull()) }
+            val operation = remember(draft,members,lead) { operationId() }
+            val valid = runCatching { draft.validate() }.isSuccess
+            action(if (creating) "Create channel" else "Save channel",valid,close=true) {
+                saveChannel(target,draft,members,lead,!creating,operation)
+            }
+            if (!creating) {
+                SettingRow("Memory",onClick = { open("memories",id) })
+                SettingRow("Folders",onClick = { open("channel-folders",id) })
+                SettingRow("Routines",onClick = { open("channel-routines",id) })
+                action("Archive",warning="Archive ${initial.name}?",close=true) { archive(id,true) }
+            }
+            SectionLabel("Members")
+            records(agents) { agent ->
+                val member = agent.string("id")
+                toggle(agent.string("name"),member in members) {
+                    members = if (it) members + member else members - member
+                    if (lead !in members) lead = members.firstOrNull()
+                }
+                if (member in members) SettingRow(if (lead == member) "Lead agent" else "Make lead",onClick = { lead = member })
+            }
+        }
+        if (!creating && api.has("channel-delete-v1")) {
+            action("Delete channel",warning="Permanently delete ${initial.name} and its history?",close=true) { deleteChannel(id) }
+        }
+    }
+}
+
+@Composable
+internal fun Panel.channelRecords(id: String, page: String) {
+    if (page == "memories") load({ memories(id) }) { memories ->
+        var value by remember { mutableStateOf("") }
+        field("New memory",value,500,true) { value = it }
+        action("Add memory",value.isNotBlank() && value.length <= 500) { memory(id,null,value) }
+        records(memories) { row ->
+            var text by remember { mutableStateOf(row.string("text")) }
+            field("Memory",text,500,true) { text = it }
+            action("Update",text.isNotBlank() && text.length <= 500) { memory(id,row.string("id"),text) }
+            action("Delete memory",warning="Permanently remove this memory?") { memory(id,row.string("id"),null) }
+        }
+    } else load({ channelFolders(id).onEach { it.string("path") } }) { folders ->
+        var path by remember { mutableStateOf("") }
+        field("Host folder path",path,4096) { path = it }
+        action("Add folder",path.isNotBlank(),warning="Grant this channel access to $path? This may replace nested folders.") {
+            changeFolder(id,path,true)
+        }
+        records(folders) { folder ->
+            val current = folder.string("path")
+            Text(current)
+            action("Remove folder",warning="Remove channel access to $current?") { changeFolder(id,current,false) }
+        }
+    }
+}

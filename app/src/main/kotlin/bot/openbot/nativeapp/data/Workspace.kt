@@ -1041,6 +1041,8 @@ class Workspace(
     }
 
     private var viewedThread: String? = null
+    internal suspend fun editors() = mobile?.editors()
+        ?: throw io.github.ichiro786.openbotnative.data.openbot.RpcFailure.Unsupported()
     private var mobileReport: Job? = null
 
     private fun reportPresence(away: Boolean) {

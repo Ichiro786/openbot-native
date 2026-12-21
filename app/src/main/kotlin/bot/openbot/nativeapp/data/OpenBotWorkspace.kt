@@ -35,6 +35,11 @@ internal class OpenBotWorkspace(
     private val platform = bot.openbot.nativeapp.platform.PlatformSession(context, record, scope, live)
     suspend fun unregister() = platform.unregister()
 
+    suspend fun editors(): Editors {
+        val peer = remote()
+        return live.sync.editors(peer) { scope.isActive && live.rpc === peer && state.value.link is Link.Online }
+    }
+
     fun close() {
         scope.cancel()
         platform.close()
