@@ -303,8 +303,9 @@ private fun SkillManager(session: IntegrationSession, agents: List<MarketAgent>,
         val enabled = skill["enabled"] != JsonPrimitive(false)
         SettingRow(skill.string("name"), listOfNotNull("v${skill.count("installedVersion")} · ${skill.string("state")}",
             skill.text("description"), if (enabled) null else "Disabled").joinToString("\n"))
-        if (!installed.manage || skill.text("origin") == "workspace") return@key
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (installed.manage && skill.text("origin") != "workspace") FlowRow(
+            Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             TextButton({ change { session.enableSkill(agent.id, id, !enabled) } }, enabled = !saving) {
                 Text(if (enabled) "Disable" else "Enable")
             }
