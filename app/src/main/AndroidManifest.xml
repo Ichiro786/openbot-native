@@ -64,6 +64,12 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="openbot" android:host="mobile-connect" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="openbot-native" android:host="pair" />
                 <data android:scheme="openbot-native" android:host="open" />
                 <data android:scheme="openbot-native" android:host="auth" />

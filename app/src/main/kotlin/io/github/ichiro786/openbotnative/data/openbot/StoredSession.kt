@@ -1,0 +1,67 @@
+package io.github.ichiro786.openbotnative.data.openbot
+
+import bot.openbot.nativeapp.protocol.openbot.*
+import kotlinx.serialization.json.*
+import java.security.KeyPair
+
+internal class HostKey(val id: String, val name: String, val pem: String)
+
+internal class StoredSession(val account: AccountSession, val host: HostKey, val identity: KeyPair) {
+    // Include the issuer. Two self-hosted directories can issue identical account and host IDs.
+    val id = "openbot-" + remoteHostFingerprint(buildJsonArray {
+        add(account.api)
+        add(account.user.id)
+        add(host.id)
+    }.toString())
+
+    init {
+        if (account.user.id.isBlank() || host.id != account.binding.hostId ||
+            remoteHostFingerprint(host.pem) != account.binding.fingerprint) throw TransportError.IdentityMismatch()
+        TeamAuth.decodePublicKeyPem(host.pem)
+    }
+
+    fun encode() = buildJsonObject {
+        put("apiUrl", account.api)
+        put("sessionToken", account.sessionToken)
+        putJsonObject("user") {
+            val user = account.user
+            put("id", user.id)
+            put("email", user.email)
+            put("name", user.name)
+            put("avatarUrl", user.avatarUrl)
+            put("analyticsEnabled", user.analyticsEnabled)
+            user.chatColor?.let { put("chatColor", it) }
+            user.followUpPreferences?.let { put("followUpPreferences", it) }
+        }
+        putJsonObject("host") {
+            put("hostId", host.id)
+            put("fingerprint", account.binding.fingerprint)
+        }
+        put("name", host.name)
+        put("pem", host.pem)
+        put("public", TeamAuth.encodePublicKeyPem(identity.public))
+        put("private", TeamAuth.base64Url(identity.private.encoded))
+    }.toString()
+}
+
+internal fun restoreSession(id: String, encoded: String): StoredSession = try {
+    val account = decodeStoredSession(encoded)
+    val stored = Json.parseToJsonElement(encoded).jsonObject
+    fun field(key: String) = stored.getValue(key).jsonPrimitive.content
+    val identity = KeyPair(TeamAuth.decodePublicKeyPem(field("public")),
+        TeamAuth.importPrivateKey(TeamAuth.decodeBase64Url(field("private"))))
+    val host = HostKey(account.binding.hostId, field("name"), field("pem"))
+    val record = StoredSession(account, host, identity)
+    require(id == record.id && TeamAuth.verify(TeamAuth.base64Url(TeamAuth.rawPublicKey(identity.public)),
+        id, TeamAuth.sign(identity.private, id)))
+    record
+} catch (_: Exception) {
+    throw TransportError.InvalidResponse()
+}
+
+internal fun pairOpenBot(redeem: () -> AccountSession, lookup: (AccountSession) -> HostKey): StoredSession {
+    val account = redeem()
+    return StoredSession(account, lookup(account), TeamAuth.generateKeyPair())
+}
+
+internal fun Map<String, String>.revoke(id: String) = this - id

@@ -50,6 +50,7 @@ data class LinkPayload(val v: Int, val workspace: Workspace, val grant: Grant, v
 }
 
 sealed interface Scanned {
+    class OpenBot(val pairing: bot.openbot.nativeapp.protocol.openbot.Pairing) : Scanned
     data class Pair(val payload: LinkPayload) : Scanned {
         override fun toString() = "Pair(redacted)"
     }
@@ -236,6 +237,8 @@ object Links {
 
     fun readScanned(input: String): Scanned? {
         if (input.length > MAX_RETURN_LENGTH) return null
+        if (input.trim().startsWith("openbot:", true))
+            return bot.openbot.nativeapp.protocol.openbot.parseMobileConnect(input.trim())?.let(Scanned::OpenBot)
         if (isStoreLink(input)) return Scanned.Store
         val value = appLinkFromUniversal(input) ?: input.trim()
         if (value.startsWith("duskbot://signin")) return signIn(value)

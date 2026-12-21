@@ -73,7 +73,7 @@ object Push {
         val vault = Vault(context)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             token.filterNotNull().collectLatest { current ->
-                val places = runCatching { vault.read().places }.getOrNull() ?: return@collectLatest
+                val places = runCatching { vault.read().places.filterNot { it.place.transport == "openbot" } }.getOrNull() ?: return@collectLatest
                 registerInactive(places, activeId) { saved ->
                     register(vault, saved, current, null)
                 }
@@ -163,7 +163,7 @@ object Push {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         // Firebase invokes this on its worker thread. A forgotten place may still have a push in flight.
         val contents = runCatching { runBlocking { withTimeoutOrNull(2_000) { Vault(context).read() } } }.getOrNull()
-        val saved = contents?.places?.find { it.place.environmentId == push.environmentId }
+        val saved = contents?.places?.find { it.place.transport != "openbot" && it.place.environmentId == push.environmentId }
         if (contents != null && (contents.places.isEmpty() || push.environmentId != null && saved == null)) return
         if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
             (saved == null || saved.place.id == activeId)) return

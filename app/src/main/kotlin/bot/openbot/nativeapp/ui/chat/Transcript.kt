@@ -568,7 +568,10 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
         }
         val summary = if (facts.kind == CardKind.Skill && facts.warnings.isNotEmpty() &&
             facts.warnings.all { subtitle.contains(it) }) subtitle.substringBefore("Warnings:").trim() else subtitle
-        if (summary.isNotBlank()) MarkdownText(summary, scheme.onSurfaceVariant)
+        if (summary.isNotBlank()) {
+            if (workspace.isOpenBot) Text(summary, color = scheme.onSurfaceVariant)
+            else MarkdownText(summary, scheme.onSurfaceVariant)
+        }
         facts.lines.filterNot { it == summary }.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("card.fact")) }
         facts.warnings.forEach { w ->
             Row(
@@ -641,7 +644,7 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
                     )
                     if (reply.isNotBlank()) Button(onClick = { answer(reply, CardReply.Answer(reply.trim())) }, modifier = Modifier.align(Alignment.End)) { Text("Send answer") }
                 }
-                TextButton(onClick = { answer("Dismissed", CardReply.Dismiss) }, modifier = Modifier.align(Alignment.End)) { Text("Dismiss") }
+                if (!workspace.isOpenBot) TextButton(onClick = { answer("Dismissed", CardReply.Dismiss) }, modifier = Modifier.align(Alignment.End)) { Text("Dismiss") }
             }
         }
     }

@@ -44,6 +44,15 @@ class TransportTest {
 
     private fun redeem() = account.redeem(pairing, "device", "Phone")
 
+    @Test fun revocationUsesOnlyBoundOriginAndBearer() {
+        reply(status = 204)
+        account.revoke(decodeStoredSession(stored))
+        val req = server.takeRequest(2,TimeUnit.SECONDS)!!
+        assertEquals("DELETE", req.method)
+        assertEquals("/v1/mobile-auth/session",req.path)
+        assertEquals("Bearer fake-token", req.headers["Authorization"])
+    }
+
     @Test fun redeemsAndValidatesStoredSession() {
         reply(auth)
         val session = redeem()

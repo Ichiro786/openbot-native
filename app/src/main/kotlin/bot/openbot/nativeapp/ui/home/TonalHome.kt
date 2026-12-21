@@ -115,7 +115,7 @@ data class HomeLists(val pinned: List<ChatEntry>, val chats: List<ChatEntry>) {
 fun homeLists(state: WorkspaceState, layout: HomeLayout): HomeLists {
     val bots = state.bots.filter { !it.hidden }
     val rooms = state.rooms.map { ChatEntry.OfRoom(it) }.sortedByDescending { it.at }
-    val (pinnedRooms, otherRooms) = rooms.partition { it.room.id in layout.pinnedRooms }
+    val (pinnedRooms, otherRooms) = rooms.partition { it.room.id in layout.pinnedRooms || it.room.raw["pinned"] == kotlinx.serialization.json.JsonPrimitive(true) }
     fun arranged(list: List<ChatEntry>): List<ChatEntry> {
         val byKey = list.associateBy { it.key }
         return layout.arranged(list.map { it.key }).map(byKey::getValue)

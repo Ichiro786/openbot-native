@@ -7,3 +7,7 @@
 
 # The WebRTC AAR looks up Java types and callbacks by name from JNI.
 -keep class org.webrtc.** { *; }
+
+# Bouncy Castle registers the Ed25519 services by class name.
+-keep class org.bouncycastle.jcajce.provider.asymmetric.EdEC$Mappings { *; }
+-keep class org.bouncycastle.jcajce.provider.asymmetric.edec.** { *; }

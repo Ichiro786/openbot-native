@@ -7,6 +7,20 @@ import bot.openbot.nativeapp.data.Push
 import bot.openbot.nativeapp.data.pinIdentity
 import bot.openbot.nativeapp.protocol.exchangeSlack
 import android.app.Application
+import io.github.ichiro786.openbotnative.data.openbot.HostKey
+import io.github.ichiro786.openbotnative.data.openbot.pairOpenBot
+import io.github.ichiro786.openbotnative.data.openbot.restoreSession
+import io.github.ichiro786.openbotnative.data.openbot.revoke
+import bot.openbot.nativeapp.protocol.openbot.AccountSession
+import bot.openbot.nativeapp.protocol.openbot.decodeStoredSession
+import kotlinx.coroutines.NonCancellable
+import bot.openbot.nativeapp.protocol.openbot.AccountClient as MobileAccount
+import bot.openbot.nativeapp.protocol.openbot.RemoteDirectory
+import bot.openbot.nativeapp.protocol.openbot.TransportError
+import bot.openbot.nativeapp.protocol.AccountProfile
+import bot.openbot.nativeapp.protocol.Place
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -93,7 +107,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val vaultUnavailable = MutableStateFlow(false)
 
     private val accounts = Accounts(viewModelScope, vault, AccountClient(AccountClient.PRODUCTION, AccountDevice(deviceName(), BuildConfig.VERSION_NAME)))
-    val account: StateFlow<AccountState> = accounts.state
+    private val mobileAccount = MutableStateFlow<AccountState?>(null)
+    val account: StateFlow<AccountState> = mobileAccount.flatMapLatest {
+        if (it == null) accounts.state else flowOf(it)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AccountState())
+    val openBotActive get() = _vault.value?.sessions?.isNotEmpty() == true
 
     val instabox = InstaBoxClient()
 
@@ -250,8 +268,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             } finally { loadingVault = false }
             _vault.value = contents
-            accounts.restore(contents.account)
-            if (Push.configured && contents.places.isNotEmpty()) launch { Push.fetchToken(getApplication()) }
+            if (!openBotActive && contents.places.isNotEmpty()) accounts.restore(contents.account)
+            if (!openBotActive && Push.configured && contents.places.isNotEmpty()) launch { Push.fetchToken(getApplication()) }
             launch { accounts.state.map { it.clouds }.distinctUntilChanged().drop(1).collect { _workspace.value?.retry() } }
             contents.places.firstOrNull { it.place.id == contents.active }?.let(::activate)
                 ?: contents.places.firstOrNull()?.let(::activate)
@@ -262,6 +280,32 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         _workspace.value?.stop()
         wakeSetting?.cancel()
         val id = saved.place.id
+        mobileAccount.value = null
+        if (saved.place.transport == "openbot" || openBotActive) {
+            Push.activeId = null
+            val ws = Workspace(viewModelScope, saved) {}
+            _workspace.value = ws
+            val encoded = _vault.value?.sessions?.get(id)
+            wakeSetting = viewModelScope.launch {
+                val record = try {
+                    withContext(Dispatchers.Default) { restoreSession(id, checkNotNull(encoded)) }
+                } catch (_: Exception) {
+                    if (_workspace.value === ws) {
+                        ws.unreadable()
+                        _problems.tryEmit("Unable to restore OpenBot. Forget this server and pair again.")
+                    }
+                    return@launch
+                }
+                if (_workspace.value !== ws) return@launch
+                val user = record.account.user
+                mobileAccount.value = AccountState(profile = AccountProfile(user.id,user.email,user.name))
+                ws.startOpenBot(getApplication(),record) {
+                    if (_workspace.value === ws) forget(id)
+                }
+                if (_vault.value?.active != id) save { it.copy(active = id) }
+            }
+            return
+        }
         val workspace = Workspace(
             viewModelScope,
             saved,
@@ -347,15 +391,18 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** One-line problems the app says once, in a snackbar. */
     val problems = _problems.asSharedFlow()
 
-    fun signInEmail(email: String) = accounts.emailStart(email)
-    fun signInCode(code: String) = accounts.emailVerify(code)
-    fun signInPhoneCode(code: String) = accounts.phoneCode(code)
+    fun signInEmail(email: String) { if (!openBotActive) accounts.emailStart(email) }
+    fun signInCode(code: String) { if (!openBotActive) accounts.emailVerify(code) }
+    fun signInPhoneCode(code: String) { if (!openBotActive) accounts.phoneCode(code) }
     fun dismissSignIn() = accounts.dismiss()
-    fun signOut() = accounts.signOut()
-    fun refreshAccount() { viewModelScope.launch { accounts.refresh() } }
+    fun signOut() {
+        if (openBotActive) _workspace.value?.saved?.place?.id?.let(::forget) else accounts.signOut()
+    }
+    fun refreshAccount() { if (!openBotActive) viewModelScope.launch { accounts.refresh() } }
 
     /** Opens a provider's sign-in in the browser; the deep link back ends it. */
     fun signInWith(provider: String, open: (String) -> Unit) {
+        if (openBotActive) return
         viewModelScope.launch {
             val url = try { accounts.providerStart(provider) } catch (e: java.io.IOException) { _problems.tryEmit("This phone couldn't start the sign-in."); return@launch }
             runCatching { open(url) }.onFailure { accounts.dismiss(); _problems.tryEmit("No browser could open the sign-in.") }
@@ -373,6 +420,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Links an InstaBox machine to a workspace on this phone, or unlinks it with null; the key stays in the sealed vault. */
     suspend fun linkInstaBox(placeId: String, link: InstaBoxLink?): Boolean {
+        if (openBotActive) return false
         val saved = save { v -> v.copy(places = v.places.map { if (it.place.id == placeId) it.copy(instabox = link) else it }) }
         if (saved?.places?.none { it.place.id == placeId } != false) return false
         _workspace.value?.takeIf { it.saved.place.id == placeId }?.relink(link)
@@ -394,6 +442,13 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val linkPrompt = MutableStateFlow<LinkPrompt?>(null)
 
     fun handleLink(text: String, external: Boolean = false): Boolean {
+        if (text.trim().startsWith("openbot:", true)) {
+            val input = Links.readScanned(text)
+            if (input is Scanned.OpenBot) pairingInput(input, external = external)
+            else session.begin(PairState.Failed(PairFailure.Invalid))
+            return true
+        }
+        if (openBotActive && (text.startsWith(AccountClient.REDIRECT) || text.startsWith("duskbot://signin"))) return true
         if (external && (linkPrompt.value != null || !pair.value.editing) && Links.readScanned(text) != null) return true
         if (text.startsWith(AccountClient.REDIRECT)) {
             accounts.providerFinish(text)
@@ -421,6 +476,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
         val scanned = Links.readScanned(text) ?: return false
         if (scanned is Scanned.SignIn && scanned.code != null && !scanned.preview) {
+            if (openBotActive) return true
             if (external) linkPrompt.value = LinkPrompt(false) { accounts.phoneCode(requireNotNull(scanned.code)) }
             else accounts.phoneCode(requireNotNull(scanned.code))
         } else pairingInput(scanned, external = external)
@@ -429,6 +485,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun pairingInput(input: Scanned, paste: Boolean = false, external: Boolean = false) {
         if (linkPrompt.value != null) return
+        if (input is Scanned.OpenBot) {
+            if (input.pairing.binding == null) session.begin(PairState.Failed(PairFailure.Invalid))
+            else session.begin(PairState.Review(input, external))
+            return
+        }
+        if (openBotActive) {
+            session.begin(PairState.Failed(PairFailure.Invalid))
+            return
+        }
         when (input) {
             Scanned.Store -> session.begin(PairState.Failed(PairFailure.StoreQr))
             Scanned.NewerApp -> session.begin(PairState.Failed(PairFailure.NewerApp))
@@ -492,6 +557,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun acceptPair(request: PairState.Review, approved: List<SavedPlace>) {
         val input = request.input
+        if (input is Scanned.OpenBot) return acceptOpenBot(request,input)
+        if (openBotActive) {
+            session.advance(request,PairState.Failed(PairFailure.Invalid))
+            return
+        }
         val work = PairState.Working(when (input) {
             is Scanned.Pair -> "Joining ${input.payload.workspace.name}"
             is Scanned.Code -> input.origin?.let { "Joining $it" } ?: "Looking up the code"
@@ -533,6 +603,74 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private suspend fun revokeMobile(account: AccountSession) = withContext(NonCancellable + Dispatchers.IO) {
+        try {
+            MobileAccount(timeoutMillis = 10_000).revoke(account)
+        } catch (_: Exception) {
+            _problems.tryEmit("OpenBot could not confirm remote sign-out. Check devices on the host.")
+        }
+    }
+
+    private fun acceptOpenBot(review: PairState.Review, input: Scanned.OpenBot) {
+        val work = PairState.Working("Verifying OpenBot host")
+        if (!session.advance(review,work)) return
+        pairing = viewModelScope.launch {
+            var uncommitted: AccountSession? = null
+            try {
+                val contents = vault.update { it }
+                if (contents.places.any { it.place.transport != "openbot" } || contents.account != null) {
+                    session.advance(work,PairState.Failed(PairFailure.Unsupported))
+                    return@launch
+                }
+                val record = withContext(Dispatchers.IO) {
+                    pairOpenBot({
+                        MobileAccount().redeem(input.pairing, contents.install, deviceName()).also { uncommitted = it }
+                    }) { account ->
+                        val host = RemoteDirectory(account).listHosts().singleOrNull { it.hostId == account.binding.hostId }
+                            ?: throw TransportError.IdentityMismatch()
+                        HostKey(host.hostId,host.name,host.devicePublicKey)
+                    }
+                }
+                val id = record.id
+                val saved = SavedPlace(Place(id, id, record.host.name, "OpenBot", "openbot",
+                    addedAt = System.currentTimeMillis()), "")
+                val previous = contents.sessions[id]
+                val savedHere = session.saveMobile(work) {
+                    withContext(NonCancellable) {
+                        val result = save { v ->
+                            check(v.places.all { it.place.transport == "openbot" } && v.account == null)
+                            check(v.sessions[id] == previous)
+                            v.copy(places = v.places.filterNot { it.place.id == id } + saved, active = id,
+                                sessions = v.sessions + (id to record.encode()), pendingSignIn = null)
+                        }
+                        if (result != null) {
+                            uncommitted = null
+                            activate(saved)
+                        }
+                        result != null
+                    }
+                }
+                if (savedHere && previous != null) {
+                    runCatching { decodeStoredSession(previous) }.getOrNull()
+                        ?.takeUnless { it.sessionToken == record.account.sessionToken }?.let { revokeMobile(it) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failure = when (e) {
+                    is TransportError.IdentityMismatch -> PairFailure.Mismatch
+                    is TransportError.Network -> PairFailure.Unreachable
+                    is TransportError.Http -> if (e.status == 429) PairFailure.Limited else PairFailure.Refused
+                    else -> PairFailure.Invalid
+                }
+                if (e is java.io.IOException && e !is TransportError) session.advance(work, PairState.StorageError)
+                else session.advance(work, PairState.Failed(failure))
+            } finally {
+                uncommitted?.let { revokeMobile(it) }
+            }
+        }
+    }
+
     private suspend fun join(input: Scanned, contents: VaultContents): SavedPlace {
         if (input is Scanned.Code && input.origin != null) {
             val origin = requireNotNull(input.origin)
@@ -558,6 +696,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val current = _workspace.value
             val saved = _vault.value?.places?.find { it.place.id == placeId } ?: return@launch
+            if (saved.place.transport == "openbot") {
+                val expected = _vault.value?.sessions?.get(placeId)
+                val next = save { v ->
+                    check(v.sessions[placeId] == expected)
+                    v.copy(sessions = v.sessions.revoke(placeId), places = v.places.filterNot { it.place.id == placeId },
+                        active = v.active?.takeUnless { it == placeId })
+                } ?: return@launch
+                if (_workspace.value?.saved?.place?.id == placeId) {
+                    wakeSetting?.cancel()
+                    _workspace.value?.stop()
+                    _workspace.value = null
+                    mobileAccount.value = null
+                    next.places.firstOrNull()?.let(::activate)
+                }
+                runCatching { settings.forgetPlace(placeId) }
+                expected?.let { runCatching { decodeStoredSession(it) }.getOrNull() }?.let { revokeMobile(it) }
+                return@launch
+            }
             val linked = current?.takeIf { it.saved.place.id == placeId }?.client
             val hadPush = Push.configured || _vault.value?.pushPrivateKey != null
             if (current?.saved?.place?.id == placeId) {

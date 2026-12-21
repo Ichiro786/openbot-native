@@ -52,6 +52,12 @@ fun decodeStoredSession(json: String): AccountSession {
 class AccountClient(client: OkHttpClient = OkHttpClient(), timeoutMillis: Long = 30_000) {
     private val http = client.forTransport(timeoutMillis)
 
+    fun revoke(session: AccountSession) {
+        val request = Request.Builder().url("${session.api}/v1/mobile-auth/session")
+            .header("Authorization", "Bearer ${session.sessionToken}").delete().build()
+        http.send(request, session.sessionToken, expectBody = false)
+    }
+
     fun redeem(pairing: Pairing, deviceId: String, deviceName: String, platform: String = "android"): AccountSession {
         val code = pairing.validated() ?: throw TransportError.InvalidPairing()
         val binding = code.binding ?: throw TransportError.OutdatedCode()

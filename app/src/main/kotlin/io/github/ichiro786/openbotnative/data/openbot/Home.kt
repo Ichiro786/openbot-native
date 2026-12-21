@@ -1,0 +1,100 @@
+package io.github.ichiro786.openbotnative.data.openbot
+
+import io.github.ichiro786.openbotnative.protocol.openbot.*
+import kotlinx.serialization.json.*
+import java.time.Instant
+
+internal class Home(val bots: List<JsonObject>, val rooms: List<JsonObject>)
+
+private val identifier = Regex("[A-Za-z0-9_-]{1,128}")
+internal fun JsonObject?.objects(key: String) = (this?.get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+private fun String?.millis() = runCatching { Instant.parse(this).toEpochMilli() }.getOrDefault(0)
+internal val ChatKey.thread get() = "${kind.name}:$id"
+
+internal fun ServerState.metadata(key: ChatKey) =
+    chats[key]?.meta ?: collections[key.metaName]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject
+
+internal fun ServerState.turn(id: String): String? {
+    val meta = metadata(ChatKey(TargetKind.AGENT, id))
+    if (meta != null && "activeTurnId" in meta) return meta.text("activeTurnId")
+    return runtime.objects("activeTurns").find { it.text("botId") == id }?.text("turnId")
+}
+
+private fun LogState.messages(chat: ChatKey): List<JsonObject> = rows.values.sortedBy { it.order }.mapNotNull { row ->
+    val outer = row.value as? JsonObject ?: return@mapNotNull null
+    if (outer.text("id") != row.key) return@mapNotNull null
+    val channel = chat.kind == TargetKind.CHANNEL
+    if (channel && outer.text("channelId") != chat.id) return@mapNotNull null
+    val author = outer["author"] as? JsonObject
+    val message = if (channel) outer["message"] as? JsonObject ?: return@mapNotNull null else outer
+    val text = message.text("text") ?: return@mapNotNull null
+    buildJsonObject {
+        put("id", row.key)
+        put("role", if (message.text("author") == "user") "user" else "bot")
+        put("text", text)
+        put("at", message.text("createdAt").millis())
+        put("replyToId", message.text("replyToMessageId"))
+        put("turnId", message.text("turnId"))
+        put("from", if (channel) author?.text("id") else message.text("senderBotId"))
+    }
+}
+
+private fun approvalCard(request: JsonObject, canApprove: Boolean): JsonObject? {
+    val id = request["requestId"] as? JsonPrimitive ?: return null
+    if (!id.isString && id.longOrNull == null) return null
+    val kind = request.text("kind") ?: return null
+    val complete = canApprove && request["truncated"] == JsonPrimitive(false) && kind == "command" &&
+        !request.text("command").isNullOrBlank() && request["permissions"] == JsonNull
+    return buildJsonObject {
+        put("id", "approval:$id")
+        put("kind", "card")
+        putJsonObject("card") {
+            put("requestId", id)
+            put("requestType", "permission")
+            put("title", "Approval requested · $kind")
+            put("subtitle", listOfNotNull(request.text("command"), request.text("cwd"), request.text("reason"),
+                if (complete) null else "Open on the host to review and allow.").joinToString("\n"))
+            putJsonArray("options") {
+                if (complete) add("Allow once")
+                add("Deny")
+            }
+        }
+    }
+}
+
+// Project only fields the inherited renderers need. Never pass host-supplied Dusk card or HTML fields through.
+internal fun ServerState.home(canApprove: Boolean = false): Home {
+    val pins = (collections[SyncNames.PINS]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject).objects("items")
+        .map { it.text("kind") to it.text("id") }.toSet()
+    val approvals = runtime.objects("pendingApprovals").groupBy { it.text("botId") }
+    fun entries(name: String, kind: TargetKind) = collections[name].orEmpty().values.mapNotNull { row ->
+        val item = row.value as? JsonObject ?: return@mapNotNull null
+        val id = row.key
+        if (!identifier.matches(id) || item.text("id") != id || item["archived"] == JsonPrimitive(true)) return@mapNotNull null
+        val label = item.text("name") ?: return@mapNotNull null
+        val chat = ChatKey(kind, id)
+        val log = chats[chat]?.takeUnless { chat.metaName in unavailable || chat.logName in unavailable }
+        val agent = kind == TargetKind.AGENT
+        buildJsonObject {
+            put("id", id)
+            put("name", label)
+            put("threadId", chat.thread)
+            put("title", item.text("title"))
+            put("description", item.text("preview")?.ifBlank { null } ?: item.text("description"))
+            put("createdAt", (item.text("updatedAt") ?: item.text("createdAt")).millis())
+            put("hidden", item.text("hiddenAt") != null)
+            put("pinned", if (agent) ("bot" to id) in pins || ("agent" to id) in pins else ("channel" to id) in pins)
+            put("unread", ((item["unreadCount"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
+            put("working", ((item["activeTasks"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
+            putJsonArray("memberIds") {
+                item.objects("members").forEach { member -> (member.text("agentId") ?: member.text("botId"))?.let { add(it) } }
+            }
+            put("hasMore", log?.olderCursor != null)
+            if (log != null) putJsonArray("messages") {
+                log.messages(chat).forEach { add(it) }
+                if (agent) approvals[id].orEmpty().mapNotNull { approvalCard(it, canApprove) }.forEach { add(it) }
+            }
+        }
+    }
+    return Home(entries(SyncNames.AGENTS, TargetKind.AGENT), entries(SyncNames.CHANNELS, TargetKind.CHANNEL))
+}

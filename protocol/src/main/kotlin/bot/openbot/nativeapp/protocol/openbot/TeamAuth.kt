@@ -11,6 +11,11 @@ object TeamAuth {
     private val loneSurrogate = Regex("""\p{Cs}""")
     private val sha256 = Regex("""(?im)^a=fingerprint:sha-256\s+(.+)$""")
     private val random = SecureRandom()
+    // Use the bundled provider consistently, including Android versions without platform Ed25519.
+    private val provider by lazy { org.bouncycastle.jce.provider.BouncyCastleProvider() }
+
+    fun importPrivateKey(encoded: ByteArray): PrivateKey = KeyFactory.getInstance("Ed25519", provider)
+        .generatePrivate(java.security.spec.PKCS8EncodedKeySpec(encoded))
 
     fun transcript(
         hostId: String,
@@ -64,7 +69,7 @@ object TeamAuth {
         return key
     }
 
-    fun generateKeyPair(): KeyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+    fun generateKeyPair(): KeyPair = KeyPairGenerator.getInstance("Ed25519", provider).generateKeyPair()
 
     fun rawPublicKey(key: PublicKey): ByteArray {
         val encoded = requireNotNull(key.encoded)
@@ -74,10 +79,10 @@ object TeamAuth {
 
     fun importPublicKey(raw: ByteArray): PublicKey {
         require(raw.size == 32)
-        return KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(prefix + raw))
+        return KeyFactory.getInstance("Ed25519", provider).generatePublic(X509EncodedKeySpec(prefix + raw))
     }
 
-    fun sign(key: PrivateKey, transcript: String): String = Signature.getInstance("Ed25519").run {
+    fun sign(key: PrivateKey, transcript: String): String = Signature.getInstance("Ed25519", provider).run {
         initSign(key)
         update(transcript.encodeToByteArray())
         base64Url(sign())
@@ -87,7 +92,7 @@ object TeamAuth {
         if (publicKey.length != 43 || signature.length != 86) return false
         return try {
             val key = importPublicKey(decodeBase64Url(publicKey))
-            Signature.getInstance("Ed25519").run {
+            Signature.getInstance("Ed25519", provider).run {
                 initVerify(key)
                 update(transcript.encodeToByteArray())
                 verify(decodeBase64Url(signature))

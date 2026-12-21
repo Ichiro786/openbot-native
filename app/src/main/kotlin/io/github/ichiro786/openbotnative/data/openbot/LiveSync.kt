@@ -1,0 +1,136 @@
+package io.github.ichiro786.openbotnative.data.openbot
+
+import io.github.ichiro786.openbotnative.protocol.openbot.*
+import kotlinx.serialization.json.*
+import java.io.IOException
+import java.util.UUID
+
+private const val BASELINE = "capability-baseline-v1"
+private const val IDS = "message-client-id-v1"
+private const val CHANNELS = "channel-chats-v1"
+private const val PINS = "sidebar-pins-v1"
+internal const val REQUEST_SCOPE = "approval-request-scope-v1"
+private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
+internal val capabilities = required + setOf("long-capability-lists-v1", REQUEST_SCOPE)
+
+internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+internal class Gap : IOException("Event sequence gap")
+
+internal val ChatKey.metaName get() =
+    (if (kind == TargetKind.AGENT) SyncNames.CONVERSATION_META else SyncNames.CHANNEL_META) + ":" + id
+internal val ChatKey.logName get() =
+    (if (kind == TargetKind.AGENT) SyncNames.AGENT_MESSAGES else SyncNames.CHANNEL_MESSAGES) + ":" + id
+
+/** One serialized owner per workspace. A gap needs a new peer, only the host may send a Reset. */
+internal class LiveSync(private val key: ServerKey) {
+    private val store = SyncStore()
+    private val flow = store.state(key)
+    val state get() = flow.value
+    private lateinit var session: SyncStore.Session
+    private lateinit var write: (SyncFrame) -> Unit
+    private var active: ChatKey? = null
+    private var ready = false
+    var canApprove = false
+        private set
+
+    suspend fun authenticated(rpc: OpenBotRpc, send: (SyncFrame) -> Unit) {
+        val host = rpc.http(Route("GET", "/v1/compatibility"), JsonNull, capabilities).jsonObject
+        val protocol = host.getValue("protocol").jsonObject
+        val offered = host.getValue("capabilities").jsonArray.map { it.jsonPrimitive.content }
+        val absent = (host["absent"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
+        // current.ts expands the v9 baseline except for the v10 absent list.
+        if (host["absent"] !is JsonArray || 10 !in protocol.getValue("minimum").jsonPrimitive.int..protocol.getValue("maximum").jsonPrimitive.int ||
+            !offered.containsAll(required) || absent.any { it in setOf(IDS, CHANNELS, PINS) })
+            throw RpcFailure.Unsupported()
+        canApprove = REQUEST_SCOPE in offered
+        write = send
+        session = store.connect(key)
+        ready = true
+        subscribe()
+    }
+
+    private fun subscribe() {
+        for (name in listOf(SyncNames.AGENTS, SyncNames.CHANNELS, SyncNames.PINS))
+            session.subscribe(name).forEach { write(Control(it)) }
+        write(Control(SnapshotRequest))
+        active?.let(::subscribeLog)
+        val barrier = Barrier(UUID.randomUUID().toString())
+        session.recovering(barrier)
+        write(Control(barrier))
+    }
+
+    private fun subscribeLog(chat: ChatKey) {
+        session.subscribe(chat.metaName).forEach { write(Control(it)) }
+        val request = LogSubscribe(chat.logName, state.chats[chat]?.cursor, 100)
+        session.subscribe(request)
+        write(Control(request))
+    }
+
+    fun disconnected() { ready = false }
+
+    fun open(chat: ChatKey?) {
+        if (active == chat) return
+        if (ready) active?.let {
+            session.unsubscribe(it)
+            write(Control(Unsubscribe(it.logName)))
+            write(Control(Unsubscribe(it.metaName)))
+        }
+        active = chat
+        if (ready && chat != null) subscribeLog(chat)
+    }
+
+    fun older() {
+        val chat = active ?: return
+        val before = state.chats[chat]?.olderCursor ?: return
+        val request = Older(chat.logName, UUID.randomUUID().toString(), before, 100)
+        session.requestPage(request)
+        write(Control(request))
+    }
+
+    fun event(frame: SyncFrame) {
+        session.apply(frame)
+        when (frame) {
+            is Reset -> subscribe()
+            is Event -> {
+                if (frame.sequence > state.ack.throughSequence) throw Gap()
+                write(state.ack)
+            }
+            else -> throw Gap()
+        }
+    }
+}
+
+internal val channelCommand = Route("POST", "/v1/channels/commands")
+
+/** Keep a bounded receipt history. A failed call can be retried with the original idempotency key. */
+internal class Sends {
+    private val pending = mutableSetOf<String>()
+    private val accepted = linkedSetOf<String>()
+
+    suspend fun send(rpc: OpenBotRpc, chat: ChatKey, text: String, id: String, reply: String?): Boolean {
+        if (id in accepted || !pending.add(id)) return false
+        try {
+            val channel = chat.kind == TargetKind.CHANNEL
+            val body = buildJsonObject {
+                put("text", text)
+                put("replyToMessageId", reply)
+                putJsonArray("attachmentDraftIds") {}
+                if (channel) {
+                    put("type", "send")
+                    put("channelId", chat.id)
+                    put("operationId", id)
+                    put("recipientAgentId", JsonNull)
+                } else put("clientMessageId", id)
+            }
+            val receipt = rpc.http(if (channel) channelCommand else Routes.send(chat.id), body, capabilities).jsonObject
+            val valid = if (channel) receipt.text("id") == chat.id
+                else !receipt.text("messageId").isNullOrBlank() && receipt["deliveries"] is JsonArray
+            if (!valid) throw RpcFailure.Malformed()
+            if (accepted.size >= 1024) accepted.remove(accepted.first())
+            accepted.add(id)
+            return true
+        } finally {
+            pending.remove(id)
+        }
+    }
+}

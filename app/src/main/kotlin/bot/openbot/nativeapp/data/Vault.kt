@@ -47,7 +47,10 @@ data class VaultContents(
     val pendingSignIn: PendingSignIn? = null,
     val voiceCall: VoiceCallConfig? = null,
     val pushPrivateKey: String? = null,
-)
+    val sessions: Map<String, String> = emptyMap(),
+) {
+    override fun toString() = "VaultContents(redacted)"
+}
 
 internal class IdentityChange(val before: String, val after: String) : SealTrustError()
 
@@ -77,7 +80,7 @@ data class VoiceCallConfig(val geminiKey: String, val model: String, val voice: 
 
 /** Session tokens and relay private keys, sealed with an AES key that never leaves the Android Keystore. */
 class Vault(context: Context) {
-    private val file = File(context.noBackupFilesDir, "vault.bin")
+    private val file = File(context.noBackupFilesDir, "openbot-v1.bin")
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -110,7 +113,7 @@ class Vault(context: Context) {
             try { block() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: SealTrustError) { throw e }
-            catch (e: Exception) { throw java.io.IOException("Could not access saved pairings", e) }
+            catch (e: Exception) { throw java.io.IOException("Could not access saved pairings") }
         }
     }
 
@@ -123,22 +126,27 @@ class Vault(context: Context) {
 
     /** Only called from the confirmed recovery dialog. Never replace an unreadable vault on update. */
     suspend fun reset() = access {
+        java.nio.file.Files.deleteIfExists(File(file.parentFile, "openbot-v1.tmp").toPath())
         java.nio.file.Files.deleteIfExists(file.toPath())
         KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS)
     }
 
     suspend fun update(change: (VaultContents) -> VaultContents): VaultContents = access {
         val next = change(readLocked())
-        val temp = File(file.parentFile, "vault.tmp")
-        temp.writeBytes(seal(WireJson.encodeToString(VaultContents.serializer(), next).toByteArray()))
-        java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        val temp = File(file.parentFile, "openbot-v1.tmp")
+        try {
+            temp.writeBytes(seal(WireJson.encodeToString(VaultContents.serializer(), next).toByteArray()))
+            java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            temp.delete()
+        }
         next
     }
 
     companion object {
         // The background FCM service and the activity access the same file.
         private val lock = Mutex()
-        private const val ALIAS = "dusk.vault.v1"
+        private const val ALIAS = "io.github.ichiro786.openbotnative.sessions.v1"
         fun newRelaySecrets(): RelaySecrets = Codec.createRelaySecrets()
     }
 }

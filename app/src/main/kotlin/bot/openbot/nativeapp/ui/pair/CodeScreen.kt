@@ -65,6 +65,7 @@ fun CodeScreen(model: AppModel, onBack: () -> Unit, onScan: () -> Unit, onAccoun
     val state by model.pair.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     var problem by remember { mutableStateOf<String?>(null) }
+    var link by remember { mutableStateOf("") }
     val origin = Links.serverOrigin(draft.address)
     val addressError = when {
         draft.rejectedAddress -> "Enter only the server address. Paste pairing links in the code field."
@@ -103,6 +104,13 @@ fun CodeScreen(model: AppModel, onBack: () -> Unit, onScan: () -> Unit, onAccoun
     fun submit() {
         if (!model.pair.value.editing) return
         when {
+            link.isNotBlank() -> {
+                val parsed = Links.readScanned(link)
+                if (parsed is Scanned.OpenBot) {
+                    link = ""
+                    paste(parsed)
+                } else problem = "Enter the full OpenBot mobile pairing link."
+            }
             draft.value.text.length != 12 -> problem = "Enter all 12 characters"
             addressError != null -> { draft.advanced = true; problem = addressError }
             else -> {
@@ -120,57 +128,69 @@ fun CodeScreen(model: AppModel, onBack: () -> Unit, onScan: () -> Unit, onAccoun
             .padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PairBack(model, onBack)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Enter code", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+                Text("Enter pairing link", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
                 if (state.editing) GlassIconButton(Icons.Rounded.ContentPaste, "Paste pairing code or link",
                     { paste(context.clipboardInput()) }, Modifier.testTag("pair.codePaste"))
             }
-            Text("The 12 characters under the QR code", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            CodeField(draft.value, focus, state.editing) { next ->
-                val old = draft.value
-                if (next.text == old.text) draft.value = next
-                else {
-                    val inserted = Links.insertedText(old.text, old.selection.min, old.selection.max, next.text)
-                    when {
-                        inserted.length > 1 -> paste(Links.readScanned(inserted))
-                        next.text.length <= 12 && next.text.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } -> {
-                            edit()
-                            draft.pasted = false
-                            draft.value = next.copy(text = next.text.uppercase(Locale.ROOT))
+            OutlinedTextField(link, {
+                edit()
+                if (it.length <= MAX_RETURN_LENGTH) link = it
+            }, Modifier.fillMaxWidth().testTag("pair.link").focusRequester(focus),
+                enabled = state.editing, singleLine = true, label = { Text("OpenBot mobile link") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }))
+            if (!model.openBotActive) {
+                Text("Legacy 12-character code", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CodeField(draft.value, remember { FocusRequester() }, state.editing) { next ->
+                    val old = draft.value
+                    if (next.text == old.text) draft.value = next
+                    else {
+                        val inserted = Links.insertedText(old.text, old.selection.min, old.selection.max, next.text)
+                        when {
+                            inserted.length > 1 -> paste(Links.readScanned(inserted))
+                            next.text.length <= 12 && next.text.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } -> {
+                                edit()
+                                draft.pasted = false
+                                draft.value = next.copy(text = next.text.uppercase(Locale.ROOT))
+                            }
+                            else -> problem = "Use only letters A–Z and digits 0–9."
                         }
-                        else -> problem = "Use only letters A–Z and digits 0–9."
                     }
                 }
             }
             problem?.let { Problem(it) }
             val retry = (state as? PairState.Failed)?.input == Scanned.Code(draft.value.text, origin)
             if (state.editing) PairStatus(model, onAccount, if (retry) ::submit else null)
-            Column(Modifier.fillMaxWidth().animateContentSize(motion.size)) {
-                if (!draft.advanced) {
-                    TextButton({ draft.advanced = true }, Modifier.testTag("pair.advanced"), enabled = state.editing) {
-                        Text("Code from your own server? Add its address")
+            if (!model.openBotActive) {
+                Column(Modifier.fillMaxWidth().animateContentSize(motion.size)) {
+                    if (!draft.advanced) {
+                        TextButton({ draft.advanced = true }, Modifier.testTag("pair.advanced"), enabled = state.editing) {
+                            Text("Code from your own server? Add its address")
+                        }
+                    } else {
+                        OutlinedTextField(draft.address, {
+                            edit()
+                            draft.rejectedAddress = it.length > MAX_RETURN_LENGTH || it.any { ch -> ch == '#' || ch == '?' || ch == '@' }
+                            if (!draft.rejectedAddress) draft.address = it
+                        }, Modifier.fillMaxWidth().testTag("pair.address"), enabled = state.editing, maxLines = 3,
+                            label = { Text("Server address") }, isError = addressError != null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            supportingText = {
+                                when {
+                                    addressError != null -> Problem(addressError)
+                                    origin != null -> Text("Connecting to $origin")
+                                    else -> Text("Only for codes issued by your own server. Leave blank for a standard pairing code.")
+                                }
+                            })
                     }
-                } else {
-                    OutlinedTextField(draft.address, {
-                        edit()
-                        draft.rejectedAddress = it.length > MAX_RETURN_LENGTH || it.any { ch -> ch == '#' || ch == '?' || ch == '@' }
-                        if (!draft.rejectedAddress) draft.address = it
-                    }, Modifier.fillMaxWidth().testTag("pair.address"), enabled = state.editing, maxLines = 3,
-                        label = { Text("Server address") }, isError = addressError != null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { submit() }),
-                        supportingText = {
-                            when {
-                                addressError != null -> Problem(addressError)
-                                origin != null -> Text("Connecting to $origin")
-                                else -> Text("Only for codes issued by your own server. Leave blank for a standard pairing code.")
-                            }
-                        })
                 }
             }
         }
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (state.editing) {
-                Button(::submit, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair.submit"), enabled = draft.value.text.isNotEmpty()) {
+                Button(::submit, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pair.submit"), enabled = link.isNotBlank() || draft.value.text.isNotEmpty()) {
                     Text("Connect")
                 }
                 TextButton({ model.resetPairing(); onScan() }, Modifier.fillMaxWidth()) { Text("Scan instead") }
