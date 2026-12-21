@@ -465,7 +465,7 @@ class OpenBotConnectionTest {
         assertTrue(rpc.isEmpty())
 
         val server = if (relay) {
-            advanceTimeBy(2001)
+            advanceTimeBy(1201)
             assertEquals("team-relay-request", signal.sent.last().value("type"))
             signal.receive(""""type":"team-relay-grant","connectionId":"c","grant":"r_${"a".repeat(43)}"""")
             runCurrent()
