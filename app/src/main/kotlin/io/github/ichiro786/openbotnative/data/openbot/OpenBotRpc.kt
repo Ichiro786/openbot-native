@@ -1,0 +1,64 @@
+package io.github.ichiro786.openbotnative.data.openbot
+
+import bot.openbot.nativeapp.data.openbot.ConnectionFailure
+import bot.openbot.nativeapp.data.openbot.OpenBotConnection
+import kotlinx.serialization.json.*
+import java.io.IOException
+
+sealed class RpcFailure(message: String) : IOException(message) {
+    class Unsupported : RpcFailure("Unsupported operation or capabilities")
+    class Malformed : RpcFailure("Invalid RPC response")
+    class Http(val status: Int) : RpcFailure("HTTP $status")
+}
+
+class Route internal constructor(val method: String, val path: String)
+
+// packages/contracts/src/team-protocol/v1.ts route mapping, channels-v1.ts and webrtc-bodyless-requests.ts.
+object Routes {
+    val AGENTS = Route("GET", "/v1/agents")
+    val DIRECT_CHATS = Route("GET", "/v1/direct/threads")
+    val CHANNELS = Route("GET", "/v1/channels")
+    val APPROVAL = Route("POST", "/v1/approvals/respond")
+    val ATTACHMENTS = Route("POST", "/v1/attachments")
+    val SEARCH = Route("GET", "/v1/messages/search")
+
+    private fun agent(method: String, id: String, action: String): Route {
+        require(id.matches(Regex("[A-Za-z0-9_-]{1,128}")))
+        return Route(method, "/v1/agents/$id/$action")
+    }
+    fun messages(id: String) = agent("GET", id, "conversation-page")
+    fun send(id: String) = agent("POST", id, "messages")
+    fun stop(id: String) = agent("POST", id, "interrupt")
+}
+
+class OpenBotRpc internal constructor(private val request: suspend (String, JsonElement, Long) -> JsonElement) {
+    constructor(connection: OpenBotConnection) : this(connection::request)
+
+    suspend fun call(operation: String, payload: JsonElement, timeoutMillis: Long = 30_000): JsonElement =
+        try {
+            request(operation, payload, timeoutMillis)
+        } catch (error: ConnectionFailure) {
+            // capability-session-v1.ts and src/main/team-webrtc-host-peer.ts
+            when (error.rpcCode) {
+                "unsupported_operation", "capabilities_required", "client_update_required" -> throw RpcFailure.Unsupported()
+                else -> throw error
+            }
+        }
+
+    // packages/team-client/src/remote-peer.ts sends a single operation for all HTTP routes.
+    suspend fun http(
+        route: Route, body: JsonElement, capabilities: Set<String>, timeoutMillis: Long = 30_000,
+    ): JsonElement {
+        val result = call("http.request", buildJsonObject {
+            put("method", route.method)
+            put("path", route.path)
+            put("body", body)
+            put("capabilities", JsonArray(capabilities.map(::JsonPrimitive)))
+        }, timeoutMillis) as? JsonObject ?: throw RpcFailure.Malformed()
+        val status = (result["status"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+            ?.takeIf { it in 100..599 } ?: throw RpcFailure.Malformed()
+        val value = result["body"] ?: throw RpcFailure.Malformed()
+        if (status !in 200..299) throw RpcFailure.Http(status)
+        return value
+    }
+}

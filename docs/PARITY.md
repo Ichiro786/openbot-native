@@ -32,8 +32,8 @@ Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.
 
 ## Wave 2 slice 2 — Team protocol v2 JSON framing
 
-- `TeamFramingTest` covers RPC, auth, events, opaque sync controls and file control frames. It checks round trips, typed errors, field shapes, safe integers, the 256-entry sync limit, file size and the 2 MiB UTF-8 boundary in both directions.
-- Local assumptions pending host verification include a 256 UTF-16 code unit limit for identifiers and operations, object-valued compatibility client metadata, numeric statuses and a nesting depth limit of 256.
+- `TeamFramingTest` covers RPC, auth, events, initial sync controls and file control frames. It checks round trips, typed errors, field shapes, safe integers, the 256-entry sync limit, file size and the 2 MiB UTF-8 boundary in both directions.
+- Slice 7 supersedes the original opaque sync and RPC assumptions. RPC request IDs and operations use the 128-character wire patterns. Event and RPC payloads allow 32 nested levels and 10,000 entries per container. Other authentication and file assumptions still require live verification.
 
 ## Wave 2 slice 3 — Team authentication and binary chunks
 
@@ -55,13 +55,21 @@ Baseline OpenBot v0.92.0 (`f157072`), Dusknative 1.2.0 and openbot-local `apk-0.
 
 - `OpenBotConnection` bootstraps a session, negotiates the Team channel over Signal, sequences ICE and authenticates both SDP fingerprints with Ed25519. It correlates RPC replies, enforces timeouts and gates event and file delivery on authentication.
 - `TeamAuthTest` covers public-key PEM. `OpenBotConnectionTest` uses a fake WebSocket and peer, real signatures and a simulated directory to check authentication, early events, RPC, teardown, one resume attempt and expired-ticket refresh.
-- Sync, store and UI wiring, backpressure, TURN refresh and Team relay fallback remain deferred. Verify native initialization, Ed25519 support, live host authentication, direct and TURN transfers, reconnect and teardown on device.
+- Live sync and store wiring, UI integration, backpressure, TURN refresh and Team relay fallback remain deferred. Verify native initialization, Ed25519 support, live host authentication, direct and TURN transfers, reconnect and teardown on device.
+
+## Wave 2 slice 7 — sync and in-memory store
+
+- **Wire evidence.** `Sync.kt`, `SyncCodec` and `TeamFraming` follow v0.92 `packages/contracts/src/team-protocol/{sync-v1,sync-collections,sync-logs,webrtc-framing,provider-aware-codec}.ts`. Initial sync requires compatibility negotiation. Collection deltas contain versioned upserts and delete keys. Singleton collections use key `snapshot`. Runtime snapshots are separate events. Log subscriptions carry an opaque cursor. Changes and pages carry ordered rows, cursors and optional references. Changes may also carry metadata. Unknown event payloads remain opaque. `events-v1.ts` defines admin routine routes. Event delivery uses Team v2.
+- **State evidence.** `SyncStore` follows `packages/team-client/src/{remote-peer,sync-client}.ts` and `apps/mobile/src/features/workspace/sync/{server-sync,message-logs}.ts`. Each account/server pair has its own flow and connection generation. Chat keys include kind, ID and thread. Root agent/channel logs follow the mobile scopes. Subscriptions advertise committed versions in chunks of 1,000. Only complete batches publish. Unavailability clears data. Late pages preserve live rows and deletions. Gaps are detected locally and stop ACK advancement. Reset establishes `nextSequence - 1` and clears stale state. A matching recovery barrier completes resync after pending batches finish.
+- **RPC evidence.** `OpenBotRpc` uses `OpenBotConnection.request` and the single `http.request` operation in `packages/team-client/src/remote-peer.ts`. The method/path pairs for agents, direct chats, conversation pages, send, interrupt, approval response, attachment upload and search come from `team-protocol/v1.ts` and `provider-aware-codec.ts`. Channel listing comes from `channels-v1.ts`. Capability refusals follow `capability-session-v1.ts` and unsupported operations follow `src/main/team-webrtc-host-peer.ts`. Host error text is discarded.
+- **JVM evidence.** `SyncCodecTest`, `TeamFramingTest`, `SyncStoreTest`, `OpenBotRpcTest` and `OpenBotConnectionTest` exercise wire shapes and limits, snapshot replacement, replay, gap/reset, generation and account/server isolation, page tombstones, barrier recovery, timeout forwarding and redacted failures. These tests use local fixtures and fake peers.
+- **Deferred.** Connect authenticated callbacks, outbound subscriptions, ACK scheduling, resubscription and recovery to the live transport. Decode domain-specific collection entities and non-sync workspace events, negotiate capabilities, wire RPC bodies, attachment transfers and UI actions, and verify on device against live hosts. Persistence, protected cache, process-death recovery, relay fallback and TURN refresh remain open. No Dusk state, credentials or cursors are imported. All remaining Wave 2–5 work below stays deferred.
 
 ## Deferred work by wave
 
 | Wave | Open work and exit evidence |
 |---|---|
-| 0–1 | Live onboarding and UI wiring, QR capture, email/company auth, protected session persistence, live binding and revocation checks, WebRTC device verification, TURN refresh, Team relay, live RPC verification and sync, gap recovery, server isolation and cache. Wire home, pins, send, stop, retry, approvals, file round trips and notification taps. Prove restart, reconnect and revoke on two servers with overlapping IDs. |
+| 0–1 | Live onboarding and UI wiring, QR capture, email/company auth, protected session persistence, live binding and revocation checks, WebRTC device verification, TURN refresh, Team relay, live RPC and sync verification, live gap recovery, on-device server isolation and durable cache. Wire home, pins, send, stop, retry, approvals, file round trips and notification taps. Prove restart, reconnect and revoke on two servers with overlapping IDs. |
 | 2 | Complete the live transport and UI work above before channels, tasks, threads, side questions, drafts, mentions, reactions, queue edits, read state, search, folders, hidden and deleted chats, forms, plans, tools, rich messages, media capture, shares, voice, browser and desktop. Exercise offline edits, interrupted transfers and permission denial. |
 | 3 | Agent and channel creation, editing, backups, publishing, marketplace, models, usage, dashboard, library, tables, routines, workflow editor, versions, runs and hosted or local server setup. Verify owner, member and older-host behavior. |
 | 4 | Roles, invitations, transfer, providers, connectors, vault, billing, credits, purchases, profile, sessions, support, lock, privacy and customization below. Build missing pages with Dusknative M3 Expressive components. Check failed saves, cancellation, RTL and large text. |

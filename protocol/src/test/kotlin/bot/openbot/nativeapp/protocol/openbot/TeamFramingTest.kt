@@ -31,7 +31,7 @@ class TeamFramingTest {
         roundTrip(wire("auth-init", """"ticket":"t","clientPublicKey":"k","clientNonce":"c","signature":"s""""))
         roundTrip(wire("auth-ready", """$nonces,"signature":"s""""))
         roundTrip(wire("auth-complete", nonces))
-        roundTrip(wire("auth-complete", """$nonces,"compatibilityRequest":{"capabilities":["a"],"absent":[],"client":{"name":"mobile"}},"sync":[{"cursor":1}]"""))
+        roundTrip(wire("auth-complete", """$nonces,"compatibilityRequest":{"capabilities":["a"],"absent":[],"client":{"name":"mobile"}},"sync":[{"type":"sync-barrier","id":"b"}]"""))
         roundTrip(wire("auth-confirmed", nonces))
         roundTrip(wire("auth-confirmed", """$nonces,"compatibility":{"status":200,"body":null},"initialSyncAccepted":true"""))
     }
@@ -45,7 +45,6 @@ class TeamFramingTest {
             """{"type":"team-typing","botId":null,"typing":false}""",
             """{"type":"team-typing","botId":"b","typing":true}""",
             """{"type":"team-direct-typing","recipientMemberId":"m","typing":true}""",
-            """{"type":"sync-next","opaque":[1,2]}""",
         )) roundTrip(wire("event-control", """"control":$control"""))
         roundTrip(wire("file-open", """$file,"size":104857600,"requestId":"r""""))
         roundTrip(wire("file-ack", """$transfer,"receivedThrough":0"""))
@@ -59,11 +58,12 @@ class TeamFramingTest {
         assertThrows(ProtocolError.UnknownFrameType::class.java) { TeamFraming.decode(wire("other", request)) }
         for (version in listOf("1", "3", "null", "\"2\"")) reject("""{"version":$version,"type":"request",$request}""")
         reject(wire("request", """$request,"extra":1"""))
+        reject(wire("request", request.replace("get", "bad op")))
         reject(wire("request", request.substringBeforeLast(',')))
         for (key in listOf("r", "get")) {
-            for (value in listOf("null", "1", "\"\"", "\" \"", "\"" + "x".repeat(257) + "\""))
+            for (value in listOf("null", "1", "\"\"", "\" \"", "\"" + "x".repeat(129) + "\""))
                 reject(wire("request", request.replace("\"$key\"", value)))
-            roundTrip(wire("request", request.replace("\"$key\"", "\"" + "x".repeat(256) + "\"")))
+            roundTrip(wire("request", request.replace("\"$key\"", "\"" + "x".repeat(128) + "\"")))
         }
     }
 
@@ -72,6 +72,7 @@ class TeamFramingTest {
         val id = """"requestId":"r""""
         roundTrip(wire("response", """$id,"error":$error"""))
         reject(wire("response", id))
+        reject(wire("response", """$id,"error":{"code":"busy","message":"wait","retryable":true,"status":200}"""))
         reject(wire("response", """$id,"result":null,"error":$error"""))
         for (bad in listOf("null", "{}", error.replace("\"busy\"", "42"), error.replace("\"wait\"", "null"),
             error.replace("true", "\"true\""), error.replace("}", ""","status":"503"}""")))
@@ -83,12 +84,16 @@ class TeamFramingTest {
         reject(wire("auth-confirmed", """$nonces,"compatibility":{"status":200}"""))
         for (bad in listOf("{}", """{"capabilities":[1]}""", """{"capabilities":[],"absent":null}"""))
             reject(wire("auth-complete", """$nonces,"compatibilityRequest":$bad"""))
-        fun sync(count: Int) = wire("auth-complete", """$nonces,"sync":${List(count) { "{}" }}""")
+        fun sync(count: Int) = wire("auth-complete", """$nonces,"compatibilityRequest":{"capabilities":[]},"sync":${List(count) { """{"type":"sync-barrier","id":"b"}""" }}""")
         roundTrip(sync(256))
         reject(sync(257))
     }
 
     @Test fun eventAndFileShapes() {
+        reject(wire("event", """"sequence":0,"payload":null"""))
+        reject(wire("event-reset", """"nextSequence":0"""))
+        reject(wire("event-control", """"control":{"type":"sync-subscribe"}"""))
+        reject(wire("auth-complete", """$nonces,"sync":[]"""))
         for (n in listOf("-1", "1.5", "\"1\"", "9007199254740992", "null", "true")) {
             reject(wire("event", """"sequence":$n,"payload":{}"""))
             reject(wire("event-ack", """"throughSequence":$n"""))
@@ -97,7 +102,7 @@ class TeamFramingTest {
         for (bad in listOf("[]", "{}", """{"type":3}""", """{"type":"team-typing","typing":true}""",
             """{"type":"team-typing","botId":1,"typing":true}""",
             """{"type":"team-direct-typing","recipientMemberId":"m","typing":"true"}""",
-            """{"type":"runtime-snapshot-request","extra":true}"""))
+            """{"type":"unknown-control","extra":true}"""))
             reject(wire("event-control", """"control":$bad"""))
         for (n in listOf("-1", "104857601", "1.2")) {
             reject(wire("file-open", """$file,"size":$n"""))

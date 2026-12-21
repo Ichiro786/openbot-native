@@ -26,7 +26,12 @@ enum class ConnectionError {
     SESSION_REVOKED, PROTOCOL_ERROR,
 }
 
-class ConnectionFailure(val error: ConnectionError) : IOException(error.name)
+class ConnectionFailure(
+    val error: ConnectionError,
+    internal val rpcCode: String? = null,
+    val retryable: Boolean = false,
+    val status: Long? = null,
+) : IOException(error.name)
 
 /** One logical session. Callbacks run serially off the UI thread and must return promptly. */
 class OpenBotConnection internal constructor(
@@ -328,7 +333,10 @@ class OpenBotConnection internal constructor(
                 val reply = pending.remove(frame.value("requestId")) ?: return
                 val result = frame["result"]
                 if (result != null) reply.complete(result)
-                else reply.completeExceptionally(ConnectionFailure(ConnectionError.RPC))
+                else with(frame.getValue("error").jsonObject) {
+                    reply.completeExceptionally(ConnectionFailure(ConnectionError.RPC, value("code"),
+                        getValue("retryable").jsonPrimitive.boolean, get("status")?.jsonPrimitive?.long))
+                }
                 return
             }
             if (authenticated || nonce == null || frame["clientNonce"] != JsonPrimitive(nonce))
