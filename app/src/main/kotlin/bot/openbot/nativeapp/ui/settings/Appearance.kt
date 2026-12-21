@@ -1,5 +1,6 @@
 package bot.openbot.nativeapp.ui.settings
 
+import androidx.compose.runtime.mutableStateOf
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -94,15 +95,24 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
     val a = appearance ?: return Loading(Modifier.fillMaxSize())
     val scope = rememberCoroutineScope()
     val s = model.settings
+    var failed by remember { mutableStateOf(false) }
+    fun save(write: suspend () -> Unit) {
+        scope.launch { failed = !bot.openbot.nativeapp.data.saveSetting(write) }
+    }
+    val workspace by model.workspace.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().testTag("appearance")) {
         GlassTopBar("Appearance", onBack)
+        if (failed) SettingRow("Couldn’t save", "Your previous settings are still in use. Try again.")
         LivePreview()
+        workspace?.takeIf { it.isOpenBot }?.let { ws ->
+            androidx.compose.runtime.key(ws) { CustomControls(s, ws.saved.place.id) }
+        }
 
         SectionLabel("App theme")
         Hint("The app's colours. System follows your wallpaper and the phone's own palette.")
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppTheme.entries.forEach { theme ->
-                ChoiceCard(theme.label, a.theme == theme, "theme.${theme.name}", Modifier.weight(1f), ratio = 0.7f, onClick = { scope.launch { s.setTheme(theme) } }) {
+                ChoiceCard(theme.label, a.theme == theme, "theme.${theme.name}", Modifier.weight(1f), ratio = 0.7f, onClick = { save { s.setTheme(theme) } }) {
                     ThemeSwatch(theme, a.mode, a.materialYou)
                 }
             }
@@ -112,7 +122,7 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
         Hint("How your bots and chats are laid out.")
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Preset.entries.forEach { style ->
-                ChoiceCard(style.label, a.home == style, "homestyle.${style.name}", Modifier.weight(1f), ratio = 0.62f, onClick = { scope.launch { s.setHome(style) } }) {
+                ChoiceCard(style.label, a.home == style, "homestyle.${style.name}", Modifier.weight(1f), ratio = 0.62f, onClick = { save { s.setHome(style) } }) {
                     MiniHome(style)
                 }
             }
@@ -122,7 +132,7 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
         Hint("How messages look inside a chat.")
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Preset.entries.forEach { style ->
-                ChoiceCard(style.label, a.chat == style, "chatstyle.${style.name}", Modifier.weight(1f), ratio = 0.62f, onClick = { scope.launch { s.setChat(style) } }) {
+                ChoiceCard(style.label, a.chat == style, "chatstyle.${style.name}", Modifier.weight(1f), ratio = 0.62f, onClick = { save { s.setChat(style) } }) {
                     MiniChat(style)
                 }
             }
@@ -132,32 +142,32 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
         Hint("Every theme and style works in each of these. Black uses true #000 surfaces, for OLED screens.")
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
-                ModeCard(mode, a.mode == mode, Modifier.weight(1f)) { scope.launch { s.setMode(mode) } }
+                ModeCard(mode, a.mode == mode, Modifier.weight(1f)) { save { s.setMode(mode) } }
             }
         }
         if (Build.VERSION.SDK_INT >= 31 && a.theme != AppTheme.System) {
             SettingRow("Material You", if (a.skin != null) "A skin is chosen, so its colours win" else "Colours from your wallpaper", trailing = {
-                Switch(a.materialYou, { v -> scope.launch { s.setMaterialYou(v) } })
+                Switch(a.materialYou, { v -> save { s.setMaterialYou(v) } })
             })
         }
         SectionLabel("Skin")
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { SkinChip("None", null, a.skin == null) { scope.launch { s.setSkin(null) } } }
-            items(Skins.all, key = { it.id }) { skin -> SkinChip(skin.name, skin, a.skin == skin.id) { scope.launch { s.setSkin(skin.id) } } }
+            item { SkinChip("None", null, a.skin == null) { save { s.setSkin(null) } } }
+            items(Skins.all, key = { it.id }) { skin -> SkinChip(skin.name, skin, a.skin == skin.id) { save { s.setSkin(skin.id) } } }
         }
         SectionLabel("Text size")
         var scale by remember(a.textScale) { mutableFloatStateOf(a.textScale) }
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("A", style = MaterialTheme.typography.bodySmall)
-            Slider(scale, { scale = it }, Modifier.weight(1f).padding(horizontal = 12.dp), valueRange = 0.85f..1.3f, steps = 8, onValueChangeFinished = { scope.launch { s.setTextScale(scale) } })
+            Slider(scale, { scale = it }, Modifier.weight(1f).padding(horizontal = 12.dp), valueRange = 0.85f..1.3f, steps = 8, onValueChangeFinished = { save { s.setTextScale(scale) } })
             Text("A", style = MaterialTheme.typography.titleLarge)
         }
         Text("The quick reply reads like this.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 24.dp))
         SectionLabel("Feel")
-        SettingRow("Haptics", "A light tap on sends and choices", trailing = { Switch(a.haptics, { v -> scope.launch { s.setHaptics(v) } }) })
-        SettingRow("Reduce motion", "Shorter transitions and still indicators", trailing = { Switch(a.reducedMotion, { v -> scope.launch { s.setReducedMotion(v) } }) })
-        SettingRow("Clean mode", "Hide tool steps between messages", trailing = { Switch(a.hideTools, { v -> scope.launch { s.setHideTools(v) } }, Modifier.testTag("appearance.cleanMode")) })
-        SettingRow("Hide message footer", "Hide message details and reply actions", trailing = { Switch(a.hideMessageFooter, { v -> scope.launch { s.setHideMessageFooter(v) } }, Modifier.testTag("appearance.hideMessageFooter")) })
+        SettingRow("Haptics", "A light tap on sends and choices", trailing = { Switch(a.haptics, { v -> save { s.setHaptics(v) } }) })
+        SettingRow("Reduce motion", "Shorter transitions and still indicators", trailing = { Switch(a.reducedMotion, { v -> save { s.setReducedMotion(v) } }) })
+        SettingRow("Clean mode", "Hide tool steps between messages", trailing = { Switch(a.hideTools, { v -> save { s.setHideTools(v) } }, Modifier.testTag("appearance.cleanMode")) })
+        SettingRow("Hide message footer", "Hide message details and reply actions", trailing = { Switch(a.hideMessageFooter, { v -> save { s.setHideMessageFooter(v) } }, Modifier.testTag("appearance.hideMessageFooter")) })
         Spacer(Modifier.height(32.dp))
     }
 }
@@ -242,7 +252,7 @@ private fun line(color: Color, fraction: Float, height: Dp = 6.dp) = Modifier.fi
 
 /** A home screen in the live theme, drawn small: Pixel's big carousel, Tonal's grouped shapes, Ink's bare rows. */
 @Composable
-private fun MiniHome(style: Preset) {
+internal fun MiniHome(style: Preset) {
     val scheme = MaterialTheme.colorScheme
     val tints = listOf(BotColors.of("blue"), BotColors.of("pink"), BotColors.of("green"), BotColors.of("orange"))
     val text = scheme.onSurface

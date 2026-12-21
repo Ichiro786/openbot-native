@@ -412,6 +412,8 @@ fun AdvancedSettingsScreen(model: AppModel, onBack: () -> Unit) {
             }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings.pushStatus"))
         }
 
+        bot.openbot.nativeapp.LocalPrivacy.current?.Controls()
+
         SectionLabel("Legal & support")
         SettingRow("Privacy policy", "https://dusk.bot/privacy", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://dusk.bot/privacy") })
         SettingRow("Terms of service", "https://dusk.bot/terms", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://dusk.bot/terms") })

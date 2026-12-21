@@ -1,5 +1,8 @@
 package bot.openbot.nativeapp.ui.avatar
 
+import androidx.compose.ui.draw.scale
+import bot.openbot.nativeapp.ui.theme.LocalCustom
+import bot.openbot.nativeapp.data.Option
 import android.content.res.Resources
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
@@ -146,18 +149,25 @@ private fun spriteClock(mood: Mood, still: Boolean): androidx.compose.runtime.In
 /** Keep the inherited frame clock and body grid so every slot moves by the same distances. */
 @Composable
 fun PixelSprite(body: String?, color: Color, modifier: Modifier = Modifier, mood: Mood = Mood.Idle, eyes: Color = Color.White) {
-    val still = LocalDusk.current.reducedMotion
+    val still = !LocalCustom.current.animate(Option.Faces, LocalDusk.current.reducedMotion)
     var previous by remember { mutableStateOf(mood) }
     var celebrating by remember { mutableStateOf(false) }
     if (mood != previous) {
         celebrating = mood == Mood.Idle && (previous == Mood.Working || previous == Mood.Thinking)
         previous = mood
     }
-    val shown = if (celebrating) Mood.Happy else mood
+    val prefs = LocalCustom.current
+    val shown = when {
+        celebrating -> Mood.Happy
+        mood == Mood.Idle && prefs.moods.isNotEmpty() -> Mood.valueOf(prefs.moods.first())
+        else -> mood
+    }
     val grid = remember(body, shown.sprite) { Avatars.still(body ?: AvatarData.DEFAULT_BODY, shown).grid }
     val frame = spriteClock(shown, still)
     if (shown == Mood.Happy) LaunchedEffect(Unit) { delay(FrameMs * (HappyFrames + 1)); celebrating = false }
-    PlushMascot(shown.face, modifier, body, color, grid, eyes) {
+    val tint = remember(prefs, color) { prefs.rgb()?.let { Color(it or 0xff000000.toInt()) } ?: color }
+    val scaled = if (prefs.size == 100) modifier else modifier.scale(prefs.size / 100f)
+    PlushMascot(shown.face, scaled, body, tint, grid, eyes) {
         pose(shown, if (still) 0 else frame.intValue, grid)
     }
 }

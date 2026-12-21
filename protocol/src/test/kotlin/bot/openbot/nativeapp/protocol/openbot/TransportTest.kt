@@ -13,6 +13,48 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 class TransportTest {
+    @Test fun settingsUseBoundBearer() {
+        val session = decodeStoredSession(stored)
+        fun checkCall(path: String, method: String = "GET", body: String = "") {
+            val req = server.takeRequest(2,TimeUnit.SECONDS)!!
+            assertEquals(path,req.path)
+            assertEquals(method,req.method)
+            assertEquals("Bearer fake-token", req.headers["Authorization"])
+            assertEquals(body,req.body.readUtf8())
+        }
+        val id = "20dea808-8cf4-42fe-9de5-9bb0db964cd0"
+        reply("""{"sessions":[{"sessionId":"$id","name":"Phone","kind":"mobile","current":false,"connectedAt":1,"lastActiveAt":2}]}""")
+        val device = account.devices(session).single()
+        checkCall("/v1/mobile-auth/devices?includeDesktop=true")
+        reply(status=204)
+        account.disconnect(session,device)
+        checkCall("/v1/mobile-auth/devices/$id?includeDesktop=true","DELETE")
+        assertThrows(IllegalArgumentException::class.java) { account.disconnect(session,device.copy(current=true)) }
+        assertThrows(IllegalArgumentException::class.java) { account.disconnect(session,device.copy(kind="desktop")) }
+        reply("""{"available":true,"hasCustomer":true,"servers":[]}""")
+        assertTrue(account.billing(session).customer)
+        checkCall("/v1/me/billing/")
+        reply("""{"available":true,"balance":42}""")
+        assertEquals(42L,account.credits(session))
+        checkCall("/v1/me/credits/")
+        val user = """{"id":"u","email":"e","name":"Mint","avatarUrl":null}"""
+        reply(user)
+        assertEquals("Mint",account.profile(session).user.name)
+        checkCall("/v1/mobile-auth/session")
+        reply(user)
+        assertEquals("Mint",account.profile(session," Mint ").user.name)
+        checkCall("/v1/me/profile","PATCH","""{"name":"Mint"}""")
+        reply(user.replace("\"u\"","\"wrong\""))
+        assertThrows(TransportError.IdentityMismatch::class.java) { account.profile(session) }
+        checkCall("/v1/mobile-auth/session")
+        reply("""{"invites":[{"role":"member","expiresAt":42,"revokedAt":null,"usedAt":null}]}""")
+        assertEquals("member",directory.invitations().single().role)
+        checkCall("/v2/remote/hosts/h/invites")
+        reply("""{"transfer":null}""")
+        assertNull(directory.transferExpiry())
+        checkCall("/v2/remote/hosts/h/owner-transfer")
+    }
+
     private val server = MockWebServer().apply { start() }
     private val api = server.url("/").toString().removeSuffix("/")
     private val binding = HostBinding("h", "LHDhK3oGRvkiefQnx7OOczTY5Tic_xZ6HcMOc_gmtoM")

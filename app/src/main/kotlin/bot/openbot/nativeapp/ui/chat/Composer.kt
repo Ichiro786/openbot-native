@@ -1,5 +1,7 @@
 package bot.openbot.nativeapp.ui.chat
 
+import bot.openbot.nativeapp.ui.theme.LocalCustom
+import bot.openbot.nativeapp.data.Option
 import bot.openbot.nativeapp.ui.settings.InlineDictation
 import bot.openbot.nativeapp.data.Phase3Prefs
 import bot.openbot.nativeapp.protocol.voiceClean
@@ -504,7 +506,7 @@ private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean,
     val active = menus.open?.takeIf { it.tag == ComposerTags.PICKER && menus.closingId != it.id }
     val expanded = state.picker || active != null
     val plusLabel = if (expanded) "Close attachments" else "Add attachment"
-    val still = LocalDusk.current.reducedMotion
+    val still = !LocalCustom.current.animate(Option.Composer, LocalDusk.current.reducedMotion)
     val open = animateFloatAsState(if (expanded) 1f else 0f, if (still) snap() else spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "plus")
     val size = if (compact) 48.dp else 56.dp
     val corner by animateDpAsState(if (expanded) (if (compact) 14.dp else 20.dp) else (if (compact) 19.dp else 28.dp), if (still) snap() else spring(stiffness = Spring.StiffnessMedium), label = "plusShape")
