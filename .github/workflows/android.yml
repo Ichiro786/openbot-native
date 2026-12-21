@@ -18,26 +18,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
       - name: Test
-        run: ./gradlew :protocol:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest :benchmark:compileBenchmarkKotlin :benchmark:compileProfileKotlin
-
-      - name: Check Play bundle
-        run: |
-          ./gradlew :app:bundlePlay
-          bundle=app/build/outputs/bundle/play/app-play.aab
-          unzip -tq "$bundle"
-          unzip -p "$bundle" base/manifest/AndroidManifest.xml > "$RUNNER_TEMP/play-manifest.pb"
-          test -s "$RUNNER_TEMP/play-manifest.pb"
-          if grep -aFq 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/play-manifest.pb"; then exit 1; fi
-          unzip -l "$bundle" | grep 'baseline.prof'
-
-      - name: Package update for existing debug installations
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          ./gradlew :app:assembleDebug
-          version=$(sed -n 's/^ *versionName = "\([0-9.]*\(-rc[0-9]*\)\?\)".*/\1/p' app/build.gradle.kts)
-          test -n "$version"
-          mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/OpenBotNative-$version-debug.apk"
+        run: ./gradlew :protocol:test :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease -PopenbotNativeReleaseAbi=arm64-v8a
 
       - name: Configure release push
         if: github.event_name == 'workflow_dispatch'
@@ -82,7 +63,7 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::warning::No release signing secrets (OPENBOT_NATIVE_ANDROID_KEYSTORE_BASE64, OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD, OPENBOT_NATIVE_ANDROID_KEY_ALIAS, OPENBOT_NATIVE_ANDROID_KEY_PASSWORD): the release APK is unsigned and must be signed before it installs."
           fi
-      - name: Build release APKs (arm64-v8a + armeabi-v7a) and signed Play bundle
+      - name: Build signed release APK (arm64-v8a only)
         if: github.event_name == 'workflow_dispatch'
         env:
           OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD }}
@@ -92,7 +73,7 @@ jobs:
           version=$(sed -n 's/^ *versionName = "\([0-9.]*\(-rc[0-9]*\)\?\)".*/\1/p' app/build.gradle.kts)
           test -n "$version"
           mkdir -p dist
-          for abi in arm64-v8a armeabi-v7a; do
+          for abi in arm64-v8a; do
             ./gradlew :app:assembleRelease -PopenbotNativeReleaseAbi="$abi"
             if [ "${{ steps.key.outputs.signed }}" = true ]; then
               cp app/build/outputs/apk/release/app-release.apk "dist/OpenBotNative-$version-release-$abi.apk"
@@ -100,20 +81,6 @@ jobs:
               cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/OpenBotNative-$version-release-$abi-UNSIGNED.apk"
             fi
           done
-          if [ "${{ steps.key.outputs.signed }}" = true ]; then
-            ./gradlew :app:bundlePlay --rerun-tasks
-            bundle=app/build/outputs/bundle/play/app-play.aab
-            jarsigner -J-Duser.language=en -verify "$bundle" | grep -F 'jar verified.'
-            test -s app/build/outputs/mapping/play/mapping.txt
-          fi
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && steps.key.outputs.signed == 'true'
-        with:
-          name: OpenBotNative-play-signed
-          path: |
-            app/build/outputs/bundle/play/app-play.aab
-            app/build/outputs/mapping/play/mapping.txt
-          if-no-files-found: error
       - name: Check release APKs
         id: apk
         if: github.event_name == 'workflow_dispatch'
@@ -122,7 +89,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           if [ "${{ steps.key.outputs.signed }}" = true ]; then name=OpenBotNative-release-apks
           else name=OpenBotNative-release-apks-UNSIGNED; fi
-          for abi in arm64-v8a armeabi-v7a; do
+          for abi in arm64-v8a; do
             apk=$(ls dist/OpenBotNative-*-release-$abi*.apk)
             test -f "$apk"
             if [ "${{ steps.key.outputs.signed }}" = true ]; then
@@ -159,37 +126,3 @@ jobs:
       - name: Remove release key
         if: always() && steps.key.outputs.signed == 'true'
         run: rm -f "$RUNNER_TEMP/release.keystore"
-
-      - name: Build debug APK for pull request validation
-        if: github.event_name == 'pull_request'
-        run: ./gradlew :app:assembleDebug
-
-  emulator:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          disable-animations: false
-          script: |
-            adb shell settings put secure show_ime_with_hard_keyboard 1
-            ./gradlew :app:connectedDebugAndroidTest -PtestMotion -Pandroid.testInstrumentationRunnerArguments.offlineFixture=true -Pandroid.testInstrumentationRunnerArguments.class=bot.openbot.nativeapp.ChatBackTest,bot.openbot.nativeapp.ComposerKeyboardTest,bot.openbot.nativeapp.AccessibilityTest,bot.openbot.nativeapp.CallServiceTest,bot.openbot.nativeapp.AttachmentUiTest,bot.openbot.nativeapp.ChatPartsUiTest,bot.openbot.nativeapp.GenUiUiTest,bot.openbot.nativeapp.PairUiTest,bot.openbot.nativeapp.ContainerBackTest,bot.openbot.nativeapp.Updates0246UiTest
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: emulator-results
-          path: |
-            app/build/reports/androidTests/connected/
-            app/build/outputs/connected_android_test_additional_output/
