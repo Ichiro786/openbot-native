@@ -310,7 +310,7 @@ fun HomeScreen(
             if (!state.loaded) {
                 if (ws.isOpenBot && (state.link is Link.Connecting || state.link is Link.Syncing)) item {
                     Empty(if (state.link is Link.Syncing) "Syncing bots and rooms" else "Connecting to OpenBot",
-                        ws.saved.shown, Modifier.fillMaxWidth()) {
+                        state.connectionDetail ?: ws.saved.shown, Modifier.fillMaxWidth()) {
                         TextButton(onClick = ws::retry) { Text("Retry connection") }
                     }
                 } else if (state.link is Link.Connecting || state.link is Link.Syncing || state.link is Link.Waking || online) item { Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }

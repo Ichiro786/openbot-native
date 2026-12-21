@@ -134,6 +134,7 @@ data class WorkspaceState(
     /** Each bot computer's control and the bot's plea for help, by bot id (computer-control frames). */
     val control: Map<String, bot.openbot.nativeapp.protocol.ComputerControlState> = emptyMap(),
     val syncWarning: String? = null,
+    val connectionDetail: String? = null,
 )
 
 /**
@@ -360,7 +361,7 @@ class Workspace(
     internal fun startOpenBot(context: android.content.Context,
         record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit) {
         check(isOpenBot && saved.place.id == record.id)
-        mobile = OpenBotWorkspace(scope,context,record,_state,{ _errors.tryEmit(it) },revoked)
+        mobile = OpenBotWorkspace(scope, context, record, _state, log, { _errors.tryEmit(it) }, revoked)
         mobile?.connect()
     }
 

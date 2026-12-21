@@ -57,9 +57,10 @@ internal class LiveSync(private val key: ServerKey) {
     var canApprove = false
         private set
 
-    suspend fun authenticated(rpc: OpenBotRpc, send: (SyncFrame) -> Unit) {
-        val host = rpc.http(Route("GET", "/v1/compatibility"), JsonNull, capabilities).jsonObject
-        val protocol = host.getValue("protocol").jsonObject
+    suspend fun authenticated(rpc: OpenBotRpc, inline: JsonObject? = null, send: (SyncFrame) -> Unit) {
+        val host = (inline?.takeIf { it["status"] == JsonPrimitive(200) }?.get("body")
+            ?: rpc.http(Route("GET", "/v1/compatibility"), JsonNull, capabilities)).obj()
+        val protocol = host.record("protocol")
         val offered = host.getValue("capabilities").jsonArray.map { it.jsonPrimitive.content }
         val absent = (host["absent"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
         // current.ts expands the v9 baseline except for the v10 absent list.

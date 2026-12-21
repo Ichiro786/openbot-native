@@ -8,7 +8,8 @@ class TeamAuthTest {
         val key = TeamAuth.generateKeyPair().public
         val body = java.util.Base64.getEncoder().encodeToString(key.encoded)
         val pem = "-----BEGIN PUBLIC KEY-----\n$body\n-----END PUBLIC KEY-----\n"
-        assertEquals(pem, TeamAuth.encodePublicKeyPem(key))
+        // Auth API requiredText trims the ticket claim. The host compares auth-init byte for byte.
+        assertEquals(pem.trimEnd(), TeamAuth.encodePublicKeyPem(key))
         for (valid in listOf(pem, pem.trimEnd(), pem.replace("\n", "\r\n"))) {
             assertArrayEquals(key.encoded, TeamAuth.decodePublicKeyPem(valid).encoded)
         }

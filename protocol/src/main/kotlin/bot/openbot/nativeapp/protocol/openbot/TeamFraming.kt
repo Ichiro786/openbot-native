@@ -40,6 +40,8 @@ object TeamFraming {
     const val BUFFERED_LOW_BYTES = 1024 * 1024
     const val INITIAL_SYNC_LIMIT = 256
 
+    private val nonce = Regex("[A-Za-z0-9_-]{16,128}")
+    private val signature = Regex("[A-Za-z0-9_-]{64,256}")
     private val rpcId = Regex("[A-Za-z0-9:_-]{1,128}")
     private val operation = Regex("[a-z0-9][a-z0-9._:/-]{0,127}")
     private const val MAX_ID_LENGTH = 256
@@ -112,7 +114,7 @@ object TeamFraming {
 
     private fun JsonObject.strings(key: String) {
         val values = get(key) as? JsonArray ?: malformed()
-        if (values.any { it.string() == null }) malformed()
+        if (values.size > 256 || values.any { (it.string()?.length ?: 0) !in 1..128 }) malformed()
     }
 
     // webrtc-framing.ts isJson counts depth from the payload, excluding envelope fields.
@@ -156,26 +158,25 @@ object TeamFraming {
                 }
                 "auth-init" -> {
                     only("ticket", "clientPublicKey", "clientNonce", "signature")
-                    text("ticket")
-                    text("clientPublicKey")
-                    id("clientNonce")
-                    text("signature")
+                    if (text("ticket").length !in 1..8192 || text("clientPublicKey").length !in 1..8192) malformed()
+                    if (!nonce.matches(text("clientNonce"))) malformed()
+                    if (!signature.matches(text("signature"))) malformed()
                 }
                 "auth-ready" -> {
                     only("clientNonce", "hostNonce", "signature")
-                    id("clientNonce")
-                    id("hostNonce")
-                    text("signature")
+                    if (!nonce.matches(text("clientNonce"))) malformed()
+                    if (!nonce.matches(text("hostNonce"))) malformed()
+                    if (!signature.matches(text("signature"))) malformed()
                 }
                 "auth-complete" -> {
                     only("clientNonce", "hostNonce", "compatibilityRequest", "sync")
-                    id("clientNonce")
-                    id("hostNonce")
+                    if (!nonce.matches(text("clientNonce"))) malformed()
+                    if (!nonce.matches(text("hostNonce"))) malformed()
                     if ("compatibilityRequest" in this) with(obj("compatibilityRequest")) {
                         fields("capabilities", "absent", "client")
                         strings("capabilities")
                         if ("absent" in this) strings("absent")
-                        if ("client" in this) obj("client")
+                        if ("client" in this && !operation.matches(text("client"))) malformed()
                     }
                     if ("sync" in this) {
                         val sync = get("sync") as? JsonArray ?: malformed()
@@ -185,12 +186,12 @@ object TeamFraming {
                 }
                 "auth-confirmed" -> {
                     only("clientNonce", "hostNonce", "compatibility", "initialSyncAccepted")
-                    id("clientNonce")
-                    id("hostNonce")
+                    if (!nonce.matches(text("clientNonce"))) malformed()
+                    if (!nonce.matches(text("hostNonce"))) malformed()
                     if ("compatibility" in this) with(obj("compatibility")) {
                         fields("status", "body")
-                        number("status")
-                        if ("body" !in this) malformed()
+                        if (number("status") !in 100L..599L) malformed()
+                        (get("body") ?: malformed()).checkPayload()
                     }
                     if ("initialSyncAccepted" in this && ("compatibility" !in this || get("initialSyncAccepted") != JsonPrimitive(true))) malformed()
                 }

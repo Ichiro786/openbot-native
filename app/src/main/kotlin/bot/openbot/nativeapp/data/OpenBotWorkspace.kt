@@ -5,6 +5,7 @@ import bot.openbot.nativeapp.data.openbot.ConnectionError
 import bot.openbot.nativeapp.data.openbot.ConnectionFailure
 import bot.openbot.nativeapp.protocol.Bot
 import bot.openbot.nativeapp.protocol.CardReply
+import bot.openbot.nativeapp.protocol.ConnectionLog
 import bot.openbot.nativeapp.protocol.Message
 import bot.openbot.nativeapp.protocol.Outgoing
 import bot.openbot.nativeapp.protocol.Room
@@ -21,6 +22,7 @@ internal class OpenBotWorkspace(
     private val context: Context,
     record: StoredSession,
     private val state: MutableStateFlow<WorkspaceState>,
+    private val log: ConnectionLog,
     private val error: (String) -> Unit,
     private val revoked: () -> Unit,
 ) {
@@ -51,17 +53,28 @@ internal class OpenBotWorkspace(
             previous?.cancelAndJoin()
             platform.disconnect()
             var wait = 1000L
+            var lastFailure: String? = null
             while (isActive) {
                 state.value = state.value.copy(link = Link.Connecting)
                 try {
-                    live.run(context) { snapshot ->
+                    live.run(context, progress = { stage ->
+                        log.add(stage)
+                        val detail = listOfNotNull(stage, lastFailure).joinToString("\n")
+                        state.value = state.value.copy(connectionDetail = detail)
+                    }) { snapshot ->
                         val unavailable = SyncNames.AGENTS in snapshot.unavailable
                         val status = when {
                             unavailable -> Link.Offline("OpenBot chat unavailable", 0)
                             snapshot.awaitingHome -> Link.Syncing
                             else -> Link.Online("OpenBot")
                         }
-                        if (status is Link.Online) wait = 1000L
+                        if (status is Link.Online) {
+                            wait = 1000L
+                            lastFailure = null
+                            if (state.value.link !is Link.Online) log.add("Bots and rooms synced")
+                        } else if (status is Link.Syncing && state.value.link !is Link.Syncing) {
+                            log.add("Waiting for bot and room collections and sync barrier")
+                        }
                         val approvals = live.sync.canApprove
                         val (workspace, projection) = withContext(Dispatchers.Default) {
                             val home = snapshot.home(approvals)
@@ -100,6 +113,8 @@ internal class OpenBotWorkspace(
                         return@launch
                     }
                     val reason = connectionProblem(e)
+                    lastFailure = reason
+                    log.add(reason)
                     if (e is RpcFailure.Unsupported || e is ConnectionFailure &&
                         e.error in setOf(ConnectionError.AUTH, ConnectionError.PERMISSION_DENIED)) {
                         state.value = WorkspaceState(link = Link.Offline(reason, 0))

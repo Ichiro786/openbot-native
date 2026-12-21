@@ -2,8 +2,9 @@ package bot.openbot.nativeapp.data.openbot
 
 import bot.openbot.nativeapp.data.openbot.TeamPeer.Channel.*
 import bot.openbot.nativeapp.protocol.openbot.*
-import io.github.ichiro786.openbotnative.data.openbot.OpenBotRpc
-import io.github.ichiro786.openbotnative.data.openbot.RpcFailure
+import io.github.ichiro786.openbotnative.data.openbot.*
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
@@ -18,19 +19,23 @@ import org.junit.Test
 class OpenBotConnectionTest {
     private val host = TeamAuth.generateKeyPair()
     private val client = TeamAuth.generateKeyPair()
-    private val hostPem = TeamAuth.encodePublicKeyPem(host.public)
-    private val clientPem = TeamAuth.encodePublicKeyPem(client.public)
+    private val hostPem = TeamAuth.encodePublicKeyPem(host.public) + "\n"
+    private val clientPem = TeamAuth.encodePublicKeyPem(client.public).trim()
     private val session = decodeStoredSession("""{"apiUrl":"https://example.org","sessionToken":"secret",
         "user":{"id":"u","email":"e","name":null,"avatarUrl":null,"analyticsEnabled":false,"chatColor":"blue"},
         "host":{"hostId":"h","fingerprint":"${remoteHostFingerprint(hostPem)}"}}""")
+    private var refreshStatus = 200
     private val requests = mutableListOf<String>()
     private val http = OkHttpClient.Builder().addInterceptor {
         val request = it.request()
+        assertEquals("Bearer secret", request.header("Authorization"))
+        val bodySent = okio.Buffer().also { request.body!!.writeTo(it) }.readUtf8()
+        assertEquals(clientPem, Json.parseToJsonElement(bodySent).jsonObject.value("clientPublicKey"))
         requests += request.url.encodedPath
-        val ticket = """{"ticket":"t${requests.size}","expiresAt":${requests.size * 1000},"signalUrl":"wss://example.org/signal"}"""
+        val ticket = """{"ticket":"t${requests.size}","expiresAt":${requests.size * 180000},"signalUrl":"wss://example.org/signal"}"""
         val body = if (requests.size == 1)
-            """{"sessionId":"s","hostId":"h","expiresAt":2000,"sessionTicket":$ticket}""" else ticket
-        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            """{"sessionId":"s","hostId":"h","expiresAt":3600000,"sessionTicket":$ticket}""" else ticket
+        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(if (requests.size == 1) 200 else refreshStatus).message("OK")
             .body(body.toResponseBody()).build()
     }.build()
 
@@ -59,14 +64,10 @@ class OpenBotConnectionTest {
     private var now = 0L
     private fun JsonObject.value(key: String) = getValue(key).jsonPrimitive.content
 
-    private fun TestScope.start(relay: Boolean = false) {
-        connection = OpenBotConnection(session, "h", hostPem, client, object : OpenBotConnection.Callback {
-            override fun onAuthenticated() { delivered += "auth" }
-            override fun onEvent(frame: JsonObject) { delivered += frame.value("sequence") }
-            override fun onFile(frame: JsonObject) { delivered += frame.value("transferId") }
-            override fun onChunk(chunk: TeamFileChunk) { delivered += "chunk" }
-            override fun onError(error: ConnectionError) { errors += error }
-        }, http, object : WebSocket.Factory {
+    private val record = StoredSession(session, HostKey("h", "Server", hostPem), client)
+
+    private fun TestScope.create(listener: OpenBotConnection.Callback, saved: StoredSession = record) =
+        OpenBotConnection(saved.account, saved.host.id, saved.host.pem, saved.identity, listener, http, object : WebSocket.Factory {
             override fun newWebSocket(request: Request, listener: WebSocketListener) =
                 Socket(request, listener).also { sockets += it }
         }, { ready, callback ->
@@ -86,11 +87,20 @@ class OpenBotConnectionTest {
                 override fun dispose() { disposed++ }
             }
         }, StandardTestDispatcher(testScheduler), { now })
+
+    private fun TestScope.start(relay: Boolean = false) {
+        connection = create(object : OpenBotConnection.Callback {
+            override fun onAuthenticated(compatibility: JsonObject?) { delivered += "auth" }
+            override fun onEvent(frame: JsonObject) { delivered += frame.value("sequence") }
+            override fun onFile(frame: JsonObject) { delivered += frame.value("transferId") }
+            override fun onChunk(chunk: TeamFileChunk) { delivered += "chunk" }
+            override fun onError(error: ConnectionError) { errors += error }
+        })
         connection.connect()
         runCurrent()
         val socket = sockets.single()
         assertEquals("https://example.org/signal", socket.req.url.toString())
-        assertEquals(Json.parseToJsonElement(SignalCodec.encode(SignalMessage.Hello("t1"))), socket.sent.single())
+        assertEquals(Json.parseToJsonElement("""{"type":"hello","version":1,"peer":"client","token":"t1","teamRelay":true,"goAway":true}"""), socket.sent.single())
         socket.receive(""""type":"ready","connectionId":"c","resumeToken":"resume","iceServers":[],"capabilities":${if (relay) """["team-relay-v1"]""" else "[]"}""")
         runCurrent()
     }
@@ -110,6 +120,13 @@ class OpenBotConnectionTest {
         peer.onAnswerApplied("HF")
         runCurrent()
         assertEquals("ice", delivered.removeAt(0))
+        assertTrue("RPC alone cannot establish the host binding", rpc.isEmpty())
+        peer.onOpen(EVENTS)
+        peer.onOpen(FILES)
+        runCurrent()
+        assertTrue("Host still requires the desktop signaling channel", rpc.isEmpty())
+        peer.onOpen(DESKTOP)
+        runCurrent()
         val init = rpc.single()
         assertEquals("auth-init", init.value("type"))
         assertEquals(clientPem, init.value("clientPublicKey"))
@@ -122,12 +139,13 @@ class OpenBotConnectionTest {
     private fun transcript(nonce: String, hn: String?) =
         TeamAuth.transcript("h", "s", "t1", clientPem, nonce, hn, "CF", "HF")
 
-    private fun ready(nonce: String, signed: String = transcript(nonce, "hn")) {
+    private val hostNonce = TeamAuth.randomNonce(32)
+    private fun ready(nonce: String, signed: String = transcript(nonce, hostNonce)) {
         val signature = TeamAuth.sign(host.private, signed)
-        peer.onText(RPC, """{"version":2,"type":"auth-ready","clientNonce":"$nonce","hostNonce":"hn","signature":"$signature"}""")
+        peer.onText(RPC, """{"version":2,"type":"auth-ready","clientNonce":"$nonce","hostNonce":"$hostNonce","signature":"$signature"}""")
     }
 
-    private fun confirm(nonce: String, hn: String = "hn") =
+    private fun confirm(nonce: String, hn: String = hostNonce) =
         peer.onText(RPC, """{"version":2,"type":"auth-confirmed","clientNonce":"$nonce","hostNonce":"$hn"}""")
 
     @Test fun authenticatedDeliveryAndRpc() = runTest {
@@ -141,6 +159,7 @@ class OpenBotConnectionTest {
         runCurrent()
         assertTrue(delivered.isEmpty())
         assertEquals("auth-complete", rpc.last().value("type"))
+        assertEquals("phone", rpc.last().getValue("compatibilityRequest").jsonObject.value("client"))
         confirm(nonce)
         peer.onText(FILES, file)
         peer.onBinary(FILES, chunk)
@@ -164,15 +183,12 @@ class OpenBotConnectionTest {
         assertTrue(sockets.single().closed)
     }
 
-    @Test fun authenticatedAckWaitsForEventsChannel() = runTest {
+    @Test fun authenticatedAckUsesEventsChannel() = runTest {
         val nonce = initAuth()
         ready(nonce)
         confirm(nonce)
         runCurrent()
         connection.sendEvent(io.github.ichiro786.openbotnative.protocol.openbot.Ack(4))
-        runCurrent()
-        assertTrue(controls.isEmpty())
-        peer.onOpen(EVENTS)
         runCurrent()
         assertEquals("event-ack",controls.single().value("type"))
         assertEquals("4",controls.single().value("throughSequence"))
@@ -192,7 +208,7 @@ class OpenBotConnectionTest {
     @Test fun wrongConfirmationNonceFailsClosed() = runTest {
         val nonce = initAuth()
         ready(nonce)
-        confirm(nonce, "wrong")
+        confirm(nonce, TeamAuth.randomNonce(32))
         runCurrent()
         assertEquals(listOf(ConnectionError.AUTH), errors)
         assertTrue(delivered.isEmpty())
@@ -200,7 +216,7 @@ class OpenBotConnectionTest {
 
     @Test fun resumeRefreshAndIgnoreStaleCallbacks() = runTest {
         start()
-        now = 1000
+        now = 180000
         val old = sockets.single()
         old.receive(""""type":"go-away","withinMs":500""")
         runCurrent()
@@ -257,7 +273,7 @@ class OpenBotConnectionTest {
 
     @Test fun wrongClientNonceWithValidSignatureFails() = runTest {
         initAuth()
-        ready("wrong")
+        ready(TeamAuth.randomNonce(32))
         runCurrent()
         assertEquals(listOf(ConnectionError.AUTH), errors)
         assertEquals(1, rpc.size)
@@ -337,8 +353,74 @@ class OpenBotConnectionTest {
         connection.close()
     }
 
+    private fun TestScope.connectNearExpiry() {
+        start()
+        now = 120000
+        peer.onLocalOffer("offer", "CF")
+        sockets.single().receive(""""type":"answer","connectionId":"c","channel":"team","sdp":"answer"""")
+        peer.onAnswerApplied("HF")
+        TeamPeer.Channel.entries.forEach(peer::onOpen)
+        runCurrent()
+    }
+
+    @Test fun rejectedRenewalReportsTheAccountFailureBeforeAuth() = runTest {
+        refreshStatus = 401
+        connectNearExpiry()
+        assertEquals(listOf(ConnectionError.SESSION_REVOKED), errors)
+        assertTrue(rpc.isEmpty())
+        assertTrue(sockets.single().closed)
+    }
+
+    @Test fun authRefreshesWithinTheOfficialOneMinuteMargin() = runTest {
+        connectNearExpiry()
+        assertEquals("t2", rpc.single().value("ticket"))
+        assertEquals("/v2/remote/sessions/s/ticket", requests.last())
+        connection.close()
+    }
+
+    @Test fun incompleteChannelsReportTheBindingFailureWithoutSendingAuth() = runTest {
+        val live = LiveConnection(record)
+        val failure = async {
+            runCatching { live.run({ create(it) }, {}) { fail("Must not sync") } }.exceptionOrNull()
+        }
+        runCurrent()
+        val signal = sockets.single()
+        signal.receive(""""type":"ready","connectionId":"c","resumeToken":"resume","iceServers":[{"urls":"stun:example.org"}]""")
+        runCurrent()
+        peer.onLocalOffer("offer", "CF")
+        signal.receive(""""type":"answer","connectionId":"c","channel":"team","sdp":"answer"""")
+        peer.onAnswerApplied("HF")
+        peer.onOpen(RPC)
+        peer.onOpen(EVENTS)
+        peer.onOpen(FILES)
+        peer.onOpen(RPC)
+        assertEquals(ConnectionError.CHANNELS_TIMEOUT, (failure.await() as ConnectionFailure).error)
+        assertTrue(rpc.isEmpty())
+        assertTrue(signal.closed)
+    }
+
+    @Test fun channelCloseBeforeBindingKeepsRelayEligible() = runTest {
+        start(relay = true)
+        peer.onLocalOffer("offer", "CF")
+        sockets.single().receive(""""type":"answer","connectionId":"c","channel":"team","sdp":"answer"""")
+        peer.onAnswerApplied("HF")
+        peer.onOpen(RPC)
+        peer.onClose(RPC)
+        peer.onOpen(EVENTS)
+        peer.onOpen(FILES)
+        peer.onOpen(DESKTOP)
+        runCurrent()
+        assertEquals("team-relay-request", sockets.single().sent.last().value("type"))
+        assertTrue(rpc.isEmpty())
+        connection.close()
+    }
+
     @Test fun offersRelayWhenIceStallsAndIgnoresStaleGrants() = runTest {
         start(relay = true)
+        peer.onLocalOffer("offer", "CF")
+        sockets.single().receive(""""type":"answer","connectionId":"c","channel":"team","sdp":"answer"""")
+        peer.onAnswerApplied("HF")
+        peer.onOpen(RPC)
         advanceTimeBy(2001)
         val socket = sockets.single()
         assertEquals("team-relay-request", socket.sent.last().value("type"))
@@ -348,37 +430,123 @@ class OpenBotConnectionTest {
         connection.close()
     }
 
-    @Test fun relayAuthenticatesPinnedHostAndDeliversEventsAfterIceStalls() = runTest {
-        start(relay = true)
-        advanceTimeBy(2001)
-        sockets.single().receive(""""type":"team-relay-grant","connectionId":"c","grant":"r_${"a".repeat(43)}"""")
+    @Test fun restoredRtcHostSyncsBotsWithInlineCompatibility() = runTest { syncHost(relay = false) }
+
+    @Test fun stalledRtcSyncsBotsOverRelayWithCompatibilityRpc() = runTest { syncHost(relay = true) }
+
+    // f157072 fixture generated with decodeSignalServerMessage, encodeTeamCapabilitiesV10,
+    // isClientAgentSummary, decodeSyncServerMessage and encodeTeamProtocolV2Frame.
+    private suspend fun TestScope.syncHost(relay: Boolean) {
+        val fixture = Json.parseToJsonElement(javaClass.getResource("/openbot-v092.json")!!.readText()).jsonObject
+        val legacy = Json.parseToJsonElement(record.encode()).jsonObject.toMutableMap()
+        legacy["public"] = JsonPrimitive(clientPem + "\n")
+        val restored = restoreSession(record.id, JsonObject(legacy).toString())
+        val live = LiveConnection(restored, StandardTestDispatcher(testScheduler))
+        val published = mutableListOf<ServerState>()
+        val stages = mutableListOf<String>()
+        val job = launch { live.run({ create(it, restored) }, stages::add) { published += it } }
         runCurrent()
-        val relay = sockets[1]
-        assertEquals(SignalCodec.TEAM_RELAY_PATH, relay.req.url.encodedPath)
-        relay.listener.onMessage(relay, "ready")
+        val signal = sockets.single()
+        assertEquals("t1", signal.sent.single().value("token"))
+        signal.listener.onMessage(signal, fixture.getValue("ready").toString())
         runCurrent()
-        val server = RelaySession()
-        server.bind("c", relay.records.single().toByteArray(), client = false)
-        relay.listener.onMessage(relay, server.publicKey.toByteString())
+        peer.onIceCandidate("candidate:1 1 UDP 1 192.0.2.1 1234 typ host", "0", 0)
+        peer.onLocalOffer("v=0\r\na=fingerprint:sha-256 CF\r\n", "CF")
+        signal.receive(""""type":"ice-candidate","connectionId":"c","channel":"team","candidate":"candidate:2 1 UDP 1 192.0.2.2 1234 typ host","sdpMid":"0","sdpMLineIndex":0""")
+        signal.receive(""""type":"answer","connectionId":"c","channel":"team","sdp":"answer"""")
         runCurrent()
-        fun send(channel: Int, frame: String) {
-            val record = server.encrypt(byteArrayOf((128 + channel).toByte()) + frame.encodeToByteArray())
-            relay.listener.onMessage(relay, record.toByteString())
+        assertTrue(delivered.isEmpty())
+        peer.onAnswerApplied("HF")
+        peer.onOpen(RPC)
+        runCurrent()
+        assertEquals(listOf("ice"), delivered)
+        assertTrue(rpc.isEmpty())
+
+        val server = if (relay) {
+            advanceTimeBy(2001)
+            assertEquals("team-relay-request", signal.sent.last().value("type"))
+            signal.receive(""""type":"team-relay-grant","connectionId":"c","grant":"r_${"a".repeat(43)}"""")
+            runCurrent()
+            val socket = sockets[1]
+            assertEquals("/v1/team-relay", socket.req.url.encodedPath)
+            socket.listener.onMessage(socket, "ready")
+            runCurrent()
+            RelaySession().apply {
+                bind("c", socket.records.single().toByteArray(), client = false)
+                socket.listener.onMessage(socket, publicKey.toByteString())
+            }
+        } else null
+        peer.onOpen(FILES)
+        peer.onOpen(EVENTS)
+        peer.onOpen(DESKTOP)
+        var index = 1
+        fun read(channel: TeamPeer.Channel): JsonObject {
+            runCurrent()
+            if (server == null) return (if (channel == RPC) rpc else controls).removeAt(0)
+            val data = server.decrypt(sockets[1].records[index++].toByteArray())
+            assertEquals(if (channel == RPC) 128 else 129, data.first().toInt() and 255)
+            return Json.parseToJsonElement(data.decodeToString(1)).jsonObject
         }
-        val init = server.decrypt(relay.records[1].toByteArray())
-        assertEquals(128, init.first().toInt() and 255)
-        val nonce = TeamFraming.decode(init.decodeToString(1)).value("clientNonce")
-        val transcript = TeamAuth.transcript("h", "s", "t1", clientPem, nonce, "hn",
-            server.remoteFingerprint, server.localFingerprint)
-        val signed = TeamAuth.sign(host.private, transcript)
-        send(0, """{"version":2,"type":"auth-ready","clientNonce":"$nonce","hostNonce":"hn","signature":"$signed"}""")
-        send(0, """{"version":2,"type":"auth-confirmed","clientNonce":"$nonce","hostNonce":"hn"}""")
-        send(1, """{"version":2,"type":"event","sequence":1,"payload":null}""")
-        runCurrent()
-        assertTrue(errors.isEmpty())
-        assertEquals(listOf("auth", "1"), delivered)
+        fun send(channel: TeamPeer.Channel, text: String) {
+            if (server == null) peer.onText(channel, text) else {
+                val record = server.encrypt(byteArrayOf((if (channel == RPC) 128 else 129).toByte()) + text.encodeToByteArray())
+                sockets[1].listener.onMessage(sockets[1], record.toByteString())
+            }
+        }
+
+        val init = read(RPC)
+        assertEquals("auth-init", init.value("type"))
+        assertEquals(clientPem, init.value("clientPublicKey"))
+        assertEquals("t1", init.value("ticket"))
+        val nonce = init.value("clientNonce")
+        val hn = TeamAuth.randomNonce(32)
+        fun proof(hostNonce: String) = buildJsonArray {
+            add("openbot-team-v2-auth"); add("h"); add("s"); add("t1"); add(clientPem)
+            add(nonce); add(hostNonce); add(server?.remoteFingerprint ?: "CF"); add(server?.localFingerprint ?: "HF")
+        }.toString()
+        assertTrue(TeamAuth.verify(TeamAuth.base64Url(TeamAuth.rawPublicKey(client.public)), proof(""), init.value("signature")))
+        val nonces = """"clientNonce":"$nonce","hostNonce":"$hn""""
+        send(RPC, """{"version":2,"type":"auth-ready",$nonces,"signature":"${TeamAuth.sign(host.private, proof(hn))}"}""")
+        val complete = read(RPC)
+        assertEquals("auth-complete", complete.value("type"))
+        assertEquals(hn, complete.value("hostNonce"))
+        val negotiation = complete.getValue("compatibilityRequest").jsonObject
+        assertEquals("phone", negotiation.value("client"))
+        assertTrue(JsonPrimitive("sync-v1") in negotiation.getValue("capabilities").jsonArray)
+        val response = fixture.getValue("compatibility")
+        val inline = if (relay) "" else ""","compatibility":$response"""
+        send(RPC, """{"version":2,"type":"auth-confirmed",$nonces$inline}""")
+        if (relay) {
+            val request = read(RPC)
+            assertEquals("http.request", request.value("operation"))
+            val payload = request.getValue("payload").jsonObject
+            assertEquals("GET", payload.value("method"))
+            assertEquals("/v1/compatibility", payload.value("path"))
+            assertEquals(JsonNull, payload["body"])
+            send(RPC, """{"version":2,"type":"response","requestId":"${request.value("requestId")}","result":$response}""")
+        }
+        val initial = List(5) { read(EVENTS).getValue("control").jsonObject }
+        assertEquals(listOf("agents.v1", "channels.v1", "sidebar-pins.v1"), initial.take(3).map { it.value("collection") })
+        assertEquals("runtime-snapshot-request", initial[3].value("type"))
+        assertEquals("sync-barrier", initial.last().value("type"))
+        assertTrue(published.single().awaitingHome)
+        val barrier = initial.last().value("id")
+        fixture.getValue("events").jsonArray.forEachIndexed { i, frame ->
+            send(EVENTS, frame.toString().replace("BARRIER", barrier))
+            val ack = read(EVENTS)
+            assertEquals("event-ack", ack.value("type"))
+            assertEquals(i + 1, ack.getValue("throughSequence").jsonPrimitive.int)
+        }
+        assertEquals(barrier, published.last().lastBarrier)
+        assertFalse(published.last().awaitingHome)
+        assertEquals("Atlas", published.last().home().bots.single().value("name"))
+        assertNotNull(live.rpc)
+        assertTrue(stages.any { it.contains(if (relay) "relay" else "WebRTC") })
+        assertFalse(stages.any { it.contains("secret") || it.contains("example.org") || it.contains(nonce) })
+        if (relay) assertEquals(1, disposed)
+        job.cancelAndJoin()
         assertEquals(1, disposed)
-        server.close()
-        connection.close()
+        server?.close()
+        assertNull(live.rpc)
     }
 }

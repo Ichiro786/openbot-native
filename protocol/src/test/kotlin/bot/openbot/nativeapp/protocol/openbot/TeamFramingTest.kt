@@ -19,7 +19,9 @@ class TeamFramingTest {
         assertThrows(ProtocolError::class.java) { TeamFraming.encode(element) }
     }
 
-    private val nonces = """"clientNonce":"c","hostNonce":"h""""
+    private val nonce = "c".repeat(43)
+    private val signature = "s".repeat(86)
+    private val nonces = """"clientNonce":"$nonce","hostNonce":"${"h".repeat(43)}""""
     private val transfer = """"transferId":"t""""
     private val file = """$transfer,"name":"a","mimeType":"text/plain","sha256":"digest""""
     private val request = """"requestId":"r","operation":"get","payload":null"""
@@ -28,10 +30,10 @@ class TeamFramingTest {
         roundTrip(wire("request", request))
         roundTrip(wire("response", """"requestId":"r","result":null"""))
         roundTrip(wire("response", """"requestId":"r","error":{"code":"busy","message":"wait","retryable":true,"status":503}"""))
-        roundTrip(wire("auth-init", """"ticket":"t","clientPublicKey":"k","clientNonce":"c","signature":"s""""))
-        roundTrip(wire("auth-ready", """$nonces,"signature":"s""""))
+        roundTrip(wire("auth-init", """"ticket":"t","clientPublicKey":"k","clientNonce":"$nonce","signature":"$signature""""))
+        roundTrip(wire("auth-ready", """$nonces,"signature":"$signature""""))
         roundTrip(wire("auth-complete", nonces))
-        roundTrip(wire("auth-complete", """$nonces,"compatibilityRequest":{"capabilities":["a"],"absent":[],"client":{"name":"mobile"}},"sync":[{"type":"sync-barrier","id":"b"}]"""))
+        roundTrip(wire("auth-complete", """$nonces,"compatibilityRequest":{"capabilities":["a"],"absent":[],"client":"phone"},"sync":[{"type":"sync-barrier","id":"b"}]"""))
         roundTrip(wire("auth-confirmed", nonces))
         roundTrip(wire("auth-confirmed", """$nonces,"compatibility":{"status":200,"body":null},"initialSyncAccepted":true"""))
     }
@@ -78,11 +80,15 @@ class TeamFramingTest {
             error.replace("true", "\"true\""), error.replace("}", ""","status":"503"}""")))
             reject(wire("response", """$id,"error":$bad"""))
         reject(wire("auth-ready", nonces))
-        reject(wire("auth-init", """"ticket":false,"clientPublicKey":"k","clientNonce":"c","signature":"s""""))
+        reject(wire("auth-ready", """$nonces,"signature":"too-short""""))
+        reject(wire("auth-complete", nonces.replace(nonce, "bad nonce")))
+        reject(wire("auth-confirmed", """$nonces,"compatibility":{"status":600,"body":null}"""))
+        reject(wire("auth-complete", """$nonces,"compatibilityRequest":{"capabilities":[""]}"""))
+        reject(wire("auth-init", """"ticket":false,"clientPublicKey":"k","clientNonce":"$nonce","signature":"$signature""""))
         for (bad in listOf("false", "null", "\"true\"", "1"))
             reject(wire("auth-confirmed", """$nonces,"initialSyncAccepted":$bad"""))
         reject(wire("auth-confirmed", """$nonces,"compatibility":{"status":200}"""))
-        for (bad in listOf("{}", """{"capabilities":[1]}""", """{"capabilities":[],"absent":null}"""))
+        for (bad in listOf("{}", """{"capabilities":[],"client":{}}""", """{"capabilities":[1]}""", """{"capabilities":[],"absent":null}"""))
             reject(wire("auth-complete", """$nonces,"compatibilityRequest":$bad"""))
         fun sync(count: Int) = wire("auth-complete", """$nonces,"compatibilityRequest":{"capabilities":[]},"sync":${List(count) { """{"type":"sync-barrier","id":"b"}""" }}""")
         roundTrip(sync(256))
