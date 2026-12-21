@@ -271,6 +271,7 @@ fun ChatBar(
     listening: () -> Boolean = { false },
     activeSpeakers: List<Bot> = emptyList(),
     roomWorking: Boolean = false,
+    openBot: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -302,7 +303,7 @@ fun ChatBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    bot.task?.title?.takeIf { it.isNotBlank() } ?: "New conversation", style = MaterialTheme.typography.bodyMedium,
+                    if (openBot) "Tasks" else bot.task?.title?.takeIf { it.isNotBlank() } ?: "New conversation", style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
@@ -342,8 +343,8 @@ fun ChatBar(
             IconButton(onClick = { menu = true }, modifier = Modifier.testTag("chat.more")) { Icon(Icons.Rounded.MoreVert, "More") }
             GlassDropdown(menu, { menu = false }, tag = "chat.menu") {
                 listOfNotNull(
-                    MenuAction("New conversation", Icons.Rounded.Add, "chat.new") { newTask() },
-                    MenuAction("Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
+                    if (openBot) null else MenuAction("New conversation", Icons.Rounded.Add, "chat.new") { newTask() },
+                    MenuAction(if (openBot) "Tasks" else "Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
                     MenuAction("Bot profile", Icons.Rounded.Person, "chat.menu.profile") { openProfile() },
                     openComputer?.let { MenuAction("Watch its computer", Icons.Rounded.Monitor, "chat.menu.computer") { it() } },
                     shareChat?.let { MenuAction("Share this conversation", Icons.Rounded.Share, "chat.menu.share") { it() } },

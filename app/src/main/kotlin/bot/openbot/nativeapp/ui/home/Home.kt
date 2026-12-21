@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
@@ -151,6 +152,7 @@ fun HomeScreen(
     createBot: () -> Unit,
     addPlace: () -> Unit,
     openProfile: (String) -> Unit = {},
+    createChannel: (String) -> Unit = {},
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val places by model.places.collectAsStateWithLifecycle()
@@ -166,7 +168,10 @@ fun HomeScreen(
     val haze = remember { HazeState() }
     val backdrop = LocalBackdrop.current
     val placeId = ws.saved.place.id
-    val layout by remember(placeId) { model.homeLayout(placeId) }.collectAsStateWithLifecycle(HomeLayout())
+    val savedLayout by remember(placeId) { model.homeLayout(placeId) }.collectAsStateWithLifecycle(HomeLayout())
+    val layout = if (ws.isOpenBot) savedLayout.copy(pinnedRooms = state.rooms.filter {
+        it.raw["pinned"] == JsonPrimitive(true)
+    }.map { it.id }.toSet()) else savedLayout
     val lists = remember(state.bots, state.rooms, layout) { homeLists(state, layout) }
     val anchors = LocalRowAnchors.current
     if (anchors != null && state.loaded) {
@@ -178,7 +183,9 @@ fun HomeScreen(
         home.pinnedRooms = layout.pinnedRooms
         home.pinnedCount = lists.pinned.size
         home.chatCount = lists.chats.size
-        home.pinRoom = { roomId, on -> model.saveHomeLayout(placeId, layout.pin(roomId, on)) }
+        home.pinRoom = { roomId, on ->
+            if (ws.isOpenBot) ws.pinChat("channel", roomId, on) else model.saveHomeLayout(placeId, layout.pin(roomId, on))
+        }
         home.openProfile = openProfile
     }
     val saveOrder = { order: List<String> ->
@@ -228,6 +235,17 @@ fun HomeScreen(
     val online = state.link is Link.Online
     LaunchedEffect(ws, online) { if (online) { ws.present(); model.pullFolderOrder(ws) } }
     var refreshing by remember { mutableStateOf(false) }
+    var showingHidden by remember(ws) { mutableStateOf(false) }
+    val hidden = remember(ws, state.bots) { if (ws.isOpenBot) state.bots.filter { it.hidden } else emptyList() }
+    if (showingHidden) GlassDialog("Hidden bots", { showingHidden = false },
+        confirm = DialogAction("Done") { showingHidden = false }, scrollBody = true) {
+        hidden.forEach { bot ->
+            TextButton(enabled = online, onClick = {
+                ws.setAgentHidden(bot.id, false)
+                showingHidden = false
+            }) { Text("Show ${bot.name}") }
+        }
+    }
     val pull = rememberPullToRefreshState()
     val tonal = preset == Preset.Tonal
     val ground = if (tonal && !LocalDusk.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
@@ -273,7 +291,7 @@ fun HomeScreen(
                 )
             }
             item { ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake) }
-            if (state.link is Link.Asleep || state.link is Link.Offline || state.link is Link.Limited || state.link is Link.Gone) item(key = "recovery") {
+            if (!(ws.isOpenBot && state.loaded) && (state.link is Link.Asleep || state.link is Link.Offline || state.link is Link.Limited || state.link is Link.Gone)) item(key = "recovery") {
                 val spec = recoverySpecFor(state.link, ws.saved.shown, ws::wake, ws::retry, addPlace)
                 if (spec != null) Column(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
@@ -309,10 +327,8 @@ fun HomeScreen(
             }
             if (!state.loaded) {
                 if (ws.isOpenBot && (state.link is Link.Connecting || state.link is Link.Syncing)) item {
-                    Empty(if (state.link is Link.Syncing) "Syncing bots and rooms" else "Connecting to OpenBot",
-                        state.connectionDetail ?: ws.saved.shown, Modifier.fillMaxWidth()) {
-                        TextButton(onClick = ws::retry) { Text("Retry connection") }
-                    }
+                    Text(state.connectionDetail ?: "Loading saved chats…", Modifier.padding(20.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else if (state.link is Link.Connecting || state.link is Link.Syncing || state.link is Link.Waking || online) item { Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
             } else {
                 val toggle: (String) -> Unit = { name -> scope.launch { model.settings.toggleFolderCollapsed(placeId, name) } }
@@ -324,6 +340,9 @@ fun HomeScreen(
                     Preset.Tonal -> tonalHome(state, tiles, chats, folders, collapsed, toggle, open, enter)
                     Preset.Amoled -> flatHome(FlatStyle.Pixel, state, tiles, chats, folders, collapsed, toggle, open, enter)
                     Preset.Ink -> flatHome(FlatStyle.Ink, state, tiles, chats, folders, collapsed, toggle, open, enter)
+                }
+                if (hidden.isNotEmpty() && group == null) item(key = "bots.hidden") {
+                    TextButton(onClick = { showingHidden = true }) { Text("Hidden bots · ${hidden.size}") }
                 }
                 if (ws.isOpenBot && state.bots.isEmpty() && state.rooms.isEmpty()) {
                     if (online && warning == null) item(key = "bots.empty") {
@@ -361,7 +380,10 @@ fun HomeScreen(
         DeleteFolderDialog(ws, name) { home.deletingFolder = null }
     }
     home.newRoom?.let { chosen ->
-        NewRoomSheet(ws, state.bots.filter { !it.hidden }, chosen, onDismiss = { home.newRoom = null }) { room ->
+        if (ws.isOpenBot) LaunchedEffect(ws, chosen) {
+            home.newRoom = null
+            createChannel(chosen.joinToString(","))
+        } else NewRoomSheet(ws, state.bots.filter { !it.hidden }, chosen, onDismiss = { home.newRoom = null }) { room ->
             home.newRoom = null
             openRoom(room.id)
         }
@@ -390,12 +412,15 @@ fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
                 ws.patchBot(bot.id, buildJsonObject { put("pinned", JsonPrimitive(!bot.pinned)) })
             },
             MenuAction(if (bot.unread) "Mark as read" else "Mark as unread", if (bot.unread) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread, "home.bot.unread") {
-                if (bot.unread) ws.act { it.markRead(bot.id, null, bot.threadId) }
+                if (bot.unread) ws.markRead(bot.id, null, bot.threadId)
                 else ws.patchBot(bot.id, buildJsonObject { put("unread", JsonPrimitive(true)) })
             },
             reorderAction(home, bot.pinned, "home.bot.reorder"),
             if (!bot.pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.bot.select") { home.toggle(HomeLayout.botKey(bot.id)) } else null,
             MenuAction("Move to folder", Icons.Rounded.Folder, "home.bot.folder") { home.moving = listOf(bot) },
+            if (ws.isOpenBot && ws.integrations.value?.absent?.contains("agent-hidden-v1") == false)
+                MenuAction("Hide on server", Icons.Rounded.VisibilityOff, "home.bot.hide") { ws.setAgentHidden(bot.id, true) }
+            else null,
             MenuAction("Open profile", Icons.Rounded.Person, "home.bot.profile") { home.openProfile(bot.id) },
             MenuAction("Copy desktop link", Icons.AutoMirrored.Rounded.OpenInNew, "home.bot.desktop") {
                 val cm = context.getSystemService(ClipboardManager::class.java)
@@ -427,7 +452,7 @@ fun RoomMenu(room: Room, expanded: Boolean, onDismiss: () -> Unit) {
         val ws = model.workspace.value ?: return@GlassDropdown emptyList()
         listOfNotNull(
             MenuAction(if (pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.room.pin") { home.pinRoom(room.id, !pinned) },
-            if (room.unread) MenuAction("Mark as read", Icons.Rounded.MarkChatRead, "home.room.read") { ws.act { it.markRead(null, room.id, room.threadId) } } else null,
+            if (room.unread) MenuAction("Mark as read", Icons.Rounded.MarkChatRead, "home.room.read") { ws.markRead(null, room.id, room.threadId) } else null,
             reorderAction(home, pinned, "home.room.reorder"),
             if (!pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.room.select") { home.toggle("${HomeLayout.ROOM}${room.id}") } else null,
         )

@@ -90,7 +90,11 @@ class SyncStoreTest {
         session.apply(Event(7, Barrier("recover")))
         assertFalse(state.value.needsResync)
         assertEquals("older", state.value.chats.values.single().olderCursor)
-        session.apply(Event(8, Unavailable(log.log)))
+        session.apply(Event(8, Unavailable(state.value.chats.keys.single().metaName)))
+        assertTrue(state.value.chats.isEmpty())
+        session.apply(Event(9, log.copy(reset = true)))
+        assertTrue(state.value.chats.isEmpty())
+        session.apply(Event(10, Unavailable(log.log)))
         assertTrue(state.value.chats.isEmpty())
     }
 

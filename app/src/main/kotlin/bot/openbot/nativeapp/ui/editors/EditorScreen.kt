@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import bot.openbot.nativeapp.data.Link
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.ui.common.*
 import io.github.ichiro786.openbotnative.data.openbot.*
@@ -29,6 +28,7 @@ private fun problem(e: Exception) = when {
 
 internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit, val navigate: (String) -> Unit,
     val reload: () -> Unit, private val scope: CoroutineScope, private val haptic: (Int) -> Unit) {
+    var updates by mutableLongStateOf(0L)
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var confirm by mutableStateOf<Pair<String, () -> Unit>?>(null)
@@ -69,7 +69,7 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
     @Composable
     fun <T : Any> load(read: suspend Editors.() -> T, show: @Composable (T) -> Unit) {
         var value by remember { mutableStateOf<T?>(null) }
-        LaunchedEffect(Unit) {
+        LaunchedEffect(updates) {
             try {
                 value = api.read()
             } catch (e: CancellationException) {
@@ -87,7 +87,8 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
 internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child: String,
     back: () -> Unit, navigate: (String) -> Unit) {
     val original = remember { workspace }
-    val online = workspace?.state?.collectAsStateWithLifecycle()?.value?.link is Link.Online
+    val peer = workspace?.integrations?.collectAsStateWithLifecycle()?.value
+    val updates = workspace?.integrationRevision?.collectAsStateWithLifecycle()?.value
     var revision by remember { mutableIntStateOf(0) }
     val form = remember(original, page, id, revision) { AgentForm() }
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
@@ -99,18 +100,18 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
         GlassTopBar(title, back, subtitle = workspace?.saved?.shown)
         if (original == null || original !== workspace || !original.isOpenBot) {
             Empty("Workspace changed","Reopen this editor from the active OpenBot workspace.")
-        } else if (!online) {
-            Empty("Offline","Reconnect to load live settings.",action = {
+        } else if (peer == null) {
+            Empty("Waiting for OpenBot","Live settings load when the server connects.",action = {
                 TextButton(onClick = { original.retry() }) { Text("Reconnect") }
             })
-        } else key(original,page,id,child,revision) {
+        } else key(original,peer,page,id,child,revision) {
             val scope = rememberCoroutineScope()
             val haptic = rememberHaptic()
             var panel by remember { mutableStateOf<Panel?>(null) }
             var failure by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(Unit) {
                 try {
-                    panel = Panel(original.editors(),form,back,navigate,{ revision++ },scope,haptic)
+                    panel = Panel(peer.editors(),form,back,navigate,{ revision++ },scope,haptic)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -118,6 +119,10 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                 }
             }
             val ui = panel
+            // Keep the original expected content/revision for forms with conflict checks.
+            if (ui != null && page in setOf("library", "calendar", "workflows", "agent-routines", "channel-routines",
+                    "editors", "dashboard", "usage", "models", "backups", "runs", "run", "tables", "memories", "channel-folders"))
+                SideEffect { ui.updates = updates ?: 0L }
             val message = failure ?: ui?.error
             if (message != null) SettingRow(message,"Tap to reload and discard local edits",onClick = { revision++ })
             if (ui == null) {

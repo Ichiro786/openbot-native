@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
@@ -149,6 +150,7 @@ import bot.openbot.nativeapp.protocol.documentExportBytes
 import bot.openbot.nativeapp.protocol.documentFileName
 import bot.openbot.nativeapp.protocol.safeArtifactUrl
 import bot.openbot.nativeapp.protocol.str
+import bot.openbot.nativeapp.protocol.long
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
@@ -157,6 +159,10 @@ import androidx.compose.material3.OutlinedTextField
 import bot.openbot.nativeapp.ui.LocalSnackbar
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.common.GlassSheet
+import bot.openbot.nativeapp.ui.common.SettingRow
+import io.github.ichiro786.openbotnative.data.openbot.MessagePin
+import io.github.ichiro786.openbotnative.data.openbot.messagePins
+import io.github.ichiro786.openbotnative.data.openbot.integrationError
 import bot.openbot.nativeapp.ui.common.ConnectionBanner
 import bot.openbot.nativeapp.ui.common.Empty
 import bot.openbot.nativeapp.ui.common.GlassIconButton
@@ -266,8 +272,10 @@ fun ChatScreen(
         onDispose { ws.leaveChat(threadId) }
     }
     LaunchedEffect(ws, threadId, online) { ws.present(threadId) }
-    LaunchedEffect(threadId, unread, online) {
-        if (unread && online) ws.act { it.markRead(bot?.id, room?.id, threadId) }
+    val through = if (ws.isOpenBot) messages?.lastOrNull { it.card == null && !it.id.startsWith(Workspace.LOCAL) } else null
+    LaunchedEffect(ws, threadId, unread, online, through?.id) {
+        if (unread && online && (!ws.isOpenBot || through != null))
+            ws.markRead(bot?.id, room?.id, threadId, through?.id, through?.raw?.long("sequence"))
     }
 
     Conversation(model, ws, state, bot, room?.name, room?.memberIds.orEmpty(), threadId, messages, composer, focusMessage, onBack, openProfile, openBrowser, openPlugin, openMcp, openDesktop, openCall, openProviders, openBotChat, openComputer, openArtifact, openThread)
@@ -393,13 +401,29 @@ private fun Conversation(
     }
     var held by remember { mutableStateOf<Pair<Message, Rect>?>(null) }
     var selecting by remember { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf<Message?>(null) }
+    var deleting by remember(ws, threadId) { mutableStateOf<Message?>(null) }
     var focus by remember(threadId) { mutableStateOf<Pair<String, Int>?>(null) }
     LaunchedEffect(threadId, focusMessage) {
         if (focusMessage != null) focus = focusMessage to ((focus?.second ?: 0) + 1)
     }
     val places = remember(threadId) { HashMap<String, LayoutCoordinates>() }
-    val pinnedId = bot?.pinnedMessageId ?: room?.pinnedMessageId
+    val peer by ws.integrations.collectAsStateWithLifecycle()
+    val revision by ws.integrationRevision.collectAsStateWithLifecycle()
+    var pins by remember(peer, threadId) { mutableStateOf<List<MessagePin>?>(null) }
+    var showPins by remember(peer, threadId) { mutableStateOf(false) }
+    LaunchedEffect(peer, revision, threadId) {
+        val session = peer ?: return@LaunchedEffect
+        if (bot == null || "message-pins-v1" in session.absent) return@LaunchedEffect
+        try { pins = session.messagePins(bot.id) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { pins = null; snackbar.showSnackbar(integrationError(e)) }
+    }
+    val pinnedId = pins?.firstOrNull()?.id ?: bot?.pinnedMessageId ?: room?.pinnedMessageId
+    fun unpin(id: String?) {
+        if (ws.isOpenBot && bot != null && id != null) ws.pinMessage(bot.id, id, false)
+        else if (!ws.isOpenBot) ws.pin(bot?.id, roomId, threadId, null)
+    }
+    val canReact = online && (!ws.isOpenBot || bot != null)
     // LazyColumn reads padding during measurement, so composer resizing needn't recompose the chat.
     var headerHeight by remember { mutableIntStateOf(0) }
     val topPad = if (headerHeight == 0) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 84.dp
@@ -660,7 +684,7 @@ private fun Conversation(
                             highlighted = highlighted == message.id,
                             revealFrom = if (isNew && !message.isUser && takesOver > 0) takesOver else null,
                             held = held?.first?.id == message.id,
-                            onReact = if (online && !message.id.startsWith(Workspace.LOCAL)) { emoji -> haptic(Haptic.CONFIRM); ws.react(threadId, message, emoji) } else null,
+                            onReact = if (canReact && !message.id.startsWith(Workspace.LOCAL)) { emoji -> haptic(Haptic.CONFIRM); ws.react(threadId, message, emoji) } else null,
                             places = places,
                             quoted = quoted,
                             onJumpToQuote = { id -> focus = id to (focus?.second ?: 0) + 1 },
@@ -717,7 +741,8 @@ private fun Conversation(
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { headerHeight = it.height }) {
             ChatBar(
                 LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
-                openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer,
+                openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer.takeUnless { ws.isOpenBot },
+                openBot = ws.isOpenBot,
                 shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },
                 scrolledUnder = { scrolledUnder },
                 activeSpeakers = room?.speakers.orEmpty().distinct().mapNotNull { id -> memberBots.find { it.id == id } },
@@ -727,9 +752,9 @@ private fun Conversation(
             ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = if (still) EnterTransition.None else fadeIn() + expandVertically(), exit = if (still) ExitTransition.None else fadeOut() + shrinkVertically()) {
                 PinnedBar(
-                    pinned?.let { splitAttachments(it.text).text } ?: "Pinned message",
-                    onOpen = { pinnedId?.let { id -> focus = id to (focus?.second ?: 0) + 1 } },
-                    onUnpin = if (online) { { haptic(Haptic.TAP); ws.pin(bot?.id, roomId, threadId, null) } } else null,
+                    pins?.firstOrNull()?.text ?: pinned?.let { splitAttachments(it.text).text } ?: "Pinned message",
+                    onOpen = { if (ws.isOpenBot) showPins = true else pinnedId?.let { id -> focus = id to (focus?.second ?: 0) + 1 } },
+                    onUnpin = if (online) { { haptic(Haptic.TAP); unpin(pinnedId) } } else null,
                 )
             }
             room?.let { BulletinBar(it.id, it.bulletin) }
@@ -781,10 +806,10 @@ private fun Conversation(
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
             SlashCommandPopup(
-                composer = composer,
+                composer = composer, openBot = ws.isOpenBot,
                 onCommand = { name ->
                     when (name) {
-                        "/new" -> bot?.let { ws.newTask(it.id) }
+                        "/new" -> if (ws.isOpenBot) tasksOpen = true else bot?.let { ws.newTask(it.id) }
                         "/model" -> if (bot != null) modelOpen = true
                         "/find" -> findOpen = true
                         "/copy" -> {
@@ -807,7 +832,7 @@ private fun Conversation(
                 model = bot?.model,
                 instances = instances,
                 onModel = if (bot != null) ({ modelOpen = true }) else null,
-                onCall = if (bot != null && voiceReady) ({ openCall(threadId) }) else null,
+                onCall = if (!ws.isOpenBot && bot != null && voiceReady) ({ openCall(threadId) }) else null,
                 messages = messages,
                 referencesOffered = wsConfig.referencesOffered,
                 referencesFiles = wsConfig.referencesFiles,
@@ -819,7 +844,14 @@ private fun Conversation(
             val full = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
             val local = message.id.startsWith(Workspace.LOCAL)
             val lastBotText = remember(messages) { messages?.lastOrNull { !it.isUser && it.kind == "text" && it.text.isNotBlank() }?.id }
-            val acts = actsFor(message, split.text, botChat = bot != null, lastBotText = lastBotText, busy = working, pinnedId = pinnedId, online = online)
+            val pin = if (ws.isOpenBot) pins?.find { it.id == message.id }?.id else pinnedId
+            val acts = actsFor(message, split.text, botChat = bot != null, lastBotText = lastBotText,
+                busy = working, pinnedId = pin, online = online).toMutableList()
+            if (ws.isOpenBot) {
+                acts.removeAll(listOf(Act.Edit, Act.Regenerate, Act.Branch, Act.DeleteDown, Act.Report))
+                if (pins == null) acts.remove(Act.Pin)
+                if (online && !local && peer?.absent?.contains("message-delete-v1") == false) acts.add(Act.DeleteDown)
+            }
             fun copy(text: String, what: String) { clipboard.setText(AnnotatedString(text)); scope.launch { snackbar.showSnackbar("$what copied") } }
             fun run(act: Act) {
                 when (act) {
@@ -831,8 +863,9 @@ private fun Conversation(
                     Act.Regenerate -> if (bot != null) lastUserBefore(messages.orEmpty(), message)?.let { ws.regenerate(bot.id, threadId, it) }
                     Act.Edit -> composer.startEdit(message)
                     Act.DeleteDown -> deleting = message
-                    Act.Pin -> ws.pin(bot?.id, roomId, threadId, message.id)
-                    Act.Unpin -> ws.pin(bot?.id, roomId, threadId, null)
+                    Act.Pin -> if (ws.isOpenBot && bot != null) ws.pinMessage(bot.id, message.id, true)
+                        else ws.pin(bot?.id, roomId, threadId, message.id)
+                    Act.Unpin -> unpin(message.id)
                     Act.Branch -> {
                         val target = bot?.id ?: message.from ?: composer.replyTo?.from
                         if (target != null) scope.launch {
@@ -852,6 +885,13 @@ private fun Conversation(
             val links = remember(full) { linksIn(full) }
             val code = remember(full) { codeIn(full) }
             val contextual = buildList {
+                if (online && !local && bot != null && !message.isUser &&
+                    peer?.absent?.contains("conversation-unread-from-v1") == false) {
+                    add(MenuItem("Mark unread from here", Icons.Rounded.MarkChatUnread, "message.unread") {
+                        onBack()
+                        ws.markUnreadFrom(bot.id, message.id)
+                    })
+                }
                 links.take(3).forEach { link ->
                     val host = Uri.parse(link).host?.removePrefix("www.") ?: "link"
                     add(MenuItem("Open $host", MenuIcons.open, "link.open") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } })
@@ -861,15 +901,15 @@ private fun Conversation(
                     add(MenuItem("Share link", Icons.Rounded.Share, "link.share") { shareText(context, links[0]) })
                 } else if (links.size > 1) add(MenuItem("Copy links", MenuIcons.link, "link.copy") { copy(links.joinToString("\n"), "Links") })
                 if (code.isNotEmpty()) add(MenuItem(if (code.size == 1) "Copy code" else "Copy all code", MenuIcons.code, "code.copy") { copy(code.joinToString("\n\n"), "Code") })
-                split.images.take(2).forEach { image -> add(MenuItem("Open image", Icons.Rounded.Image, "image.open") { viewing = image.path }) }
-                if (!local) split.files.take(3).forEach { file -> add(MenuItem("Save ${file.name}", MenuIcons.save, "file.save") { pendingSave = PendingSave.Attachment(message, file); save.launch(file.name) }) }
+                if (!ws.isOpenBot) split.images.take(2).forEach { image -> add(MenuItem("Open image", Icons.Rounded.Image, "image.open") { viewing = image.path }) }
+                if (!ws.isOpenBot && !local) split.files.take(3).forEach { file -> add(MenuItem("Save ${file.name}", MenuIcons.save, "file.save") { pendingSave = PendingSave.Attachment(message, file); save.launch(file.name) }) }
             }
             val reading = reader.speaking == message.id
-            fun item(act: Act) = MenuItem(if (act == Act.ReadAloud && reading) "Stop reading" else act.label, act.icon(reading), act.name, act == Act.DeleteDown || act == Act.Report) { run(act) }
+            fun item(act: Act) = MenuItem(if (act == Act.DeleteDown && ws.isOpenBot) "Delete message" else if (act == Act.ReadAloud && reading) "Stop reading" else act.label, act.icon(reading), act.name, act == Act.DeleteDown || act == Act.Report) { run(act) }
             MessageMenu(
                 Held(message.id, at),
                 mine = message.isUser,
-                reactions = if (online && !local) message.mine else null,
+                reactions = if (canReact && !local) message.mine else null,
                 groups = listOf(contextual, acts.filter { it != Act.DeleteDown && it != Act.Report }.map(::item), acts.filter { it == Act.DeleteDown || it == Act.Report }.map(::item)),
                 onReact = { emoji -> ws.react(threadId, message, emoji) },
                 onDismiss = { held = null },
@@ -896,17 +936,32 @@ private fun Conversation(
         }
         selecting?.let { text -> SelectTextPage(text) { selecting = null } }
         if (computerOpen && bot != null) ComputerSheet(bot, cloudHome, onDismiss = { computerOpen = false }, watchBrowser = { openBrowser(threadId, null) }, watchDesktop = openDesktop)
-        if (tasksOpen && bot != null) TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
+        if (tasksOpen && bot != null) {
+            if (ws.isOpenBot) androidx.compose.runtime.key(peer, bot.id) {
+                OpenBotTasks(peer, bot.id) { tasksOpen = false }
+            } else TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
+        }
         if (modelOpen && bot != null) ModelSheet(ws, bot, threadId, onDismiss = { modelOpen = false }, settings = model.settings, onManageProviders = openProviders)
-        PinsDrawer(
+        if (showPins) GlassSheet({ showPins = false }, tag = "chat.messagePins") { sheet ->
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                items(pins.orEmpty()) { pin ->
+                    SettingRow(pin.text.ifBlank { "Pinned message" }, onClick = {
+                        sheet.close { focus = pin.id to ((focus?.second ?: 0) + 1) }
+                    }) {
+                        TextButton({ unpin(pin.id) }, enabled = online) { Text("Unpin") }
+                    }
+                }
+            }
+        }
+        if (!ws.isOpenBot) PinsDrawer(
             open = pinsOpen, onOpen = { haptic(Haptic.TAP); pinsOpen = true }, onClose = { pinsOpen = false },
             pinned = pinned, pinnedAuthor = pinAuthor(pinned, memberNameMap, bot?.name), bulletin = room?.bulletin.orEmpty(),
             onJump = { id -> focus = id to (focus?.second ?: 0) + 1 },
-            onUnpin = if (online && pinnedId != null) { { haptic(Haptic.TAP); ws.pin(bot?.id, roomId, threadId, null) } } else null,
+            onUnpin = if (online && pinnedId != null) { { haptic(Haptic.TAP); unpin(pinnedId) } } else null,
         )
         if (roomOpen && room != null) {
             val full by ws.state.collectAsStateWithLifecycle()
-            RoomSheet(ws, room, memberBots, canEdit = ws.saved.place.admin, onDismiss = { roomOpen = false },
+            RoomSheet(ws, room, memberBots, canEdit = !ws.isOpenBot && ws.saved.place.admin, onDismiss = { roomOpen = false },
                 allBots = full.bots.filterNot { it.hidden }, onDeleted = { roomOpen = false; onBack() })
         }
     }
@@ -914,10 +969,15 @@ private fun Conversation(
 
     deleting?.let { message ->
         GlassDialog(
-            "Delete from here down?",
-            "This message and everything after it leave the chat, and the bot won't see them when it next replies.",
+            if (ws.isOpenBot) "Delete this message?" else "Delete from here down?",
+            if (ws.isOpenBot) "Only this message will be deleted from the server." else "This message and everything after it leave the chat, and the bot won't see them when it next replies.",
             onDismiss = { deleting = null },
-            confirm = DialogAction("Delete", "delete.confirm", destructive = true) { bot?.let { ws.truncate(it.id, threadId, message) }; haptic(Haptic.CONFIRM); deleting = null },
+            confirm = DialogAction("Delete", "delete.confirm", destructive = true) {
+                if (ws.isOpenBot) ws.removeMessage(bot?.id, roomId, message.id)
+                else bot?.let { ws.truncate(it.id, threadId, message) }
+                haptic(Haptic.CONFIRM)
+                deleting = null
+            },
             dismiss = DialogAction("Cancel") { deleting = null },
             tag = "delete",
         )
@@ -926,8 +986,8 @@ private fun Conversation(
 }
 
 @Composable
-private fun SlashCommandPopup(composer: ComposerState, onCommand: (String) -> Unit) {
-    val slashMatches = remember(composer.text.text) { SlashCommands.match(composer.text.text) }
+private fun SlashCommandPopup(composer: ComposerState, openBot: Boolean, onCommand: (String) -> Unit) {
+    val slashMatches = remember(composer.text.text, openBot) { SlashCommands.match(composer.text.text).filterNot { openBot && it.name == "/call" } }
     if (slashMatches.isEmpty()) return
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)

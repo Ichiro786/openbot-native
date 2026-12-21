@@ -242,4 +242,23 @@ class EditorsTest {
         assertEquals(ModelChoice("pi", "local/a"), groups.getValue("custom-endpoint").single())
         assertEquals(ModelChoice("pi", "b"), groups.getValue("pi").single())
     }
+
+    @Test fun libraryMutationsUseFolderSnapshotsAndScopeFileDeletion() = runBlocking {
+        val api = open()
+        reply = """{"revision":1,"folders":[],"placement":{}}"""
+        api.createLibraryFolder("a","Reports",null)
+        assertEquals("create", body.string("type"))
+        assertEquals("a", body.string("agentId"))
+        api.moveLibraryFolder("f",null)
+        checkCall("/v1/library-folders/actions", body = """{"type":"move","folderId":"f","parentId":null,"beforeFolderId":null}""")
+        api.placeLibraryFile("file:1","f")
+        checkCall("/v1/library-folders/actions", body = """{"type":"place","fileIds":["file:1"],"folderId":"f"}""")
+        api.deleteLibraryFolder("f")
+        checkCall("/v1/library-folders/actions", body = """{"type":"delete","folderId":"f"}""")
+        reply = "{}"
+        api.deleteLibraryFile("file:1")
+        checkCall("/v1/storage/delete-file", body = """{"fileId":"file:1"}""")
+        assertTrue(runCatching { open("storage-v1").deleteLibraryFile("f") }.isFailure)
+        assertEquals(5, calls.size)
+    }
 }

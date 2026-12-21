@@ -88,6 +88,10 @@ class MainActivity : ComponentActivity() {
         when (intent.action) {
             Intent.ACTION_VIEW -> {
                 // Keep the legacy parser and QR payloads internal to the copied shell.
+                if (intent.dataString?.let { bot.openbot.nativeapp.ui.settings.receiveMessagingReturn(it) } == true) {
+                    intent.data = null
+                    return
+                }
                 val link = intent.dataString?.replaceFirst(Regex("^openbot-native:"), "duskbot:")
                 if (link != null) { model.handleLink(link, external = true); intent.data = null }
                 else runCatching { intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) }.getOrNull()?.let {

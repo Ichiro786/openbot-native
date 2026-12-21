@@ -120,6 +120,8 @@ private fun SignedIn(model: AppModel, account: AccountState) {
             }
         }
         if (model.openBotActive) {
+            val workspace by model.workspace.collectAsStateWithLifecycle()
+            workspace?.takeIf { it.isOpenBot }?.let { OpenBotAccount(model, it, profile.name.orEmpty()) }
             SectionLabel("This phone")
             SettingRow("Sign out", "Remove this OpenBot server session from this phone", Icons.AutoMirrored.Rounded.Logout, onClick = { leaving = true })
         } else {

@@ -217,7 +217,7 @@ internal fun Panel.channel(id: String, preselect: String) {
             action("Restore ${initial.name}",close=true) { archive(id,false) }
         } else {
             val draft = identityFields(initial,true,true)
-            val original = if (creating) agents.map { it.string("id") }.filter { it == preselect }
+            val original = if (creating) agents.map { it.string("id") }.filter { it in preselect.split(",") }
                 else channel.rows("members").map { it.string("agentId") }
             var members by remember { mutableStateOf(original) }
             var lead by remember { mutableStateOf(channel.text("leadAgentId") ?: members.firstOrNull()) }

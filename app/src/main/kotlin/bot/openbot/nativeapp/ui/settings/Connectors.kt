@@ -94,6 +94,9 @@ import kotlinx.serialization.json.JsonObject
 fun ConnectorsScreen(model: AppModel, onBack: () -> Unit, openPhoneApps: () -> Unit, openChatApps: (String) -> Unit, openPlugins: () -> Unit, openPhones: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace
+    if (ws?.isOpenBot == true) return OpenBotAppPage(ws, "Connectors", onBack) {
+        OpenBotConnectors(it, openPhoneApps, openChatApps, openPlugins)
+    }
     val phone by model.phone.state.collectAsStateWithLifecycle()
     val state = ws?.state?.collectAsStateWithLifecycle()
     val bots = state?.value?.bots.orEmpty()
@@ -138,6 +141,11 @@ fun PhoneAppsScreen(model: AppModel, onBack: () -> Unit) {
     val bridge = model.phone
     val state by bridge.state.collectAsStateWithLifecycle()
     val workspace by model.workspace.collectAsStateWithLifecycle()
+    workspace?.takeIf { it.isOpenBot }?.let {
+        return OpenBotAppPage(it, "Phone apps", onBack) {
+            Empty("Phone apps unavailable", "OpenBot does not offer this phone’s calendar, contacts, location or messaging apps to bots. Manage messaging accounts in Connectors.")
+        }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var pending by remember { mutableStateOf<String?>(null) }
@@ -305,6 +313,9 @@ fun PreparedMessagePrompt(model: AppModel) {
 fun ChatAppsScreen(model: AppModel, botId: String, onBack: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
+    if (ws.isOpenBot) return OpenBotAppPage(ws, "Connect accounts", onBack) {
+        OpenBotChatApps(it, botId)
+    }
     val state by ws.state.collectAsStateWithLifecycle()
     val bot = state.bots.firstOrNull { it.id == botId }
     val snackbar = LocalSnackbar.current

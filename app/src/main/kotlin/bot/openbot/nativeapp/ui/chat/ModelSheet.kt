@@ -51,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,12 +82,19 @@ import bot.openbot.nativeapp.protocol.ReasoningControl
 import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.ui.LocalSnackbar
 import bot.openbot.nativeapp.ui.common.GlassSheet
+import bot.openbot.nativeapp.ui.common.DialogAction
+import bot.openbot.nativeapp.ui.common.GlassDialog
+import io.github.ichiro786.openbotnative.data.openbot.IntegrationSession
+import io.github.ichiro786.openbotnative.data.openbot.ModelChoice
+import io.github.ichiro786.openbotnative.data.openbot.integrationError
+import io.github.ichiro786.openbotnative.data.openbot.text
 import bot.openbot.nativeapp.ui.common.Haptic
 import bot.openbot.nativeapp.ui.common.LoadingIndicator
 import bot.openbot.nativeapp.ui.common.rememberHaptic
 import bot.openbot.nativeapp.ui.theme.LocalDusk
 import bot.openbot.nativeapp.ui.theme.glass
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -178,6 +186,12 @@ fun ModelSheet(
     settings: Settings? = null,
     onManageProviders: (() -> Unit)? = null,
 ) {
+    if (ws.isOpenBot) {
+        val session by ws.integrations.collectAsStateWithLifecycle()
+        val revision by ws.integrationRevision.collectAsStateWithLifecycle()
+        key(ws, session, bot.id) { OpenBotModelSheet(session, revision, bot.id, onDismiss, onManageProviders) }
+        return
+    }
     val snackbar = LocalSnackbar.current
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
@@ -803,5 +817,88 @@ private fun ModelRow(
             }
         }
         if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = scheme.primary)
+    }
+}
+
+// OpenBot changes the agent runtime, which can be queued while a turn is running.
+@Composable
+internal fun OpenBotModelSheet(session: IntegrationSession?, revision: Long, id: String, onDismiss: () -> Unit,
+    onManageProviders: (() -> Unit)?) {
+    var reload by remember { mutableIntStateOf(0) }
+    var search by remember { mutableStateOf("") }
+    var options by remember(revision, reload) { mutableStateOf<List<ModelChoice>?>(null) }
+    var current by remember(revision, reload) { mutableStateOf<ModelChoice?>(null) }
+    var queued by remember(revision, reload) { mutableStateOf(false) }
+    var selected by remember(revision, reload) { mutableStateOf<ModelChoice?>(null) }
+    var error by remember(revision, reload) { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(revision, reload) {
+        if (session == null) return@LaunchedEffect
+        try {
+            val api = session.editors()
+            val models = kotlinx.coroutines.coroutineScope {
+                val choices = async { api.models() }
+                val agent = api.agents().single { it.text("id") == id }
+                val pending = agent["pendingRuntime"] as? JsonObject
+                val runtime = pending ?: agent
+                current = ModelChoice(runtime.text("provider").orEmpty(), runtime.text("model").orEmpty())
+                queued = pending != null
+                choices.await()
+            }
+            options = models
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = integrationError(e) }
+    }
+
+    GlassSheet(onDismiss, tag = "model.sheet") { sheet ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Bot model", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { reload++ }, enabled = session != null && !saving,
+                modifier = Modifier.testTag("model.refresh")) { Text("Refresh") }
+            if (onManageProviders != null) TextButton(onClick = { sheet.close { onManageProviders() } },
+                enabled = !saving, modifier = Modifier.testTag("model.manageProviders")) { Text("Providers") }
+        }
+        error?.let { Text(it, Modifier.padding(18.dp), color = MaterialTheme.colorScheme.error) }
+        val all = options
+        when {
+            session == null -> SettingRow("Reconnect to OpenBot to choose a model.")
+            all == null -> if (error == null) LoadingIndicator()
+            all.isEmpty() -> SettingRow("No available models", "Check the provider settings on the server.")
+            else -> {
+                val filtered = remember(all, search) {
+                    all.filter { it.provider.contains(search.trim(), true) || it.model.contains(search.trim(), true) }
+                }
+                current?.let { SettingRow(if (queued) "Queued model" else "Current model", "${it.provider} · ${it.model}") }
+                SearchField(search, { search = it }, LocalDusk.current.dark, Modifier.padding(horizontal = 18.dp))
+                if (saving) LoadingIndicator()
+                if (filtered.isEmpty()) SettingRow("No matching models")
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp).imePadding()) {
+                    items(filtered) { choice ->
+                        val active = choice.provider == current?.provider && choice.model == current?.model
+                        SettingRow(choice.model, choice.provider, providerIconFor(choice.provider, null),
+                            if (active || saving) null else ({ selected = choice }), Modifier.testTag("model.pick.${choice.model}")) {
+                            if (active) Icon(Icons.Rounded.Check, "Selected")
+                        }
+                    }
+                }
+                selected?.let { choice ->
+                    GlassDialog("Change bot model?", "Use ${choice.provider} · ${choice.model} for this bot. OpenBot may queue this change.",
+                        onDismiss = { selected = null },
+                        confirm = DialogAction("Apply", "model.confirm") {
+                            selected = null
+                            saving = true
+                            error = null
+                            scope.launch {
+                                try {
+                                    session.editors().setModel(id, choice)
+                                    sheet.close {}
+                                } catch (e: CancellationException) { throw e }
+                                catch (e: Exception) { error = integrationError(e); saving = false }
+                            }
+                        }, dismiss = DialogAction("Cancel") { selected = null })
+                }
+            }
+        }
     }
 }

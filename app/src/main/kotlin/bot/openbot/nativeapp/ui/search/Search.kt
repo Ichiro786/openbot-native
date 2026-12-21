@@ -1,5 +1,7 @@
 package bot.openbot.nativeapp.ui.search
 
+import io.github.ichiro786.openbotnative.data.openbot.searchMessages
+import io.github.ichiro786.openbotnative.data.openbot.integrationError
 import bot.openbot.nativeapp.ui.theme.tint
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -97,26 +99,31 @@ fun SearchScreen(
     val state by ws.state.collectAsStateWithLifecycle()
     val recentIds by remember(ws.saved.place.id) { model.settings.recentBots(ws.saved.place.id) }.collectAsStateWithLifecycle(emptyList())
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<Results>(Results.Idle) }
+    val session by ws.integrations.collectAsStateWithLifecycle()
+    var results by remember(ws) { mutableStateOf<Results>(Results.Idle) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val highlight = MaterialTheme.colorScheme.primary
 
     LaunchedEffect(Unit) { focus.requestFocus() }
-    LaunchedEffect(query) {
+    val names = remember(ws, state.bots) { state.bots.associate { it.id to it.name } }
+    LaunchedEffect(ws, session, query, names) {
         val q = query.trim()
         if (q.length < 2) { results = Results.Idle; return@LaunchedEffect }
         delay(280)
         results = Results.Searching
         results = try {
-            val client = ws.client ?: throw IllegalStateException("${ws.saved.shown} isn't connected")
-            Results.Found(q, client.search(q))
+            if (ws.isOpenBot) {
+                val peer = session
+                if (peer == null) Results.Failed("Message search will resume when OpenBot reconnects.")
+                else Results.Found(q, peer.searchMessages(q, names))
+            } else Results.Found(q, checkNotNull(ws.client).search(q))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: HttpError) {
             Results.Failed("Search isn't available here (${e.status})")
         } catch (e: Exception) {
-            Results.Failed(e.message ?: "Search failed")
+            Results.Failed(if (ws.isOpenBot) integrationError(e) else e.message ?: "Search failed")
         }
     }
 
