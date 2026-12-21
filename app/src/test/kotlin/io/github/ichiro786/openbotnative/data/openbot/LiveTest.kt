@@ -260,7 +260,7 @@ class LiveTest {
         val writes = mutableListOf<SyncFrame>()
         val live = LiveSync(ServerKey("a", "h"))
         live.authenticated(OpenBotRpc { _, _, _ ->
-            json("""{"status":200,"body":{"protocol":{"minimum":10,"maximum":10},"absent":["channel-chats-v1","sidebar-pins-v1"],"capabilities":["capability-baseline-v1","sync-v1","sync-log-meta-v1"]}}""")
+            json("""{"status":200,"body":{"protocol":{"minimum":10,"maximum":10},"absent":["channel-chats-v1","sidebar-pins-v1","conversation-unread","agent-hidden-v1"],"capabilities":["capability-baseline-v1","sync-v1","sync-log-meta-v1"]}}""")
         }) { writes += it }
         assertEquals(1, writes.count { it is Control && it.message is Subscribe })
         live.event(Event(1, Changes(SyncNames.AGENTS, emptyList(), emptyList(), true)))

@@ -1,5 +1,6 @@
 package io.github.ichiro786.openbotnative.data.openbot
 
+import bot.openbot.nativeapp.data.openbot.ConnectionError
 import bot.openbot.nativeapp.data.openbot.ConnectionFailure
 import bot.openbot.nativeapp.data.openbot.OpenBotConnection
 import kotlinx.serialization.json.*
@@ -41,7 +42,12 @@ class OpenBotRpc internal constructor(private val request: suspend (String, Json
             // capability-session-v1.ts and src/main/team-webrtc-host-peer.ts
             when (error.rpcCode) {
                 "unsupported_operation", "capabilities_required", "client_update_required" -> throw RpcFailure.Unsupported()
-                else -> throw error
+                else -> {
+                    val status = error.status
+                    if (error.error == ConnectionError.RPC && status != null && status in 400L..599L)
+                        throw RpcFailure.Http(status.toInt())
+                    throw error
+                }
             }
         }
 

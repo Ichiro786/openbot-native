@@ -9,6 +9,11 @@ internal class HostKey(val id: String, val name: String, val pem: String)
 internal class StoredSession(val account: AccountSession, val host: HostKey, val identity: KeyPair,
     private val phoneSecret: String? = TeamAuth.randomNonce(32)) {
     val needsPushKey get() = phoneSecret == null
+    fun withProfile(updated: AccountSession): StoredSession {
+        require(updated.user.id == account.user.id && updated.api == account.api &&
+            updated.binding == account.binding && updated.sessionToken == account.sessionToken)
+        return StoredSession(updated, host, identity, phoneSecret)
+    }
     fun withPushKey() = StoredSession(account, host, identity)
     fun pushKey() = hostSecret(TeamAuth.decodeBase64Url(checkNotNull(phoneSecret)).also { require(it.size == 32) }, host.id)
 

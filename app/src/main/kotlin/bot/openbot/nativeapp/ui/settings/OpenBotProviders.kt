@@ -1,0 +1,365 @@
+package bot.openbot.nativeapp.ui.settings
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import bot.openbot.nativeapp.ui.common.*
+import io.github.ichiro786.openbotnative.data.openbot.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// Load sections independently so a missing optional route doesn't hide the provider list.
+@Composable
+private fun <T : Any> providerRead(label: String, revision: Long, poll: (T) -> Boolean = { false },
+    read: suspend () -> T): T? {
+    var retry by remember { mutableIntStateOf(0) }
+    var value by remember { mutableStateOf<T?>(null) }
+    var error by remember(revision, retry) { mutableStateOf<String?>(null) }
+    LaunchedEffect(revision, retry) {
+        try {
+            while (true) {
+                val next = read()
+                value = next
+                if (!poll(next)) break
+                delay(2500)
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { value = null; error = integrationError(e) }
+    }
+    if (error != null) SettingRow("$label unavailable", error) {
+        TextButton(onClick = { retry++ }) { Text("Retry") }
+    }
+    else if (value == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    return value
+}
+
+private class ProviderChange(val title: String, val destructive: Boolean, val run: suspend () -> Unit)
+
+@Composable
+internal fun OpenBotProviders(
+    session: IntegrationSession, revision: Long, workspace: String? = null, onBack: () -> Unit = {},
+    id: String? = null, open: (String) -> Unit,
+) {
+    val api = remember(session) { ProviderAdmin(session) }
+    var refresh by remember { mutableLongStateOf(0) }
+    val version = revision + refresh
+    var confirm by remember { mutableStateOf<ProviderChange?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var issue by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val browser = LocalUriHandler.current
+    var login by remember(session, id) { mutableStateOf<ProviderLogin?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ProviderEndpoint?>(null) }
+    var choosingKey by remember { mutableStateOf(false) }
+    var accountKey by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf<ProviderAccount?>(null) }
+    var keyFor by remember { mutableStateOf<ProviderStatus?>(null) }
+    val scope = rememberCoroutineScope()
+    fun submit(run: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        issue = null
+        scope.launch {
+            try { run() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { issue = integrationError(e) }
+            finally { busy = false }
+        }
+    }
+    fun change(title: String, destructive: Boolean = false, run: suspend () -> Unit) {
+        if (!busy) confirm = ProviderChange(title, destructive, run)
+    }
+    fun restarted(result: String) {
+        note = if (result == "skipped-busy") "Saved. The server is busy and will apply the change later." else null
+    }
+
+    Column(Modifier.fillMaxSize().navigationBarsPadding().testTag("providers")) {
+        GlassTopBar(if (id == null) "Providers" else "Provider", onBack, subtitle = workspace) {
+            IconButton(onClick = { issue = null; note = null; refresh++ }, enabled = !busy,
+                modifier = Modifier.testTag("providers.refresh")) { Icon(Icons.Rounded.Refresh, "Refresh") }
+        }
+        issue?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
+        note?.let { Text(it, Modifier.padding(horizontal = 20.dp)) }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val rows = providerRead("Providers", version) { api.status() } ?: return@Column
+        val disabled = if (api.usage) providerRead("Provider settings", version) { api.disabled().toSet() } else emptySet()
+        val default = if (api.defaults) providerRead("Default provider", version) { api.defaultProvider() } else null
+        if (id == null) {
+            val endpoints = providerRead("Custom endpoints", version) { api.endpoints() }
+            val keyed = rows.filter { api.acceptsKey(it.id) }
+            if (choosingKey) GlassDialog("Choose a provider", onDismiss = { choosingKey = false }, scrollBody = true,
+                confirm = DialogAction("Cancel") { choosingKey = false }) {
+                keyed.forEach { provider ->
+                    SettingRow(provider.name, provider.id, Icons.Rounded.Key, {
+                        choosingKey = false
+                        open(provider.id)
+                    })
+                }
+            }
+            LazyColumn(Modifier.weight(1f), contentPadding = contentPadding) {
+                item {
+                    if (default != null) SettingRow("Server default",
+                        listOfNotNull(default.provider, default.model).joinToString(" · ").ifBlank { "Automatic" }, Icons.Rounded.Star)
+                    if (keyed.isNotEmpty()) SettingRow("Add API key", "Choose a provider to add or replace its key",
+                        Icons.Rounded.Key, { choosingKey = true }, Modifier.testTag("providers.key"))
+                    if (endpoints != null) SettingRow("Add OpenAI-compatible endpoint", "Base URL, models and optional API key",
+                        Icons.Rounded.Add, { adding = true }, Modifier.testTag("providers.endpoint"))
+                    SectionLabel("Providers")
+                    if (rows.isEmpty()) SettingRow("No providers reported by the server")
+                }
+                items(rows, key = { it.id }) { row ->
+                    val state = if (disabled?.contains(row.id) == true) "Disabled" else row.state.replace('-', ' ')
+                    SettingRow(row.name, state, Icons.Rounded.Hub, { open(row.id) }, Modifier.testTag("provider.${row.id}")) {
+                        if (api.acceptsKey(row.id)) Text("API key", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (!endpoints.isNullOrEmpty()) {
+                    item { SectionLabel("Custom endpoints") }
+                    items(endpoints) { endpoint ->
+                        SettingRow(endpoint.name, "${endpoint.harness} · ${endpoint.models.size} models\n${endpoint.models.keys.joinToString()}",
+                            Icons.Rounded.Terminal, if (api.editable) ({ editing = endpoint }) else null) {
+                            IconButton(onClick = {
+                                change("Delete ${endpoint.name} from this server?", true) { restarted(api.deleteEndpoint(endpoint.id)) }
+                            }, enabled = !busy) { Icon(Icons.Rounded.Delete, "Delete ${endpoint.name}") }
+                        }
+                    }
+                }
+            }
+        } else {
+            val row = rows.find { it.id == id }
+            if (row == null) {
+                Empty("Provider unavailable", "This server no longer lists the provider.")
+                return@Column
+            }
+            val off = disabled?.contains(id)
+            val ready = row.state == "available" && off == false
+            val accounts = if (api.accounts) providerRead("Accounts", version) { api.accounts(id) } else null
+            val usage = if (!accounts.isNullOrEmpty()) providerRead("Account usage", version) { api.usageByAccount(id) } else null
+            val agents = if (!accounts.isNullOrEmpty()) providerRead("Account assignments", version) {
+                session.editors().agents().filter { it.text("provider") == id }
+            } else null
+            val keyState = if (api.acceptsKey(id)) providerRead("API key", version) { api.keyState(id) } else null
+            val runtime = if (api.runtimeSupport) providerRead("Runtime", version,
+                poll = { it[id]?.phase in setOf("downloading", "finishing") }) { api.runtimes() }?.get(id) else null
+            val models = if (off == false) providerRead("Models", version) {
+                if (api.visibility) api.visibility(id) else {
+                    val ids = session.editors().models().filter { it.provider == id }.map { it.model }
+                    ProviderVisibility(ids.associateWith { it }, ids, false)
+                }
+            } else null
+            val shown = remember(models) { models?.shown.orEmpty().toSet() }
+            LazyColumn(Modifier.weight(1f), contentPadding = contentPadding) {
+                item {
+                    SettingRow(row.name, row.state.replace('-', ' '), Icons.Rounded.Hub) {
+                        if (api.usage && off != null && id != "acp") Switch(!off, enabled = !busy,
+                            modifier = Modifier.semantics { contentDescription = "Use ${row.name}" }, onCheckedChange = { on ->
+                            change(if (on) "Enable ${row.name}?" else "Disable ${row.name} for all bots?", !on) {
+                                api.setEnabled(id, on)
+                            }
+                        })
+                    }
+                    if (runtime != null) {
+                        val action = when {
+                            runtime.phase == "downloading" -> "Cancel download"
+                            runtime.phase == "finishing" -> null
+                            runtime.phase == "download-error" -> "Retry download"
+                            runtime.phase == "not-downloaded" && row.state !in setOf("available", "sign-in-required") -> "Install"
+                            runtime.available != null && runtime.version != runtime.available -> "Update to ${runtime.available}"
+                            else -> null
+                        }
+                        val status = listOfNotNull(runtime.version, runtime.phase.replace('-', ' '),
+                            runtime.progress?.let { "$it%" }).joinToString(" · ")
+                        SettingRow("Managed runtime", status, Icons.Rounded.Download) {
+                            if (action != null) TextButton(onClick = {
+                                change("$action · ${row.name}?") { api.downloadRuntime(id, runtime.phase == "downloading") }
+                            }, enabled = !busy) { Text(action) }
+                            else if (runtime.phase != "finishing" && id != "hermes")
+                                TextButton(onClick = { submit { api.checkUpdates() } }, enabled = !busy) { Text("Check updates") }
+                        }
+                    }
+                    if (api.canLogin(id) && off == false && row.state in setOf("sign-in-required", "available"))
+                        SettingRow("Sign in with ${row.name}", "Continue in your browser", Icons.AutoMirrored.Rounded.Login, {
+                            submit { login = api.startLogin(id) }
+                        })
+                    else if (row.state == "sign-in-required" || runtime == null && row.state in setOf("not-installed","outdated"))
+                        SettingRow("For installation or browser sign-in, open OpenBot on the server.")
+                    if (keyState != null) {
+                        SettingRow(if (keyState == "missing") "Add API key" else "Replace API key", "Key status · $keyState",
+                            Icons.Rounded.Key, { keyFor = row }, Modifier.testTag("providers.key")) {
+                            if (id != "codex" && keyState != "missing") TextButton(enabled = !busy, onClick = {
+                                change("Remove the API key for ${row.name}?", true) { api.setKey(id, null) }
+                            }) { Text("Remove") }
+                        }
+                    }
+                    if (!accounts.isNullOrEmpty()) {
+                        SectionLabel("Accounts")
+                        accounts.forEachIndexed { index, account ->
+                            val name = account.label ?: if (account.id == "default") "Primary account" else "Account ${index + 1}"
+                            SettingRow(name, listOfNotNull(account.state, usage?.get(account.id)?.takeIf { it.isNotEmpty() }?.let { "Used $it" }).joinToString(" · "), Icons.Rounded.Person) {
+                                IconButton(onClick = { rename = account }, enabled = !busy) {
+                                    Icon(Icons.Rounded.Edit, "Rename $name")
+                                }
+                                if (api.removable(id, account.id)) IconButton(enabled = !busy, onClick = {
+                                    change("Remove $name from ${row.name}?", true) { api.removeAccount(id, account.id) }
+                                }) { Icon(Icons.Rounded.Delete, "Remove $name") }
+                            }
+                        }
+                        agents.orEmpty().forEach { agent ->
+                            val current = agent.text("providerAccountId")
+                            val bot = agent.string("name")
+                            SettingRow(bot, accounts.find { it.id == current }?.label ?: current ?: "Automatic") {
+                                var expanded by remember(agent) { mutableStateOf(false) }
+                                Box {
+                                    TextButton(onClick = { expanded = true }, enabled = !busy) { Text("Assign") }
+                                    DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+                                        for (account in listOf(null) + accounts) {
+                                            val label = account?.label ?: account?.id ?: "Automatic"
+                                            DropdownMenuItem(text = { Text(label) }, enabled = current != account?.id,
+                                                onClick = {
+                                                    expanded = false
+                                                    change("Use $label for $bot?") { api.assign(agent.string("id"), account?.id) }
+                                                })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (api.canAddAccountKey(id) && off == false) SettingRow("Add account with API key",
+                        icon = Icons.Rounded.Add, onClick = { accountKey = true; keyFor = row })
+                    if (default?.provider == id) SettingRow("Server default", default.model ?: "Automatic model", Icons.Rounded.Star)
+                    if (default != null && ready && (default.provider != id || default.model != null)) {
+                        SettingRow("Use as server default", "Choose the model automatically", Icons.Rounded.StarBorder, {
+                            change("Use ${row.name} as the server default?") { api.setDefault(id, null) }
+                        })
+                    }
+                    if (models != null) {
+                        SectionLabel(if (api.visibility) "Models shown in pickers" else "Available models")
+                        if (!api.visibility) SettingRow("Model visibility is unavailable on this server.")
+                        if (models.models.isEmpty()) SettingRow("No models reported for this provider")
+                        if (models.changed) TextButton(onClick = {
+                            change("Restore the server’s model visibility defaults?") { api.setVisibility(id, null) }
+                        }, enabled = !busy) { Text("Reset visibility") }
+                    }
+                }
+                if (models != null) items(models.models.keys.toList(), key = { it }) { model ->
+                    val selected = model in shown
+                    val name = models.models.getValue(model)
+                    SettingRow(name, model.takeIf { it != name }, onClick = if (selected && ready && default != null) ({
+                        change("Make $name the server default for new bots?") { api.setDefault(id, model) }
+                    }) else null) {
+                        if (selected && ready && default != null) {
+                            val active = default.provider == id && default.model == model
+                            Icon(if (active) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                if (active) "Server default" else "Set as server default")
+                        }
+                        if (api.visibility) Checkbox(selected, enabled = !busy,
+                            modifier = Modifier.semantics { contentDescription = "Show $name in model pickers" }, onCheckedChange = { show ->
+                            change(if (show) "Show $name in model pickers?" else "Hide $name from model pickers?") {
+                                api.setVisibility(id, if (show) models.shown + model else models.shown - model)
+                            }
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    confirm?.let { action ->
+        GlassDialog(action.title, onDismiss = { confirm = null },
+            confirm = DialogAction("Confirm", destructive = action.destructive) {
+                confirm = null
+                submit(action.run)
+            }, dismiss = DialogAction("Cancel") { confirm = null })
+    }
+
+    if (id != null) login?.let { auth ->
+        var code by remember(auth) { mutableStateOf("") }
+        val cancel = { if (!busy) submit { api.finishLogin(id, null); login = null } }
+        GlassDialog("Sign in to $id", onDismiss = cancel, scrollBody = true,
+            confirm = DialogAction(if (auth.paste) "Submit" else "Check status", enabled = !busy && (!auth.paste || code.isNotBlank())) {
+                submit {
+                    if (auth.paste) api.finishLogin(id, code)
+                    refresh++
+                    login = null
+                }
+            }, dismiss = DialogAction("Cancel", enabled = !busy, onClick = cancel)) {
+            Text("Open ${auth.url.host} to authorize this server.")
+            auth.code?.let { Text("Enter this device code in the browser · $it") }
+            TextButton(onClick = { submit { browser.openUri(auth.url.toString()) } }, enabled = !busy) { Text("Open browser") }
+            if (auth.paste) SecretField(code, { code = it.take(2048) }, "Authorization code", enabled = !busy)
+            issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (id != null) rename?.let { account ->
+        var label by remember(account) { mutableStateOf(account.label.orEmpty()) }
+        GlassDialog("Rename account", onDismiss = { rename = null },
+            confirm = DialogAction("Save", enabled = label.trim().length <= 60) {
+                rename = null
+                submit { api.renameAccount(id, account.id, label) }
+            }, dismiss = DialogAction("Cancel") { rename = null }) {
+            DialogField(label, { label = it }, "Account name")
+            Text("Leave blank to use the default name.")
+        }
+    }
+    keyFor?.let { provider ->
+        CredentialDialog(if (accountKey) "Add ${provider.name} account" else provider.name,
+            "API key", "provider.key", { keyFor = null; accountKey = false },
+            validate = { if (it.trim().length in 1..512) null else "Enter a key of up to 512 characters." },
+            before = { Text("This key will be stored on the OpenBot server.") }) {
+            saveCredential { if (accountKey) api.connectKey(provider.id, it) else api.setKey(provider.id, it) }
+        }
+    }
+    if (adding || editing != null) EndpointDialog(api, editing, { adding = false; editing = null }, ::restarted)
+}
+
+private suspend fun saveCredential(block: suspend () -> Unit) {
+    try { block() }
+    catch (e: CancellationException) { throw e }
+    catch (e: Exception) { throw CredentialProblem(integrationError(e)) }
+}
+
+@Composable
+private fun EndpointDialog(api: ProviderAdmin, saved: ProviderEndpoint?, close: () -> Unit, done: (String) -> Unit) {
+    var id by remember { mutableStateOf(saved?.id.orEmpty()) }
+    var name by remember { mutableStateOf(saved?.name.orEmpty()) }
+    var url by remember { mutableStateOf(saved?.baseUrl.orEmpty()) }
+    var models by remember { mutableStateOf(saved?.models?.keys?.joinToString("\n").orEmpty()) }
+    CredentialDialog(if (saved == null) "Add endpoint" else "Edit endpoint",
+        if (saved?.hasApiKey == true) "Leave blank to keep key" else "API key (optional)", "endpoint", close,
+        validate = {
+            when {
+                id.isBlank() || name.isBlank() || url.isBlank() || models.isBlank() -> "Enter an ID, name, URL and at least one model."
+                saved?.hasApiKey == true && url.trim() != saved.baseUrl && it.isBlank() -> "Enter a new key for the new URL."
+                else -> null
+            }
+        }, before = { enabled ->
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("endpoint.name"),
+                enabled = enabled, label = { Text("Display name") }, singleLine = true)
+            OutlinedTextField(id, { id = it }, Modifier.fillMaxWidth().testTag("endpoint.id"),
+                enabled = enabled && saved == null, label = { Text("ID (lowercase letters, digits, - or _)") }, singleLine = true)
+            OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth().testTag("endpoint.url"),
+                enabled = enabled && saved?.hasHeaders != true, label = { Text("Base URL without credentials") }, singleLine = true)
+            if (saved?.hasHeaders == true) Text("Manage this URL and its private headers on the server.")
+            if (url.trim().startsWith("http:", true)) Text("HTTP sends data and any key without encryption. Use HTTPS for remote servers.")
+            OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth().testTag("endpoint.models"),
+                enabled = enabled, label = { Text("Model IDs, one per line") }, maxLines = 5)
+        }) { key ->
+        saveCredential {
+            done(api.saveEndpoint(id.trim(), name, url.trim(), key, models.lines().map(String::trim).filter(String::isNotBlank), saved))
+        }
+    }
+}

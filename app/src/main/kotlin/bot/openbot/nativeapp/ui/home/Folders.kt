@@ -27,8 +27,6 @@ import bot.openbot.nativeapp.data.WorkspaceState
 import bot.openbot.nativeapp.protocol.Bot
 import bot.openbot.nativeapp.protocol.FolderMoves
 import bot.openbot.nativeapp.protocol.FolderOrder
-import bot.openbot.nativeapp.protocol.deleteSection
-import bot.openbot.nativeapp.protocol.renameSection
 import bot.openbot.nativeapp.ui.common.DialogAction
 import bot.openbot.nativeapp.ui.common.DialogField
 import bot.openbot.nativeapp.ui.common.GlassDialog
@@ -109,7 +107,7 @@ fun MoveToFolderDialog(ws: Workspace, state: WorkspaceState, bots: List<Bot>, fo
             (folders + state.sections).distinct().forEach { name ->
                 TextButton(onClick = { ws.moveToFolder(ids, name); onDone() }) { Text(if (current == name) "$name (current)" else name) }
             }
-            DialogField(newFolder, { newFolder = it.take(60) }, "New folder name")
+            DialogField(newFolder, { newFolder = it.take(if (ws.isOpenBot) 40 else 60) }, "New folder name")
         }
     }
 }
@@ -127,17 +125,17 @@ fun RenameFolderDialog(ws: Workspace, name: String, order: List<String>, saveOrd
         confirm = DialogAction("Rename", "home.folder.rename.save", enabled = next.isNotEmpty() && next != name && next.length <= 60) {
             onDone()
             scope.launch {
-                runCatching { ws.client?.renameSection(name, next) ?: error("Not connected") }
+                runCatching { ws.editFolder(name, next) }
                     .onSuccess {
                         if (name in order) saveOrder(order.map { if (it == name) next else it })
-                        ws.refresh()
+                        if (!ws.isOpenBot) ws.refresh()
                     }
                     .onFailure { snackbar.showSnackbar(folderError(it, "Couldn't rename $name")) }
             }
         },
         dismiss = DialogAction("Cancel") { onDone() },
         tag = "home.folder.rename.dialog",
-    ) { DialogField(text, { text = it.take(60) }, "Folder name") }
+    ) { DialogField(text, { text = it.take(if (ws.isOpenBot) 40 else 60) }, "Folder name") }
 }
 
 /** Deletes a folder (`DELETE /api/sidebar-sections`); its chats stay, in no folder. */
@@ -152,8 +150,8 @@ fun DeleteFolderDialog(ws: Workspace, name: String, onDone: () -> Unit) {
         confirm = DialogAction("Delete", "home.folder.delete.confirm", destructive = true) {
             onDone()
             scope.launch {
-                runCatching { ws.client?.deleteSection(name) ?: error("Not connected") }
-                    .onSuccess { ws.refresh() }
+                runCatching { ws.editFolder(name, null) }
+                    .onSuccess { if (!ws.isOpenBot) ws.refresh() }
                     .onFailure { snackbar.showSnackbar(folderError(it, "Couldn't delete $name")) }
             }
         },

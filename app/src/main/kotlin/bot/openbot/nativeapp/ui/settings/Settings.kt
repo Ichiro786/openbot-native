@@ -224,6 +224,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
             GlassDialog(if (sharing) "Direct Share" else "Model settings", { picker = null },
                 confirm = DialogAction("Done") { picker = null }, scrollBody = true) {
                 Text(if (sharing) "Choose up to $limit bots. Android ranks the suggestions. You review drafts before sending."
+                    else if (workspace?.isOpenBot == true) "Choose a bot to change its model or reasoning."
                     else "Choose a bot to change its model, Fast mode or reasoning.")
                 if (bots.isEmpty()) Text("No bots available")
                 bots.forEach { bot ->
@@ -258,25 +259,25 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
         add(Entry("Account & places", "Workspaces", workspace?.saved?.shown?.let { "Using $it · ${places?.places?.size ?: 0} paired" } ?: "Pair a workspace", Icons.Rounded.Computer, Routes.PLACES, "instabox wake"))
         if (workspace != null) {
             add(Entry("Bots & AI", "Direct Share", "$count of $limit shortcuts selected", Icons.Rounded.Share, "share", "android share sheet agent"))
-            add(Entry("Bots & AI", "Model settings", "Fast mode, models and reasoning by bot", Icons.Rounded.Tune, "models", "speed picker"))
+            add(Entry("Bots & AI", "Model settings", if (workspace?.isOpenBot == true) "Models and reasoning by bot" else "Fast mode, models and reasoning by bot", Icons.Rounded.Tune, "models", "speed picker"))
             add(Entry("Bots & AI", "Providers", "API keys, accounts and models", Icons.Rounded.Hub, Routes.PROVIDERS))
-            add(Entry("Bots & AI", "Bot templates", "Create bots or import a team backup", Icons.Rounded.Groups, Routes.TEMPLATES))
+            add(Entry("Bots & AI", "Bot templates", if (workspace?.isOpenBot == true) "Explore agents, skills and template links" else "Create bots or import a team backup", Icons.Rounded.Groups, Routes.TEMPLATES))
             add(Entry("Bots & AI", "Routines", "Schedules and run history", Icons.Rounded.Schedule, Routes.routines()))
             if (workspace?.isOpenBot == true) add(Entry("Bots & AI", "Workspace editors", "Agents, channels, routines, workflows, usage and library", Icons.Rounded.Tune, Routes.editors(), "create edit agent channel dashboard tables marketplace publish backup models"))
-            add(Entry("Bots & AI", "Artifacts", "Documents and apps made by bots", Icons.Rounded.AutoAwesome, Routes.ARTIFACTS, "library docs apps pages", tag = "settings.artifacts"))
+            add(Entry("Bots & AI", if (workspace?.isOpenBot == true) "Library" else "Artifacts", "Files and folders on the server", Icons.Rounded.AutoAwesome, Routes.ARTIFACTS, "library docs apps pages", tag = "settings.artifacts"))
         }
-        add(Entry("Bots & AI", "Voice calls", voiceCall?.let { "Gemini Live · ${it.model}" } ?: "Add a Gemini API key", Icons.Rounded.Call, Routes.VOICE_CALLS, tag = "settings.voiceCalls"))
+        if (workspace?.isOpenBot != true) add(Entry("Bots & AI", "Voice calls", voiceCall?.let { "Gemini Live · ${it.model}" } ?: "Add a Gemini API key", Icons.Rounded.Call, Routes.VOICE_CALLS, tag = "settings.voiceCalls"))
         if (workspace != null) {
-            add(Entry("Connections", "Connectors", "Phone apps, chat apps and permissions", Icons.Rounded.Hub, Routes.CONNECTORS, tag = "settings.connectors"))
+            add(Entry("Connections", "Connectors", if (workspace?.isOpenBot == true) "Server connections and chat accounts" else "Phone apps, chat apps and permissions", Icons.Rounded.Hub, Routes.CONNECTORS, tag = "settings.connectors"))
             add(Entry("Connections", "Apps & plugins", "Marketplace and custom MCP servers", Icons.Rounded.Extension, Routes.PLUGINS, "email 1password"))
-            add(Entry("Connections", "Paired phones", "Devices linked to ${workspace?.saved?.shown}", Icons.Rounded.PhoneAndroid, Routes.PHONES))
+            add(Entry("Connections", if (workspace?.isOpenBot == true) "Account sessions" else "Paired phones", "Devices linked to ${workspace?.saved?.shown}", Icons.Rounded.PhoneAndroid, Routes.PHONES))
             add(Entry("Notifications", "Notifications inbox", "Alerts from bots and routines", Icons.Rounded.Notifications, Routes.INBOX))
         }
         add(Entry("Notifications", "Notifications", if (granted) "Allowed by Android" else "Off in Android settings", Icons.Rounded.Notifications, "permission"))
         add(Entry("Appearance", "Appearance", appearance?.let { "${it.theme.label} · ${it.mode.label}" } ?: "Theme and layout", Icons.Rounded.Palette, Routes.APPEARANCE, "theme dark color motion text size haptics"))
         if (workspace != null) add(Entry("Privacy", "Vault", "Saved logins and secrets", Icons.Rounded.Lock, Routes.VAULT, "password"))
         add(Entry("Privacy", "Advanced", "Voice, chat, push diagnostics and legal", Icons.Rounded.Tune, Routes.ADVANCED, "terms privacy support dictation restore timestamps read aloud"))
-        if (workspace != null) {
+        if (workspace?.isOpenBot == false) {
             add(Entry("About", "Updates & what's new", "Workspace updates and release notes", Icons.Rounded.SystemUpdate, Routes.UPDATES))
             add(Entry("About", "Send feedback", "Report an issue or share ideas", Icons.Rounded.Feedback, Routes.FEEDBACK))
         }
@@ -597,6 +598,7 @@ fun RoutinesScreen(
 fun PhonesScreen(model: AppModel, onBack: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
+    if (ws.isOpenBot) return MobileDevices(model, ws, onBack)
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     var reload by remember { mutableIntStateOf(0) }

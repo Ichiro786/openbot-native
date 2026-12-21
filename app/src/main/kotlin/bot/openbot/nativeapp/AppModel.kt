@@ -427,6 +427,30 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun signOut() {
         if (openBotActive) _workspace.value?.saved?.place?.id?.let(::forget) else accounts.signOut()
     }
+    internal suspend fun <T> mobileRequest(ws: Workspace, action: (AccountSession) -> T): T {
+        check(ws.isOpenBot && _workspace.value === ws)
+        val id = ws.saved.place.id
+        val encoded = checkNotNull(_vault.value?.sessions?.get(id))
+        val result = withContext(Dispatchers.IO) { action(decodeStoredSession(encoded)) }
+        check(_workspace.value === ws && _vault.value?.sessions?.get(id) == encoded)
+        return result
+    }
+
+    internal suspend fun refreshProfile(ws: Workspace, name: String? = null) {
+        val session = mobileRequest(ws) { MobileAccount().profile(it, name) }
+        val user = session.user
+        val id = ws.saved.place.id
+        val previous = checkNotNull(_vault.value?.sessions?.get(id))
+        val updated = withContext(Dispatchers.Default) { restoreSession(id, previous).withProfile(session).encode() }
+        if (updated != previous) {
+            val saved = save { vault ->
+                if (vault.sessions[id] == previous) vault.copy(sessions = vault.sessions + (id to updated)) else vault
+            }
+            check(saved?.sessions?.get(id) == updated)
+        }
+        if (_workspace.value === ws) mobileAccount.value = AccountState(profile = AccountProfile(user.id, user.email, user.name))
+    }
+
     fun refreshAccount() { if (!openBotActive) viewModelScope.launch { accounts.refresh() } }
 
     /** Opens a provider's sign-in in the browser; the deep link back ends it. */
@@ -482,6 +506,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleLink(text: String, external: Boolean = false): Boolean {
+        if (io.github.ichiro786.openbotnative.data.openbot.templateLink(text) != null) {
+            _open.tryEmit(OpenTarget(installUrl = text))
+            return true
+        }
         if (text.trim().startsWith("openbot:", true)) {
             val input = Links.readScanned(text)
             if (input is Scanned.OpenBot) pairingInput(input, external = external)
@@ -791,6 +819,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     next.places.firstOrNull()?.let(::activate)
                     if (next.sessions.isEmpty()) applicationContextCleanup()
                 }
+                runCatching { SealedPlaceStore(context, placeId).clear() }
                 runCatching { settings.forgetPlace(placeId) }
                 expected?.let { runCatching { decodeStoredSession(it) }.getOrNull() }?.let { revokeMobile(it) }
                 return@launch

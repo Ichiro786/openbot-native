@@ -71,11 +71,13 @@ internal data class Usage(val tokens: Long, val sessions: Long, val turns: Long)
 
 internal class Editors private constructor(
     private val rpc: OpenBotRpc, private val supported: Set<String>, private val active: () -> Boolean,
+    private val changed: () -> Unit,
 ) {
     companion object {
         // ipc-team-host.ts canAdministerServer and provider-aware-codec.ts GET me.
-        suspend fun open(rpc: OpenBotRpc, offered: Set<String>, absent: Set<String>, active: () -> Boolean = { true }): Editors {
-            val api = Editors(rpc, (baseline + offered.intersect(extensions)) - absent, active)
+        suspend fun open(rpc: OpenBotRpc, offered: Set<String>, absent: Set<String>,
+            changed: () -> Unit = {}, active: () -> Boolean = { true }): Editors {
+            val api = Editors(rpc, (baseline + offered.intersect(extensions)) - absent, active, changed)
             api.authorize()
             return api
         }
@@ -96,6 +98,7 @@ internal class Editors private constructor(
         if (!active()) throw RpcFailure.Unsupported()
         val value = rpc.http(route, body, capabilities + supported.intersect(extensions))
         if (!active()) throw RpcFailure.Unsupported()
+        if (write) changed()
         return value
     }
     internal suspend fun post(feature: String, path: String, body: JsonObject = emptyBody, write: Boolean = false): JsonElement {

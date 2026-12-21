@@ -11,7 +11,19 @@ private const val CHANNELS = "channel-chats-v1"
 private const val PINS = "sidebar-pins-v1"
 internal const val REQUEST_SCOPE = "approval-request-scope-v1"
 private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
-internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, CALENDAR, ANDROID_PUSH)
+internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, CALENDAR, ANDROID_PUSH,
+    "vault-v1", "openbot-credits-events-v1", "usage-limit-event-v1",
+    "message-pins-v1", "message-delete-v1", "agent-tasks-v1", "channel-chats-v1",
+    "sidebar-pins-v1", "agent-hidden-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",
+    "provider-account-keys-v1", "provider-account-api-keys-v1", "provider-many-accounts-v1", "provider-many-accounts-v2",
+    "installed-skills", "github-skills-v1", "password-managers-v1",
+    "antigravity-code-sign-in-v1", "providers-v1", "providers-v3", "providers-v4", "mistral-code-sign-in-v1", "providers-v5", "providers-v8", "claude-api-key-v1", "codex-api-key-v1",
+    "custom-provider-edit-v1", "custom-provider-harness-v1", "provider-default-v1", "model-visibility-v1",
+    "model-visibility-kept-v1", "provider-use-v1", "provider-accounts-v1", "provider-accounts-events-v1",
+    "mcp-access-v1", "whatsapp-agent-connector-v1", "mcp-servers-v1", "mcp-member-access-v1", "mcp-many-servers-v1", "mcp-sign-in-v1", "sign-in-relay-v1",
+    "plugin-catalog-v1", "connectors-v1", "github-accounts-v1", "whatsapp-connector-v1",
+    "onepassword-connector-v1", "bitwarden-connector-v1", "agent-install-v1", "agent-update-v1",
+    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1")
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 internal class Gap : IOException("Event sequence gap")
@@ -48,11 +60,8 @@ internal class LiveSync(private val key: ServerKey) {
     var canCalendar = false
     var absentCapabilities: Set<String> = emptySet()
         private set
-    private var offeredFeatures = emptySet<String>()
-    private var absentFeatures = emptySet<String>()
-
-    suspend fun editors(rpc: OpenBotRpc, active: () -> Boolean) =
-        Editors.open(rpc, offeredFeatures, absentFeatures, active)
+    var offeredFeatures = emptySet<String>()
+        private set
 
     var canApprove = false
         private set
@@ -70,7 +79,6 @@ internal class LiveSync(private val key: ServerKey) {
         canPush = ANDROID_PUSH !in absent
         canCalendar = CALENDAR in offered
         offeredFeatures = offered.toSet()
-        absentFeatures = absent.toSet()
         absentCapabilities = absent.toSet()
         canApprove = REQUEST_SCOPE in offered
         write = send
@@ -81,7 +89,13 @@ internal class LiveSync(private val key: ServerKey) {
 
     fun colors(colors: Map<String, String>) = session.colors(colors)
 
-    private fun subscribe() {
+    fun refresh(): Boolean {
+        if (!ready || state.awaitingHome) return false
+        subscribe(refresh = true)
+        return true
+    }
+
+    private fun subscribe(refresh: Boolean = false) {
         fun collection(name: String, feature: String? = null) {
             if (feature in absentCapabilities) session.unavailable(name)
             else session.subscribe(name).forEach { write(Control(it)) }
@@ -89,8 +103,10 @@ internal class LiveSync(private val key: ServerKey) {
         collection(SyncNames.AGENTS)
         collection(SyncNames.CHANNELS, CHANNELS)
         collection(SyncNames.PINS, PINS)
+        collection(SyncNames.READS, "conversation-unread")
+        collection(SyncNames.HIDDEN, "agent-hidden-v1")
         write(Control(SnapshotRequest))
-        active?.let(::subscribeLog)
+        if (!refresh) active?.let(::subscribeLog)
         val barrier = Barrier(UUID.randomUUID().toString())
         session.recovering(barrier)
         write(Control(barrier))

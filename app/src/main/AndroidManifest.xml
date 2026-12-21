@@ -66,6 +66,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="openbot" android:host="mobile-connect" />
+                <data android:scheme="openbot" android:host="slack-workspace" />
+                <data android:scheme="openbot" android:host="discord-guild" />
+                <data android:scheme="openbot" android:host="agents" />
+                <data android:scheme="openbot" android:host="marketplace" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="openbot.run" android:pathPrefix="/agents/" />
+                <data android:scheme="https" android:host="openbot.run" android:pathPrefix="/marketplace/" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

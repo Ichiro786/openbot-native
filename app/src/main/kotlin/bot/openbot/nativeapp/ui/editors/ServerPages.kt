@@ -24,22 +24,7 @@ internal fun Panel.serverPage(page: String, id: String) {
                     card.label("subtitle", "description", "value", "text"))
             }
         }
-        "library" -> load({ folders() }) { snapshot ->
-            val rows = runCatching { snapshot.rows("folders") }.getOrDefault(emptyList())
-            records(rows) { folder ->
-                var name by remember { mutableStateOf(folder.text("name").orEmpty()) }
-                field("Folder name", name, 80) { name = it }
-                val folderId = folder.text("id")
-                if (folderId != null) action("Rename folder", name.isNotBlank() && name != folder.text("name")) {
-                    renameFolder(folderId, name)
-                }
-            }
-            load({ storage() }) { usage ->
-                SectionLabel("Storage")
-                SettingRow("Host storage", usage.number("usedBytes")?.let { "$it bytes used" }
-                    ?: usage.label("summary", "text"))
-            }
-        }
+        "library" -> libraryPage()
         "tables" -> load({ tables() }) { rows ->
             records(rows) { table ->
                 val name = table.text("name").orEmpty()

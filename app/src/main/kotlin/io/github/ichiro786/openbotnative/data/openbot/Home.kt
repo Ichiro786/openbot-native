@@ -48,9 +48,25 @@ private fun LogState.messages(chat: ChatKey): List<JsonObject> = rows.values.sor
     val text = message.text("text") ?: return@mapNotNull null
     buildJsonObject {
         put("id", row.key)
+        if (channel) outer["sequence"]?.let { put("sequence", it) }
         put("role", if (message.text("author") == "user") "user" else "bot")
         put("text", text)
         put("at", message.text("createdAt").millis())
+        put("sendId", message.text("clientMessageId"))
+        putJsonArray("reactions") {
+            val reactions = message.objects("reactions")
+            for (reaction in reactions) {
+                val actor = reaction["actor"] as? JsonObject ?: continue
+                val emoji = reaction.text("emoji") ?: continue
+                addJsonObject {
+                    put("emoji", emoji)
+                    put("by", if (actor.text("kind") == "user") "user" else "bot")
+                }
+            }
+            if (reactions.isEmpty()) message.text("reaction")?.let { emoji ->
+                addJsonObject { put("emoji", emoji); put("by", "user") }
+            }
+        }
         put("replyToId", message.text("replyToMessageId"))
         put("turnId", message.text("turnId"))
         put("from", if (channel) author?.text("id") else message.text("senderBotId"))
@@ -84,6 +100,8 @@ private fun approvalCard(request: JsonObject, canApprove: Boolean): JsonObject? 
 internal fun ServerState.home(canApprove: Boolean = false): Home {
     val pins = (collections[SyncNames.PINS]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject).objects("items")
         .map { it.text("kind") to it.text("id") }.toSet()
+    val hidden = (collections[SyncNames.HIDDEN]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject)
+        .objects("agents").mapNotNull { it.text("agentId") }.toSet()
     val approvals = runtime.objects("pendingApprovals").groupBy { it.text("botId") }
     var invalidRows = 0
     fun entries(name: String, kind: TargetKind) = collections[name].orEmpty().values.mapNotNull { row ->
@@ -105,14 +123,22 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
                 val avatar = item.avatar(colors[id])
                 put("mascotBody", avatar.body)
                 put("color", avatar.hex)
+                item.text("model")?.let { model ->
+                    putJsonObject("modelSelection") {
+                        put("instanceId", item.text("provider"))
+                        put("model", model)
+                        put("effort", item.text("reasoningEffort"))
+                    }
+                }
             }
             put("threadId", chat.thread)
             put("title", item.text("title"))
             put("description", item.text("preview")?.ifBlank { null } ?: item.text("description"))
             put("createdAt", (item.text("updatedAt") ?: item.text("createdAt")).millis())
-            put("hidden", item.text("hiddenAt") != null)
+            put("hidden", agent && id in hidden || item.text("hiddenAt") != null)
             put("pinned", if (agent) ("bot" to id) in pins || ("agent" to id) in pins else ("channel" to id) in pins)
-            put("unread", ((item["unreadCount"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
+            val read = if (agent) collections[SyncNames.READS]?.get(id)?.value as? JsonObject else null
+            put("unread", (((read ?: item)["unreadCount"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
             put("working", ((item["activeTasks"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
             putJsonArray("memberIds") {
                 item.objects("members").forEach { member -> (member.text("agentId") ?: member.text("botId"))?.let { add(it) } }

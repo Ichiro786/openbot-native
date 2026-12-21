@@ -106,6 +106,15 @@ fun TemplatesScreen(
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
+    if (ws.isOpenBot) {
+        IntegrationPage(ws, "Bot templates", onBack) { session, revision ->
+            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+                GlassTopBar("Bot templates", onBack, subtitle = ws.saved.shown)
+                OpenBotTemplates(session, revision, installUrl, openBot)
+            }
+        }
+        return
+    }
     val context = LocalContext.current
     val snackbar = LocalSnackbar.current
     val haptic = rememberHaptic()
@@ -186,16 +195,7 @@ fun TemplatesScreen(
     Column(Modifier.fillMaxSize().navigationBarsPadding().testTag("templates")) {
         GlassTopBar("Bot templates", onBack, subtitle = ws.saved.shown)
         WorkspaceBanner(ws)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-            listOf("Explore", "Organization", "Import").forEachIndexed { idx, label ->
-                SegmentedButton(
-                    selected = tab == idx,
-                    onClick = { tab = idx },
-                    shape = SegmentedButtonDefaults.itemShape(idx, 3),
-                    modifier = Modifier.testTag("templates.tab.$idx"),
-                ) { Text(label, maxLines = 1) }
-            }
-        }
+        TemplateTabs(tab) { tab = it }
 
         when (tab) {
             0 -> {
@@ -471,7 +471,7 @@ fun TemplatesScreen(
 }
 
 @Composable
-private fun ReadyBotRow(spec: ReadyBotSpec, busy: Boolean, onAdd: () -> Unit) {
+internal fun ReadyBotRow(spec: ReadyBotSpec, busy: Boolean, onAdd: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -492,6 +492,20 @@ private fun ReadyBotRow(spec: ReadyBotSpec, busy: Boolean, onAdd: () -> Unit) {
                 Spacer(Modifier.width(4.dp))
                 Text("Add")
             }
+        }
+    }
+}
+
+@Composable
+internal fun TemplateTabs(tab: Int, select: (Int) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+        listOf("Explore", "Organization", "Import").forEachIndexed { idx, label ->
+            SegmentedButton(
+                selected = tab == idx,
+                onClick = { select(idx) },
+                shape = SegmentedButtonDefaults.itemShape(idx, 3),
+                modifier = Modifier.testTag("templates.tab.$idx"),
+            ) { Text(label, maxLines = 1) }
         }
     }
 }

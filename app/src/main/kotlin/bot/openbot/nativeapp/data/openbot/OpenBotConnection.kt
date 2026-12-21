@@ -339,7 +339,7 @@ class OpenBotConnection internal constructor(
                     resume = message.resumeToken
                     relayAvailable = "team-relay-v1" in message.capabilities
                     if (relayAvailable) scope.launch {
-                        delay(2_000)
+                        delay(1_200)
                         post { requestRelay() }
                     }
                     peer = createPeer(message, this)

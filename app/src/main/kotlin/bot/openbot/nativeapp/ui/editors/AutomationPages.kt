@@ -15,6 +15,17 @@ private fun JsonObject.label(vararg keys: String) = keys.firstNotNullOfOrNull { 
 @Composable
 internal fun Panel.routinePage(page: String, id: String) {
     if (page == "calendar") {
+        SectionLabel("Manage schedules")
+        load({ agents() }) { rows ->
+            records(rows) { agent ->
+                SettingRow(agent.string("name"), "Agent routines", onClick = { open("agent-routines", agent.string("id")) })
+            }
+        }
+        if (api.has("channel-chats-v1")) load({ channels() }) { rows ->
+            records(rows) { channel ->
+                SettingRow(channel.string("name"), "Channel routines", onClick = { open("channel-routines", channel.string("id")) })
+            }
+        }
         if (!api.has("routine-calendar-v1")) {
             Text("Routine calendar is not offered by this host.")
             return

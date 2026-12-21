@@ -447,7 +447,7 @@ fun ComposerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PlusButton(state = state, enabled = enabled && state.editing == null, compact = true, haptic = haptic, onPhotos, onCamera, onFiles)
+                    PlusButton(state = state, enabled = enabled && state.editing == null, compact = true, haptic = haptic, onPhotos, onCamera, onFiles, previewWorkspace?.isOpenBot == true)
                     ModelChip(
                         selection = model,
                         instances = instances,
@@ -465,7 +465,7 @@ fun ComposerBar(
             }
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
-                PlusButton(state = state, enabled = enabled && state.editing == null, compact = false, haptic = haptic, onPhotos, onCamera, onFiles)
+                PlusButton(state = state, enabled = enabled && state.editing == null, compact = false, haptic = haptic, onPhotos, onCamera, onFiles, previewWorkspace?.isOpenBot == true)
                 Spacer(Modifier.width(8.dp))
                 Row(
                     Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp), style = LocalDusk.current.chat).padding(start = 20.dp, end = 4.dp),
@@ -500,7 +500,7 @@ private fun Modifier.composerFocus(): Modifier {
 
 @Composable
 private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean, haptic: (Int) -> Unit,
-    onPhotos: () -> Unit, onCamera: () -> Unit, onFiles: () -> Unit) {
+    onPhotos: () -> Unit, onCamera: () -> Unit, onFiles: () -> Unit, openBot: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val menus = bot.openbot.nativeapp.ui.common.LocalMenus.current
     val active = menus.open?.takeIf { it.tag == ComposerTags.PICKER && menus.closingId != it.id }
@@ -527,7 +527,8 @@ private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean,
         contentAlignment = Alignment.Center,
     ) {
         GlassDropdown(state.picker, { state.picker = false }, ComposerTags.PICKER, above = true) {
-            listOf(
+            if (openBot) listOf(MenuHeader("File uploads are unavailable in OpenBot Native."))
+            else listOf(
                 MenuAction("Photos", Icons.Rounded.PhotoLibrary, "composer.photos", onClick = onPhotos),
                 MenuAction("Camera", Icons.Rounded.PhotoCamera, "composer.camera", onClick = onCamera),
                 MenuAction("Files", Icons.Rounded.Description, "composer.files", onClick = onFiles),
@@ -888,6 +889,10 @@ internal fun CoroutineScope.attach(
     snackbar: SnackbarHostState?,
     replaceId: String? = null,
 ) {
+    if (workspace.isOpenBot) {
+        launch { snackbar?.showSnackbar("File uploads are unavailable in OpenBot Native.") }
+        return
+    }
     var rawName = uri.lastPathSegment?.substringAfterLast('/') ?: "attachment"
     val id = replaceId ?: UUID.randomUUID().toString()
     val entry = Upload(id, rawName, "application/octet-stream", -1, sourceUri = uri.toString())
@@ -1053,7 +1058,7 @@ fun Composer(
         partial = null
         state.insert(text)
         val original = state.text
-        if (prefs.voiceCleanup) draftScope.launch {
+        if (!workspace.isOpenBot && prefs.voiceCleanup) draftScope.launch {
             try {
                 val cleaned = checkNotNull(workspace.client).voiceClean(text)
                 if (state.text == original && cleaned.isNotBlank()) {
@@ -1190,7 +1195,7 @@ fun Composer(
                 draftScope.attach(context.applicationContext, workspace, state, Uri.parse(rawUri), snackbar, replaceId = failedUpload.id)
             },
             onSend = { sendNow(null) },
-            onSendAs = if (botId != null && roomId == null) ({ followUp -> sendNow(followUp) }) else null,
+            onSendAs = if (!workspace.isOpenBot && botId != null && roomId == null) ({ followUp -> sendNow(followUp) }) else null,
             onStop = { workspace.interrupt(botId, roomId, threadId) },
             onPhotos = {
                 val launched = runCatching {

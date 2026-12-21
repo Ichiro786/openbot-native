@@ -371,7 +371,9 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
         model.open.collectLatest { incoming ->
             if (places?.places.isNullOrEmpty()) return@collectLatest
             val ws = workspace ?: return@collectLatest
-            if (incoming.panelTarget != null && !ws.isOpenBot) {
+            if (!ws.isOpenBot && (incoming.panelTarget != null || incoming.installUrl?.let {
+                    io.github.ichiro786.openbotnative.data.openbot.templateLink(it)
+                } != null)) {
                 model.unavailableLink()
                 return@collectLatest
             }
@@ -637,6 +639,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 createBot = { nav.navigate(Routes.CREATE) },
                 addPlace = { nav.navigate(Routes.PAIR) },
                 openProfile = { nav.navigate(Routes.profile(it)) },
+                createChannel = { nav.navigate(Routes.editors("new-channel", child = it)) },
             )
             }
         }
@@ -763,7 +766,11 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
             ProviderScreen(model, id, onBack = { nav.popBackStack() })
         }
         screen(Routes.ROUTINES, arguments = listOf(navArgument("bot") { type = NavType.StringType; nullable = true; defaultValue = null })) { nav, entry ->
-            RoutinesScreen(
+            if (workspace?.isOpenBot == true) {
+                val bot = entry.arguments?.getString("bot")
+                EditorScreen(workspace, if (bot == null) "calendar" else "agent-routines", bot.orEmpty(), "",
+                    back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
+            } else RoutinesScreen(
                 model,
                 botId = entry.arguments?.getString("bot"),
                 onBack = { nav.popBackStack() },
@@ -831,10 +838,14 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         }
         screen(Routes.AGENT) { nav, entry ->
             val botId = entry.arguments?.getString("botId") ?: return@screen
-            AgentPage(model, botId, entry.arguments?.getString("page").orEmpty(), onBack = { nav.popBackStack() })
+            if (workspace?.isOpenBot == true) EditorScreen(workspace, "agent", botId, "",
+                back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
+            else AgentPage(model, botId, entry.arguments?.getString("page").orEmpty(), onBack = { nav.popBackStack() })
         }
         screen(Routes.ARTIFACTS) { nav, _ ->
-            ArtifactsScreen(
+            if (workspace?.isOpenBot == true) EditorScreen(workspace, "library", "", "",
+                back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
+            else ArtifactsScreen(
                 model,
                 onBack = { nav.popBackStack() },
                 openArtifact = { url, title -> nav.navigate(Routes.artifact(url, title)) },

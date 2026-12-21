@@ -421,7 +421,7 @@ class OpenBotConnectionTest {
         sockets.single().receive(""""type":"answer","connectionId":"c","channel":"team","sdp":"answer"""")
         peer.onAnswerApplied("HF")
         peer.onOpen(RPC)
-        advanceTimeBy(2001)
+        advanceTimeBy(1201)
         val socket = sockets.single()
         assertEquals("team-relay-request", socket.sent.last().value("type"))
         socket.receive(""""type":"team-relay-grant","connectionId":"old","grant":"r_${"a".repeat(43)}"""")
@@ -441,7 +441,9 @@ class OpenBotConnectionTest {
         val legacy = Json.parseToJsonElement(record.encode()).jsonObject.toMutableMap()
         legacy["public"] = JsonPrimitive(clientPem + "\n")
         val restored = restoreSession(record.id, JsonObject(legacy).toString())
-        val live = LiveConnection(restored, StandardTestDispatcher(testScheduler))
+        val hub = IntegrationHub()
+        val live = LiveConnection(restored, StandardTestDispatcher(testScheduler), hub)
+        assertNull(hub.session.value)
         val published = mutableListOf<ServerState>()
         val stages = mutableListOf<String>()
         val job = launch { live.run({ create(it, restored) }, stages::add) { published += it } }
@@ -525,9 +527,12 @@ class OpenBotConnectionTest {
             assertEquals(JsonNull, payload["body"])
             send(RPC, """{"version":2,"type":"response","requestId":"${request.value("requestId")}","result":$response}""")
         }
-        val initial = List(5) { read(EVENTS).getValue("control").jsonObject }
+        val initial = List(7) { read(EVENTS).getValue("control").jsonObject }
         assertEquals(listOf("agents.v1", "channels.v1", "sidebar-pins.v1"), initial.take(3).map { it.value("collection") })
-        assertEquals("runtime-snapshot-request", initial[3].value("type"))
+        assertNotNull(hub.session.value)
+        assertEquals("conversation-reads.v1", initial[3].value("collection"))
+        assertEquals("hidden-agents.v1", initial[4].value("collection"))
+        assertEquals("runtime-snapshot-request", initial[5].value("type"))
         assertEquals("sync-barrier", initial.last().value("type"))
         assertTrue(published.single().awaitingHome)
         val barrier = initial.last().value("id")
@@ -547,6 +552,7 @@ class OpenBotConnectionTest {
         job.cancelAndJoin()
         assertEquals(1, disposed)
         server?.close()
+        assertNull(hub.session.value)
         assertNull(live.rpc)
     }
 }

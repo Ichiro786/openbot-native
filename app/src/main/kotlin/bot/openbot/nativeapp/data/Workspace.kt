@@ -39,6 +39,8 @@ import bot.openbot.nativeapp.protocol.Room
 import bot.openbot.nativeapp.protocol.Responder
 import bot.openbot.nativeapp.protocol.reordered
 import bot.openbot.nativeapp.protocol.moveBotsToSection
+import bot.openbot.nativeapp.protocol.deleteSection
+import bot.openbot.nativeapp.protocol.renameSection
 import bot.openbot.nativeapp.protocol.presence
 import bot.openbot.nativeapp.protocol.mobilePresence
 import kotlinx.coroutines.flow.first
@@ -80,6 +82,19 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
+import io.github.ichiro786.openbotnative.data.openbot.IntegrationSession
+import io.github.ichiro786.openbotnative.data.openbot.integrationError
+import io.github.ichiro786.openbotnative.data.openbot.setPinned
+import io.github.ichiro786.openbotnative.data.openbot.mark
+import io.github.ichiro786.openbotnative.data.openbot.markChannelRead
+import io.github.ichiro786.openbotnative.data.openbot.hideAgent
+import io.github.ichiro786.openbotnative.data.openbot.unreadFrom
+import io.github.ichiro786.openbotnative.data.openbot.moveAgents
+import io.github.ichiro786.openbotnative.data.openbot.RpcFailure
+import io.github.ichiro786.openbotnative.data.openbot.editSidebarFolder
+import io.github.ichiro786.openbotnative.data.openbot.deleteMessage
+import io.github.ichiro786.openbotnative.data.openbot.setMessagePin
+import io.github.ichiro786.openbotnative.data.openbot.react
 
 sealed interface Link {
     data object Connecting : Link
@@ -353,6 +368,9 @@ class Workspace(
 
     val isOpenBot get() = saved.place.transport == "openbot"
     private var mobile: OpenBotWorkspace? = null
+    private val integrationHub = io.github.ichiro786.openbotnative.data.openbot.IntegrationHub()
+    internal val integrations = integrationHub.session
+    internal val integrationRevision = integrationHub.revision
 
     internal suspend fun unregisterMobile() = mobile?.unregister()
 
@@ -361,7 +379,7 @@ class Workspace(
     internal fun startOpenBot(context: android.content.Context,
         record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit) {
         check(isOpenBot && saved.place.id == record.id)
-        mobile = OpenBotWorkspace(scope, context, record, _state, log, { _errors.tryEmit(it) }, revoked)
+        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked)
         mobile?.connect()
     }
 
@@ -443,7 +461,7 @@ class Workspace(
     fun nudge(networkChanged: Boolean) {
         val link = _state.value.link
         if (isOpenBot) {
-            if (networkChanged || link is Link.Offline) retry()
+            if (networkChanged || link is Link.Offline) mobile?.nudge(networkChanged)
             return
         }
         if (link !is Link.Online && link !is Link.Syncing) log.add(if (networkChanged) "Network changed" else "Back in the app")
@@ -1043,7 +1061,7 @@ class Workspace(
     }
 
     private var viewedThread: String? = null
-    internal suspend fun editors() = mobile?.editors()
+    internal suspend fun editors() = integrations.value?.editors()
         ?: throw io.github.ichiro786.openbotnative.data.openbot.RpcFailure.Unsupported()
     private var mobileReport: Job? = null
 
@@ -1341,6 +1359,7 @@ class Workspace(
 
     /** Shows [botIds] in this order at once and saves it for every client; a refusal puts the old order back. */
     fun reorder(botIds: List<String>) {
+        if (isOpenBot) return // Home already persists the local layout.
         val before = _state.value.bots
         val order = reordered(before.map { it.id }, botIds)
         if (order == before.map { it.id }) return
@@ -1360,6 +1379,7 @@ class Workspace(
      * it isn't reachable, tries to connect now instead of waiting for the next backoff. Returns false when nothing was read.
      */
     suspend fun refresh(): Boolean {
+        if (isOpenBot) return mobile?.refresh() == true
         val c = client
         if (c == null || _state.value.link !is Link.Online) { retry(); return false }
         return try {
@@ -1388,6 +1408,9 @@ class Workspace(
      */
     fun moveToFolder(botIds: List<String>, folder: String?) {
         if (botIds.isEmpty()) return
+        if (isOpenBot) return team {
+            pins.withLock { mobile?.applySidebar(moveAgents(botIds, folder)) }
+        }
         val before = _state.value.bots.filter { it.id in botIds }.associate { it.id to it.section }
         val target = folder?.trim()?.takeIf { it.isNotEmpty() }
         _state.update { s ->
@@ -1427,9 +1450,61 @@ class Workspace(
         }
     }
 
-    fun patchBot(botId: String, patch: JsonObject) = act { client ->
-        val bot = client.patchBot(botId, patch) ?: return@act
-        _state.update { s -> s.copy(bots = s.bots.map { if (it.id == botId) Bot.from(bot.raw, it) ?: it else it }) }
+    private val pins = Mutex()
+
+    internal suspend fun editFolder(name: String, replacement: String?) {
+        if (!isOpenBot) {
+            if (replacement == null) need().deleteSection(name) else need().renameSection(name, replacement)
+            return
+        }
+        val session = integrations.value ?: throw RpcFailure.Unsupported()
+        pins.withLock { mobile?.applySidebar(session.editSidebarFolder(name, replacement)) }
+    }
+
+    private fun team(block: suspend IntegrationSession.() -> Unit) {
+        val session = integrations.value
+        if (session == null) {
+            _errors.tryEmit("Wait for OpenBot to reconnect and try again.")
+            return
+        }
+        scope.launch {
+            try { session.block() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (integrations.value === session) _errors.tryEmit(integrationError(e)) }
+        }
+    }
+
+    internal fun pinChat(kind: String, id: String, pinned: Boolean) = team {
+        pins.withLock { setPinned(kind, id, pinned) }
+    }
+
+    fun markRead(botId: String?, roomId: String?, thread: String, message: String? = null, sequence: Long? = null) {
+        if (!isOpenBot) return act { it.markRead(botId, roomId, thread) }
+        if (botId != null) team { mark(botId, false, message) }
+        else if (roomId != null && (message == null || sequence != null)) team { markChannelRead(roomId, sequence) }
+    }
+
+    internal fun setAgentHidden(botId: String, hidden: Boolean) = team { hideAgent(botId, hidden) }
+
+    internal fun markUnreadFrom(botId: String, message: String) = team { unreadFrom(botId, message) }
+
+    internal fun pinMessage(botId: String, message: String, pinned: Boolean) = team {
+        setMessagePin(botId, message, pinned)
+    }
+
+    internal fun removeMessage(botId: String?, roomId: String?, message: String) = team {
+        deleteMessage(botId, roomId, message)
+    }
+
+    fun patchBot(botId: String, patch: JsonObject) {
+        if (isOpenBot) {
+            patch.bool("pinned")?.let { return pinChat("agent", botId, it) }
+            patch.bool("unread")?.let { return team { mark(botId, it) } }
+        }
+        act { client ->
+            val bot = client.patchBot(botId, patch) ?: return@act
+            _state.update { s -> s.copy(bots = s.bots.map { if (it.id == botId) Bot.from(bot.raw, it) ?: it else it }) }
+        }
     }
 
     private fun mapThread(thread: String, change: (List<Message>) -> List<Message>) = _state.update { s ->
@@ -1442,6 +1517,9 @@ class Workspace(
     /** Shows the person's reaction at once; the workspace's `message.patch` then settles it, and a refusal puts it back. */
     fun react(threadId: String, message: Message, emoji: String) {
         val on = emoji !in message.mine
+        if (isOpenBot && threadId.startsWith("AGENT:")) return team {
+            react(threadId.substringAfter(':'), message.id, emoji.takeIf { on })
+        }
         fun toggled(m: Message): Message {
             val kept = m.raw.arr("reactions")?.filterNot { (it as? JsonObject)?.let { r -> r.str("by") == "user" && r.str("emoji") == emoji } == true }.orEmpty()
             val next = if (on) kept + buildJsonObject { put("emoji", emoji); put("by", "user"); put("at", System.currentTimeMillis()) } else kept

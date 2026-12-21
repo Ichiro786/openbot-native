@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OpenBotRpcTest {
+    @Test fun realPeerErrorFramesKeepHttpStatusAndCapabilityRefusalsTakePriority() = runBlocking {
+        for (status in listOf(403,409,429,503)) {
+            val rpc = OpenBotRpc { _,_,_ -> throw ConnectionFailure(ConnectionError.RPC, status = status.toLong()) }
+            val failure = runCatching { rpc.http(Routes.AGENTS, JsonNull, emptySet()) }.exceptionOrNull()
+            assertEquals(status, (failure as? RpcFailure.Http)?.status)
+        }
+        val old = OpenBotRpc { _,_,_ -> throw ConnectionFailure(ConnectionError.RPC, "client_update_required", status = 426) }
+        assertTrue(runCatching { old.http(Routes.AGENTS, JsonNull, emptySet()) }.exceptionOrNull() is RpcFailure.Unsupported)
+    }
+
     @Test fun httpAndErrors() = runBlocking {
         val rpc = OpenBotRpc { op, payload, timeout ->
             assertEquals("http.request",op)

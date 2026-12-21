@@ -43,10 +43,12 @@ data class ServerState(
 }
 
 // Mobile workspace/sync/message-logs.ts scopes message logs to the root chat only.
-private fun chat(log: String): ChatKey? {
+private fun chat(log: String, includeMeta: Boolean = false): ChatKey? {
     val id = log.substringAfter(':', "")
     if (id.isEmpty()) return null
     return when (log.substringBefore(':')) {
+        SyncNames.CONVERSATION_META -> if (includeMeta) ChatKey(TargetKind.AGENT, id) else null
+        SyncNames.CHANNEL_META -> if (includeMeta) ChatKey(TargetKind.CHANNEL, id) else null
         SyncNames.AGENT_MESSAGES -> ChatKey(TargetKind.AGENT, id)
         SyncNames.CHANNEL_MESSAGES -> ChatKey(TargetKind.CHANNEL, id)
         else -> null
@@ -196,7 +198,7 @@ class SyncStore {
             is Page -> page(state, message)
             is Unavailable -> {
                 batches.remove(message.collection)
-                val key = chat(message.collection)
+                val key = chat(message.collection, includeMeta = true)
                 if (key != null) {
                     logs.remove(key)
                     pages.remove(key)
@@ -224,7 +226,7 @@ class SyncStore {
         private fun changeLog(state: ServerState, m: LogChanges): ServerState? {
             val key = chat(m.log) ?: return state
             if (m.reset && key in logs) return null
-            if (m.log in state.unavailable) return state
+            if (m.log in state.unavailable || key.metaName in state.unavailable) return state
             if (m.reset) {
                 pages.remove(key)
                 awaitingReset.remove(key)

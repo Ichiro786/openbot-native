@@ -34,9 +34,13 @@ interface PlaceStore {
  * Each place's files, sealed with an AES key that never leaves the Android Keystore, in no-backup storage: chats and
  * unsent messages stay on this phone.
  */
-class SealedPlaceStore(context: Context, placeId: String) : PlaceStore {
+class SealedPlaceStore(context: Context, placeId: String, pairing: ByteArray? = null) : PlaceStore {
     private val dir = File(context.noBackupFilesDir, "places/" + Codec.sha256(placeId.toByteArray()).joinToString("") { "%02x".format(it) }.take(32))
-    private val lock = Mutex()
+        .let { root -> if (pairing == null) root else File(root, Codec.sha256(pairing).joinToString("") { "%02x".format(it) }) }
+
+    suspend fun clearSnapshot() = lock.withLock {
+        withContext(Dispatchers.IO) { java.nio.file.Files.deleteIfExists(File(dir, "snapshot.bin").toPath()) }
+    }
 
     // Parsing and writing out the kept workspace are the biggest single pieces of work at a cold start: off the main thread.
     override suspend fun snapshot(): Snapshot? = read("snapshot.bin")?.let { text ->
@@ -102,6 +106,8 @@ class SealedPlaceStore(context: Context, placeId: String) : PlaceStore {
     }
 
     private companion object {
+        // Separate instances can overlap while switching or forgetting a place.
+        val lock = Mutex()
         const val ALIAS = "dusk.places.v1"
     }
 }

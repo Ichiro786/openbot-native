@@ -120,8 +120,8 @@ fun SelectionBar(ws: Workspace, state: WorkspaceState, control: HomeControl, mod
             }, modifier = Modifier.testTag("select.pin")) { Icon(Icons.Rounded.PushPin, if (allPinned) "Unpin" else "Pin to the top") }
             IconButton(onClick = {
                 haptic(Haptic.CONFIRM)
-                bots.forEach { bot -> ws.act { it.markRead(bot.id, null, bot.threadId) } }
-                rooms.forEach { room -> ws.act { it.markRead(null, room.id, room.threadId) } }
+                bots.forEach { bot -> ws.markRead(bot.id, null, bot.threadId) }
+                rooms.forEach { room -> ws.markRead(null, room.id, room.threadId) }
                 control.clear()
             }, modifier = Modifier.testTag("select.read")) { Icon(Icons.Rounded.MarkChatRead, "Mark as read") }
             IconButton(enabled = bots.isNotEmpty() && rooms.isEmpty(), onClick = {

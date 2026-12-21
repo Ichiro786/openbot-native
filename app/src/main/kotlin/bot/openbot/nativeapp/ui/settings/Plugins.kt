@@ -327,6 +327,7 @@ fun PluginsScreen(
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
+    if (ws.isOpenBot) return OpenBotAppPage(ws, "Apps & plugins", onBack) { OpenBotPlugins(it, openApp, openMcp, openTemplates) }
     var reload by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<PluginLoad<MarketplaceSnapshot>>(PluginLoad.Loading) }
     val reducedMotion = LocalDusk.current.reducedMotion
@@ -491,6 +492,7 @@ fun PluginDetailScreen(
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
+    if (ws.isOpenBot) return OpenBotAppPage(ws, "App details", onBack) { OpenBotPluginDetail(it, appId, openMcp) }
     val context = LocalContext.current
     val snackbar = LocalSnackbar.current
     val haptic = rememberHaptic()
@@ -976,6 +978,7 @@ fun PluginDetailScreen(
 fun McpServersScreen(model: AppModel, onBack: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
+    if (ws.isOpenBot) return OpenBotAppPage(ws, "Custom MCP servers", onBack) { OpenBotMcp(it) }
     val snackbar = LocalSnackbar.current
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()

@@ -114,6 +114,7 @@ fun NotificationsInboxScreen(
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
+    if (ws.isOpenBot) return OpenBotInbox(ws, onBack, openTarget)
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
 
@@ -207,6 +208,7 @@ fun NotificationsInboxScreen(
 fun VaultScreen(model: AppModel, onBack: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
+    if (ws.isOpenBot) return OpenBotVault(ws, onBack)
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
 

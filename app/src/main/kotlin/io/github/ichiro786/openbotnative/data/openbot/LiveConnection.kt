@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 internal class LiveConnection(
     private val record: StoredSession,
     private val decoder: CoroutineDispatcher = Dispatchers.Default,
+    private val hub: IntegrationHub = IntegrationHub(),
 ) {
     val sync = LiveSync(ServerKey(record.account.user.id, record.host.id))
     val sends = Sends()
@@ -53,6 +54,7 @@ internal class LiveConnection(
             val remote = OpenBotRpc(peer)
             sync.authenticated(remote, compatibility, peer::sendEvent)
             rpc = remote
+            hub.attach(remote, record.account.api, sync.offeredFeatures, sync.absentCapabilities)
             val deadline = HomeDeadline()
             var previous = sync.state
             publish(previous)
@@ -73,9 +75,12 @@ internal class LiveConnection(
                 }
                 val frame = raw?.let { withContext(decoder) { SyncCodec.decode(it) } }
                 if (frame != null) sync.event(frame)
-                if (frame is Reset || frame is Event && (frame.message as? Other)?.payload?.let {
-                    (it as? JsonObject)?.text("type") == "agent-colors-changed"
-                } == true) {
+                val message = (frame as? Event)?.message
+                val change = ((message as? Other)?.payload as? JsonObject)?.text("type")
+                if (frame is Reset || message is RuntimeSnapshot ||
+                    message is Changes && message.synced && message.collection == SyncNames.AGENTS) hub.invalidate()
+                else hub.event(change)
+                if (frame is Reset || change == "agent-colors-changed") {
                     colors?.cancel()
                     colors = null
                     colorsLoaded = frame !is Reset
@@ -99,6 +104,7 @@ internal class LiveConnection(
                 }
             }
         } finally {
+            hub.detach()
             rpc = null
             sync.disconnected()
             peer.close()
