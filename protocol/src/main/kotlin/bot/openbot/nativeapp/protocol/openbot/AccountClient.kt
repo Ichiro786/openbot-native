@@ -23,12 +23,17 @@ class AccountUser internal constructor(
     val followUpPreferences: JsonElement?,
 )
 
-class AccountSession internal constructor(
+sealed class MobileCredential(
     val api: String,
     val sessionToken: String,
     val user: AccountUser,
-    val binding: HostBinding,
 ) {
+    override fun toString() = "MobileCredential([redacted])"
+}
+
+class AccountSession internal constructor(
+    api: String, sessionToken: String, user: AccountUser, val binding: HostBinding,
+) : MobileCredential(api, sessionToken, user) {
     override fun toString() = "AccountSession([redacted])"
 }
 
@@ -37,13 +42,16 @@ private fun JsonObject.session(api: String, expected: HostBinding? = null): Acco
     val binding = HostBinding(host?.get("hostId").string().orEmpty(), host?.get("fingerprint").string().orEmpty())
     if (expected != null && expected != binding) throw TransportError.IdentityMismatch()
     if (!binding.valid()) invalid()
-    val token = required("sessionToken")
-    if (token.length !in 1..512 || token.any { it !in '!'..'~' }) invalid()
-    val user = get("user") as? JsonObject ?: invalid()
-    return AccountSession(api, token, user.accountUser(), binding)
+    return AccountSession(api, token(), (get("user") as? JsonObject ?: invalid()).accountUser(), binding)
 }
 
-private fun JsonObject.accountUser(): AccountUser {
+internal fun JsonObject.token(): String {
+    val token = required("sessionToken")
+    if (token.length !in 1..512 || token.any { it !in '!'..'~' }) invalid()
+    return token
+}
+
+internal fun JsonObject.accountUser(): AccountUser {
     val user = this
     return AccountUser(
         user.required("id"), user.required("email"), user.nullable("name"), user.nullable("avatarUrl"),
@@ -51,7 +59,7 @@ private fun JsonObject.accountUser(): AccountUser {
             null, JsonNull -> null
             else -> user.boolean("analyticsEnabled")
         },
-        if ("chatColor" in user) user.required("chatColor") else null,
+        if ("chatColor" in user) user.nullable("chatColor") else null,
         user["followUpPreferences"],
     )
 }
@@ -115,7 +123,7 @@ class AccountClient(client: OkHttpClient = OkHttpClient(), timeoutMillis: Long =
             ?.takeIf { it in 0..9_007_199_254_740_991L } ?: invalid()
     }
 
-    fun revoke(session: AccountSession) {
+    fun revoke(session: MobileCredential) {
         val request = Request.Builder().url("${session.api}/v1/mobile-auth/session")
             .header("Authorization", "Bearer ${session.sessionToken}").delete().build()
         http.send(request, session.sessionToken, expectBody = false)
@@ -127,9 +135,19 @@ class AccountClient(client: OkHttpClient = OkHttpClient(), timeoutMillis: Long =
         val request = Request.Builder().url("${code.api}/v1/mobile-auth/redeem").postJson(buildJsonObject {
             put("ticket", code.ticket)
             put("deviceId", deviceId)
-            put("deviceName", deviceName)
+            put("deviceName", mobileDeviceName(deviceName))
             put("platform", platform)
         }).build()
-        return http.send(request, code.ticket).session(code.api, binding)
+        return try {
+            http.send(request, code.ticket).session(code.api, binding)
+        } catch (e: TransportError.Http) {
+            if (e.status == 401 && e.code == "invalid_mobile_ticket") throw TransportError.ExpiredTicket()
+            throw e
+        }
     }
 }
+
+internal fun mobileDeviceName(raw: String): String =
+    java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC)
+        .replace(Regex("\\p{C}"), "").replace(Regex("[\\s\\p{Z}]+"), " ")
+        .take(80).trim().ifEmpty { "Mobile device" }

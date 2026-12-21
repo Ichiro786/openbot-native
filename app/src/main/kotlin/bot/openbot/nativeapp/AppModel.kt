@@ -13,6 +13,11 @@ import io.github.ichiro786.openbotnative.data.openbot.pairOpenBot
 import io.github.ichiro786.openbotnative.data.openbot.restoreSession
 import io.github.ichiro786.openbotnative.data.openbot.revoke
 import bot.openbot.nativeapp.protocol.openbot.AccountSession
+import bot.openbot.nativeapp.protocol.openbot.EmailAuth
+import bot.openbot.nativeapp.protocol.openbot.EmailChallenge
+import bot.openbot.nativeapp.protocol.openbot.EmailSession
+import bot.openbot.nativeapp.protocol.openbot.MobileCredential
+import bot.openbot.nativeapp.protocol.openbot.RemoteHost
 import bot.openbot.nativeapp.protocol.openbot.decodeStoredSession
 import kotlinx.coroutines.NonCancellable
 import bot.openbot.nativeapp.protocol.openbot.AccountClient as MobileAccount
@@ -130,7 +135,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    val pairDraft = bot.openbot.nativeapp.ui.pair.PairDraft()
+    var pairLandingEntered = false
     private val session = PairSession()
     val pair = session.state
     private var pairing: Job? = null
@@ -585,14 +590,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         install = install,
     )
 
-    fun connectCode(input: Scanned.Code) {
-        val request = PairState.Review(input, false)
-        if (session.begin(request)) acceptPair(request, emptyList())
-    }
-
     fun acceptPair(request: PairState.Review, approved: List<SavedPlace>) {
         val input = request.input
-        if (input is Scanned.OpenBot) return acceptOpenBot(request,input)
+        if (input is Scanned.OpenBot) return acceptOpenBot(request, input)
         if (openBotActive) {
             session.advance(request,PairState.Failed(PairFailure.Invalid))
             return
@@ -638,7 +638,28 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun revokeMobile(account: AccountSession) = withContext(NonCancellable + Dispatchers.IO) {
+    // v0.92 mobileSessionStatements revokes all other sessions for the same user/device.
+    // Each independently removable server credential needs its own device identity.
+    private fun mobileDeviceId() = java.util.UUID.randomUUID().toString()
+
+    internal suspend fun verifyEmail(auth: EmailAuth, challenge: EmailChallenge, code: String): EmailSession {
+        val contents = vault.read()
+        check(contents.places.all { it.place.transport == "openbot" } && contents.account == null)
+        var pending: EmailSession? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                auth.verify(challenge, code, mobileDeviceId(), deviceName()).also { pending = it }
+            }.also { pending = null }
+        } finally {
+            pending?.let { revokeMobile(it) }
+        }
+    }
+
+    internal fun discardLogin(login: EmailSession) {
+        viewModelScope.launch { revokeMobile(login) }
+    }
+
+    private suspend fun revokeMobile(account: MobileCredential) = withContext(NonCancellable + Dispatchers.IO) {
         try {
             MobileAccount(timeoutMillis = 10_000).revoke(account)
         } catch (_: Exception) {
@@ -649,8 +670,26 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private fun acceptOpenBot(review: PairState.Review, input: Scanned.OpenBot) {
         val work = PairState.Working("Verifying OpenBot host")
         if (!session.advance(review,work)) return
+        connectMobile(work) {
+            MobileAccount().redeem(input.pairing, mobileDeviceId(), deviceName())
+        }
+    }
+
+    internal fun selectServer(login: EmailSession, host: RemoteHost): Boolean {
+        val work = PairState.Working("Connecting to OpenBot")
+        if (!session.begin(work)) return false
+        connectMobile(work, login, host) { login.bind(host) }
+        return true
+    }
+
+    private fun connectMobile(
+        work: PairState.Working,
+        login: EmailSession? = null,
+        selected: RemoteHost? = null,
+        accountForHost: () -> AccountSession,
+    ) {
         pairing = viewModelScope.launch {
-            var uncommitted: AccountSession? = null
+            var uncommitted: MobileCredential? = login
             try {
                 val contents = vault.update { it }
                 if (contents.places.any { it.place.transport != "openbot" } || contents.account != null) {
@@ -658,10 +697,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val record = withContext(Dispatchers.IO) {
-                    pairOpenBot({
-                        MobileAccount().redeem(input.pairing, contents.install, deviceName()).also { uncommitted = it }
-                    }) { account ->
-                        val host = RemoteDirectory(account).listHosts().singleOrNull { it.hostId == account.binding.hostId }
+                    pairOpenBot({ accountForHost().also { uncommitted = it } }) { account ->
+                        val host = selected ?: RemoteDirectory(account).listHosts().singleOrNull { it.hostId == account.binding.hostId }
                             ?: throw TransportError.IdentityMismatch()
                         HostKey(host.hostId,host.name,host.devicePublicKey)
                     }
@@ -670,6 +707,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 val saved = SavedPlace(Place(id, id, record.host.name, "OpenBot", "openbot",
                     addedAt = System.currentTimeMillis()), "")
                 val previous = contents.sessions[id]
+                if (login != null && previous != null && decodeStoredSession(previous).binding != record.account.binding) {
+                    throw TransportError.IdentityMismatch()
+                }
                 val savedHere = session.saveMobile(work) {
                     withContext(NonCancellable) {
                         val result = save { v ->
@@ -695,6 +735,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 val failure = when (e) {
                     is TransportError.IdentityMismatch -> PairFailure.Mismatch
                     is TransportError.Network -> PairFailure.Unreachable
+                    is TransportError.ExpiredTicket -> PairFailure.Expired
                     is TransportError.Http -> if (e.status == 429) PairFailure.Limited else PairFailure.Refused
                     else -> PairFailure.Invalid
                 }
