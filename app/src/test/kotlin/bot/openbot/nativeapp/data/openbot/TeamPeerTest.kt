@@ -29,7 +29,8 @@ class TeamPeerTest {
     }
 
     @Test fun orderedTeamChannels() {
-        assertEquals(listOf("openbot-team-v2-rpc", "openbot-team-v2-events", "openbot-team-v2-files"),
+        assertEquals(listOf("openbot-team-v2-rpc", "openbot-team-v2-events", "openbot-team-v2-files",
+            "openbot.remote-desktop.signal.v1"),
             TeamPeer.Channel.entries.map { it.label })
         assertTrue(TeamPeer.Channel.entries.all { it.init().ordered })
     }

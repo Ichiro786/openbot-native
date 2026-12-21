@@ -5,23 +5,34 @@ import bot.openbot.nativeapp.data.openbot.*
 import bot.openbot.nativeapp.protocol.openbot.TeamFileChunk
 import io.github.ichiro786.openbotnative.protocol.openbot.*
 import kotlinx.coroutines.*
-import android.os.SystemClock
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonObject
 
 /** The callback queue and the peer have exactly the same lifetime. A new peer never drains old events. */
-internal class LiveConnection(private val record: StoredSession) {
+internal class LiveConnection(
+    private val record: StoredSession,
+    private val decoder: CoroutineDispatcher = Dispatchers.Default,
+) {
     val sync = LiveSync(ServerKey(record.account.user.id, record.host.id))
     val sends = Sends()
     var rpc: OpenBotRpc? = null
         private set
 
-    suspend fun run(context: Context, publish: suspend (ServerState) -> Unit): Unit = coroutineScope {
+    suspend fun run(context: Context, progress: (String) -> Unit = {}, publish: suspend (ServerState) -> Unit) =
+        run({ OpenBotConnection(context, record.account, record.host.id, record.host.pem, record.identity, it) },
+            progress, publish)
+
+    suspend fun run(
+        connect: (OpenBotConnection.Callback) -> OpenBotConnection,
+        progress: (String) -> Unit,
+        publish: suspend (ServerState) -> Unit,
+    ): Unit = coroutineScope {
         val events = Channel<JsonObject>(256)
-        val authenticated = CompletableDeferred<Unit>()
+        val authenticated = CompletableDeferred<JsonObject?>()
         val callback = object : OpenBotConnection.Callback {
-            override fun onAuthenticated() { authenticated.complete(Unit) }
+            override fun onStage(stage: ConnectionStage) { launch { progress(stage.label) } }
+            override fun onAuthenticated(compatibility: JsonObject?) { authenticated.complete(compatibility) }
             override fun onEvent(frame: JsonObject) {
                 if (!events.trySend(frame).isSuccess) events.close(Gap())
             }
@@ -33,12 +44,14 @@ internal class LiveConnection(private val record: StoredSession) {
             override fun onFile(frame: JsonObject) = Unit
             override fun onChunk(chunk: TeamFileChunk) = Unit
         }
-        val peer = OpenBotConnection(context, record.account, record.host.id, record.host.pem, record.identity, callback)
+        val peer = connect(callback)
         try {
             peer.connect()
-            withTimeoutOrNull(60_000) { authenticated.await() } ?: throw ConnectionFailure(peer.timeoutReason)
+            withTimeoutOrNull(60_000) { authenticated.join() } ?: throw ConnectionFailure(peer.timeoutReason)
+            val compatibility = authenticated.await()
+            progress("Checking Team compatibility")
             val remote = OpenBotRpc(peer)
-            sync.authenticated(remote, peer::sendEvent)
+            sync.authenticated(remote, compatibility, peer::sendEvent)
             rpc = remote
             val deadline = HomeDeadline()
             var previous = sync.state
@@ -47,7 +60,7 @@ internal class LiveConnection(private val record: StoredSession) {
             var colors: Deferred<Map<String, String>?>? = null
             var colorsLoaded = false
             while (true) {
-                val remaining = deadline.remaining(sync.state.awaitingHome, SystemClock.elapsedRealtime())
+                val remaining = deadline.remaining(sync.state.awaitingHome, System.nanoTime() / 1_000_000)
                 val raw = if (remaining != null) {
                     withTimeoutOrNull(remaining) { events.receive() } ?: throw HomeTimeout()
                 } else select<JsonObject?> {
@@ -58,7 +71,7 @@ internal class LiveConnection(private val record: StoredSession) {
                         null
                     }
                 }
-                val frame = raw?.let { withContext(Dispatchers.Default) { SyncCodec.decode(it) } }
+                val frame = raw?.let { withContext(decoder) { SyncCodec.decode(it) } }
                 if (frame != null) sync.event(frame)
                 if (frame is Reset || frame is Event && (frame.message as? Other)?.payload?.let {
                     (it as? JsonObject)?.text("type") == "agent-colors-changed"
@@ -111,7 +124,7 @@ internal fun connectionProblem(error: Exception): String = when (error) {
         ConnectionError.RATE_LIMITED, ConnectionError.HOST_BUSY -> "Server busy. Wait before retrying."
         ConnectionError.ICE_TIMEOUT, ConnectionError.PEER -> "WebRTC connection failed. Check TURN and relay connectivity."
         ConnectionError.AUTH_TIMEOUT -> "Team authentication timed out. Check the remote host."
-        ConnectionError.EVENTS_TIMEOUT -> "The Team events channel did not open. Retry the connection."
+        ConnectionError.CHANNELS_TIMEOUT -> "The Team data channels did not all open. Retry the connection."
         ConnectionError.PROTOCOL_ERROR, ConnectionError.INVALID_MESSAGE, ConnectionError.PROTOCOL ->
             "Invalid Signal or Team response. Check the server version."
         ConnectionError.TIMEOUT, ConnectionError.RPC -> "The server did not answer the compatibility check. Retry."

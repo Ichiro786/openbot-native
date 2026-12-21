@@ -52,10 +52,10 @@ object TeamAuth {
     // RFC 8410 SubjectPublicKeyInfo for Ed25519, followed by the 32 raw key bytes.
     private val prefix = byteArrayOf(0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0)
 
-    // An Ed25519 SPKI is 44 bytes, so its base64 fits on one 64-column PEM line.
+    // The directory trims the ticket claim. The host compares it literally with auth-init.
     fun encodePublicKeyPem(key: PublicKey): String {
         val body = Base64.getEncoder().encodeToString(prefix + rawPublicKey(key))
-        return "-----BEGIN PUBLIC KEY-----\n$body\n-----END PUBLIC KEY-----\n"
+        return "-----BEGIN PUBLIC KEY-----\n$body\n-----END PUBLIC KEY-----"
     }
 
     fun decodePublicKeyPem(pem: String): PublicKey {
@@ -65,7 +65,7 @@ object TeamAuth {
         val bytes = Base64.getDecoder().decode(body)
         require(bytes.size == prefix.size + 32 && bytes.copyOf(prefix.size).contentEquals(prefix))
         val key = importPublicKey(bytes.copyOfRange(prefix.size, bytes.size))
-        require(encodePublicKeyPem(key).trimEnd() == normalized)
+        require(encodePublicKeyPem(key) == normalized)
         return key
     }
 

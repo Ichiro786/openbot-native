@@ -268,7 +268,7 @@ fun ConnectionLogScreen(model: AppModel, onBack: () -> Unit) {
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     val time = remember { DateFormat.getTimeInstance(DateFormat.MEDIUM) }
-    fun report() = ws.log.report("dusk bot connection log · ${ws.saved.shown}")
+    fun report() = ws.log.report(if (ws.isOpenBot) "OpenBot connection log" else "dusk bot connection log · ${ws.saved.shown}")
     Column(Modifier.fillMaxSize().navigationBarsPadding().testTag("connectionLog")) {
         GlassTopBar("Connection log", onBack, subtitle = ws.saved.shown) {
             TextButton(onClick = { clipboard.setText(AnnotatedString(report())); scope.launch { snackbar.showSnackbar("Log copied") } }, enabled = entries.isNotEmpty()) { Text("Copy") }

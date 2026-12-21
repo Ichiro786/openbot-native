@@ -33,7 +33,8 @@ enum class PeerError { SETUP, OFFER, ANSWER, ICE, CHANNEL, SEND, DISPOSE }
  */
 class TeamPeer(private val callback: Callback) : ConnectionPeer {
     enum class Channel(val label: String) {
-        RPC(TeamFraming.RPC_CHANNEL), EVENTS(TeamFraming.EVENTS_CHANNEL), FILES(TeamFraming.FILES_CHANNEL);
+        RPC(TeamFraming.RPC_CHANNEL), EVENTS(TeamFraming.EVENTS_CHANNEL), FILES(TeamFraming.FILES_CHANNEL),
+        DESKTOP("openbot.remote-desktop.signal.v1");
 
         internal fun init() = DataChannel.Init().apply { ordered = true }
     }
@@ -94,7 +95,9 @@ class TeamPeer(private val callback: Callback) : ConnectionPeer {
 
     fun createOffer(context: Context, ready: SignalMessage.Ready) = post(PeerError.SETUP) {
         check(!::peer.isInitialized)
-        val config = PeerConnection.RTCConfiguration(ready.iceServersForPeer())
+        val config = PeerConnection.RTCConfiguration(ready.iceServersForPeer()).apply {
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+        }
         peer = checkNotNull(factory(context).createPeerConnection(config, observer))
         for (channel in Channel.entries) {
             val data = checkNotNull(peer.createDataChannel(channel.label, channel.init()))
@@ -195,7 +198,7 @@ class TeamPeer(private val callback: Callback) : ConnectionPeer {
             callback.onIceCandidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)
         }
 
-        // The offerer owns all three channels. Never bind unsolicited remote channels.
+        // The offerer owns all four channels. Never bind unsolicited remote channels.
         override fun onDataChannel(channel: DataChannel) {
             worker.execute {
                 guarded(PeerError.CHANNEL) { channel.close() }
