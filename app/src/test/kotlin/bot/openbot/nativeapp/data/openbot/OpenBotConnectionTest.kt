@@ -486,7 +486,7 @@ class OpenBotConnectionTest {
             runCurrent()
             if (server == null) return (if (channel == RPC) rpc else controls).removeAt(0)
             val data = server.decrypt(sockets[1].records[index++].toByteArray())
-            assertEquals(if (channel == RPC) 128 else 129, data.first().toInt() and 255)
+            assertEquals("record $index header ${data.first().toInt() and 255} body ${data.decodeToString(1).take(120)}", if (channel == RPC) 128 else 129, data.first().toInt() and 255)
             return Json.parseToJsonElement(data.decodeToString(1)).jsonObject
         }
         fun send(channel: TeamPeer.Channel, text: String) {
