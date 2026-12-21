@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">等你處理</string>
+    <string name="platform_clear">全部處理完畢</string>
+    <string name="platform_working">工作中</string>
+    <string name="platform_favorites">助手</string>
+    <string name="platform_recent">最近聊天</string>
+    <string name="platform_routines">例行任務</string>
+    <string name="platform_empty">還沒有助手。請在 OpenBot 中新增助手。</string>
+    <string name="platform_no_runs">沒有已安排的例行任務。</string>
+    <string name="platform_signed_out">登入 OpenBot</string>
+    <string name="platform_custom">小元件</string>
+    <string name="platform_offline">已離線</string>
+    <string name="platform_done">已完成</string>
+    <string name="platform_new">新聊天</string>
+    <string name="platform_unavailable">無法使用</string>
+    <string name="platform_notifications">通知提醒</string>
+    <string name="platform_open">開啟</string>
+    <string name="platform_close">關閉</string>
+</resources>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">Czeka na Ciebie</string>
+    <string name="platform_clear">Wszystko załatwione</string>
+    <string name="platform_working">Pracuje</string>
+    <string name="platform_favorites">Agenci</string>
+    <string name="platform_recent">Ostatnie czaty</string>
+    <string name="platform_routines">Rutyny</string>
+    <string name="platform_empty">Nie masz jeszcze agentów. Dodaj agenta w OpenBot.</string>
+    <string name="platform_no_runs">Brak zaplanowanych rutyn.</string>
+    <string name="platform_signed_out">Zaloguj się do OpenBot</string>
+    <string name="platform_custom">Widżet</string>
+    <string name="platform_offline">Offline</string>
+    <string name="platform_done">Gotowe</string>
+    <string name="platform_new">Nowy czat</string>
+    <string name="platform_unavailable">Niedostępne</string>
+    <string name="platform_notifications">Powiadomienia</string>
+    <string name="platform_open">Otwórz</string>
+    <string name="platform_close">Zamknij</string>
+</resources>

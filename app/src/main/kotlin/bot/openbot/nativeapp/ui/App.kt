@@ -1,5 +1,10 @@
 package bot.openbot.nativeapp.ui
 
+import bot.openbot.nativeapp.platform.PanelDialog
+import bot.openbot.nativeapp.platform.panels
+import io.github.ichiro786.openbotnative.data.openbot.Panel
+import io.github.ichiro786.openbotnative.data.openbot.resolveTarget
+import io.github.ichiro786.openbotnative.data.openbot.route
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -312,6 +317,20 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
             DialogAction("Cancel", onClick = dismiss),
         )
     }
+    var selected by remember(workspace) { mutableStateOf<Panel?>(null) }
+    fun openThread(thread: String) {
+        val id = thread.substringAfter(':')
+        nav.navigate(if (thread.startsWith("CHANNEL:")) Routes.room(id) else Routes.chat(id)) { launchSingleTop = true }
+    }
+    selected?.let { panel ->
+        val state by panels.collectAsStateWithLifecycle()
+        state?.takeIf { it.scope == workspace?.saved?.place?.id }?.let { snapshot ->
+            PanelDialog(panel, snapshot, { selected = null }) { tile ->
+                selected = null
+                route(snapshot.scope, model.workspace.value?.saved?.place?.id, tile.thread)?.let(::openThread)
+            }
+        }
+    }
     val empty = places?.places?.isEmpty() == true
     var hadPlaces by rememberSaveable { mutableStateOf(!empty) }
     LaunchedEffect(empty) {
@@ -340,6 +359,10 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
         model.open.collectLatest { incoming ->
             if (places?.places.isNullOrEmpty()) return@collectLatest
             val ws = workspace ?: return@collectLatest
+            if (incoming.panelTarget != null && !ws.isOpenBot) {
+                model.unavailableLink()
+                return@collectLatest
+            }
             val env = incoming.environmentId
             if (env != null && env != ws.saved.place.environmentId) {
                 val saved = places?.places?.firstOrNull { it.place.environmentId == env }
@@ -347,6 +370,23 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
                     nav.navigate(Routes.HOME) { popUpTo(0) }
                     model.switchTo(saved.place.id)
                 }
+                return@collectLatest
+            }
+            incoming.panelTarget?.let { target ->
+                selected = null
+                val panel = Panel.entries.find { it.name == target }
+                val scope = ws.saved.place.id
+                val state = panels.first { it?.scope == scope && (panel != null || it.view != null) }
+                if (panel != null) selected = panel
+                else {
+                    val thread = state?.view?.resolveTarget(scope, target)
+                    if (thread == null || route(env, model.workspace.value?.saved?.place?.id, thread) == null) {
+                        model.unavailableLink()
+                        return@collectLatest
+                    }
+                    openThread(thread)
+                }
+                model.opened()
                 return@collectLatest
             }
             val target = if (env != null || (incoming.threadId != null && incoming.botId == null && incoming.roomId == null)) {
@@ -757,7 +797,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         screen(Routes.CHAT_APPS) { nav, entry ->
             bot.openbot.nativeapp.ui.settings.ChatAppsScreen(model, entry.arguments?.getString("botId").orEmpty(), onBack = { nav.popBackStack() })
         }
-        screen(Routes.ABOUT) { nav, _ -> AboutScreen(onBack = { nav.popBackStack() }) }
+        screen(Routes.ABOUT) { nav, _ -> AboutScreen(allowUpdates = !model.openBotActive, onBack = { nav.popBackStack() }) }
         screen(Routes.ACCOUNT) { nav, _ -> AccountScreen(model, onBack = { nav.popBackStack() }) }
         screen(
             Routes.BROWSER,

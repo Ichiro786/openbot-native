@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">あなたの対応待ち</string>
+    <string name="platform_clear">対応待ちなし</string>
+    <string name="platform_working">作業中</string>
+    <string name="platform_favorites">エージェント</string>
+    <string name="platform_recent">最近のチャット</string>
+    <string name="platform_routines">ルーティン</string>
+    <string name="platform_empty">エージェントはまだいません。OpenBot でエージェントを追加してください。</string>
+    <string name="platform_no_runs">予定されたルーティンはありません。</string>
+    <string name="platform_signed_out">OpenBot にサインイン</string>
+    <string name="platform_custom">ウィジェット</string>
+    <string name="platform_offline">オフライン</string>
+    <string name="platform_done">完了</string>
+    <string name="platform_new">新しいチャット</string>
+    <string name="platform_unavailable">利用できません</string>
+    <string name="platform_notifications">通知</string>
+    <string name="platform_open">開く</string>
+    <string name="platform_close">閉じる</string>
+</resources>

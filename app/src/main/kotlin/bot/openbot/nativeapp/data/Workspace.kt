@@ -352,6 +352,8 @@ class Workspace(
     val isOpenBot get() = saved.place.transport == "openbot"
     private var mobile: OpenBotWorkspace? = null
 
+    internal suspend fun unregisterMobile() = mobile?.unregister()
+
     internal fun unreadable() { _state.value = WorkspaceState(link = Link.Removed) }
 
     internal fun startOpenBot(context: android.content.Context,

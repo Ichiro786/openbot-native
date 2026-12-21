@@ -11,12 +11,13 @@ android {
 
     defaultConfig {
         applicationId = "io.github.ichiro786.openbotnative"
+        resValue("string", "platform_package", "io.github.ichiro786.openbotnative")
         minSdk = 26
         targetSdk = 36
         // Workflow numbers restart in the standalone repository. Stay above prior debug APKs.
         versionCode = providers.gradleProperty("openbotNativeVersionCode").orNull?.toInt()
             ?: (10100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0))
-        versionName = "1.2.0"
+        versionName = "1.3.0-rc1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Push (FCM) is opt-in: a build given its Firebase app's public identifiers registers for pushes; one without
         // them has no push and keeps the in-app notices. Gradle properties first, then the environment.
@@ -60,6 +61,7 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".debug"
+            resValue("string", "platform_package", "io.github.ichiro786.openbotnative.debug")
             versionNameSuffix = "-debug"
         }
         release {
@@ -87,6 +89,7 @@ android {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             applicationIdSuffix = ".benchmark"
+            resValue("string", "platform_package", "io.github.ichiro786.openbotnative.benchmark")
             versionNameSuffix = "-benchmark"
             matchingFallbacks += listOf("release")
         }
@@ -110,8 +113,6 @@ android {
         buildConfig = true
     }
 
-    // The UI is English only: keep libraries' translations out of resources.arsc.
-    androidResources { localeFilters += "en" }
 
     packaging {
         resources.excludes += setOf(

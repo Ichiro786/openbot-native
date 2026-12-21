@@ -1,5 +1,6 @@
 package bot.openbot.nativeapp
 
+import bot.openbot.nativeapp.platform.*
 import bot.openbot.nativeapp.data.replaceIdentity
 import bot.openbot.nativeapp.ui.chat.ComposerState
 import bot.openbot.nativeapp.data.draftKey
@@ -77,7 +78,7 @@ import kotlinx.coroutines.launch
 
 data class SharedDraft(val text: String, val files: List<android.net.Uri>, val destination: String? = null)
 
-data class OpenTarget(val botId: String? = null, val roomId: String? = null, val threadId: String? = null, val pluginId: String? = null, val openAccount: Boolean = false, val installUrl: String? = null, val environmentId: String? = null) {
+data class OpenTarget(val botId: String? = null, val roomId: String? = null, val threadId: String? = null, val pluginId: String? = null, val openAccount: Boolean = false, val installUrl: String? = null, val environmentId: String? = null, val panelTarget: String? = null) {
     fun resolve(snapshot: bot.openbot.nativeapp.data.WorkspaceState): OpenTarget? {
         if (!snapshot.loaded) return null
         if (threadId == null || botId != null || roomId != null) return this
@@ -190,12 +191,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private val foreground = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             inFront = true
+            DevicePush.away.value = false
             _workspace.value?.nudge(networkChanged = false)
             _workspace.value?.resumePresence()
         }
 
         override fun onStop(owner: LifecycleOwner) {
             inFront = false
+            DevicePush.away.value = true
             _workspace.value?.away()
         }
     }
@@ -268,6 +271,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             } finally { loadingVault = false }
             _vault.value = contents
+            if (!openBotActive) {
+                applicationContextCleanup()
+                if (contents.places.isNotEmpty()) Push.start(getApplication())
+            }
             if (!openBotActive && contents.places.isNotEmpty()) accounts.restore(contents.account)
             if (!openBotActive && Push.configured && contents.places.isNotEmpty()) launch { Push.fetchToken(getApplication()) }
             launch { accounts.state.map { it.clouds }.distinctUntilChanged().drop(1).collect { _workspace.value?.retry() } }
@@ -276,7 +283,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun applicationContextCleanup() {
+        val context = getApplication<Application>()
+        context.scheduleRefresh(false)
+        context.publishWidgets(null, null, false)
+        DevicePush.token.value = null
+    }
+
     private fun activate(saved: SavedPlace) {
+        pushRegistration?.cancel()
         _workspace.value?.stop()
         wakeSetting?.cancel()
         val id = saved.place.id
@@ -287,7 +302,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             _workspace.value = ws
             val encoded = _vault.value?.sessions?.get(id)
             wakeSetting = viewModelScope.launch {
-                val record = try {
+                var record = try {
                     withContext(Dispatchers.Default) { restoreSession(id, checkNotNull(encoded)) }
                 } catch (_: Exception) {
                     if (_workspace.value === ws) {
@@ -297,6 +312,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 if (_workspace.value !== ws) return@launch
+                if (record.needsPushKey && DevicePush.configured) {
+                    val upgraded = record.withPushKey()
+                    val updated = withContext(Dispatchers.Default) { upgraded.encode() }
+                    val next = save { v ->
+                        if (v.sessions[id] == encoded) v.copy(sessions = v.sessions + (id to updated)) else v
+                    }
+                    if (_workspace.value !== ws) return@launch
+                    if (next?.sessions?.get(id) == updated) record = upgraded
+                }
                 val user = record.account.user
                 mobileAccount.value = AccountState(profile = AccountProfile(user.id,user.email,user.name))
                 ws.startOpenBot(getApplication(),record) {
@@ -440,6 +464,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     class LinkPrompt(val slack: Boolean, val accept: (Workspace?) -> Unit)
     val linkPrompt = MutableStateFlow<LinkPrompt?>(null)
+
+    internal fun platformAction(intent: android.content.Intent): Boolean {
+        val action = intent.action?.takeIf { it.startsWith(ACTION) }?.removePrefix(ACTION) ?: return false
+        val parts = intent.data?.pathSegments
+        if (action == "OPEN" && parts?.size == 2 && intent.data?.scheme == "openbot-panel") {
+            _open.tryEmit(OpenTarget(environmentId = parts[0].takeUnless { it == "-" }, panelTarget = parts[1]))
+        } else if (action in setOf("NEW", "NEEDS", "ROUTINES")) {
+            _open.tryEmit(OpenTarget(panelTarget = action))
+        }
+        return true
+    }
 
     fun handleLink(text: String, external: Boolean = false): Boolean {
         if (text.trim().startsWith("openbot:", true)) {
@@ -703,12 +738,17 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     v.copy(sessions = v.sessions.revoke(placeId), places = v.places.filterNot { it.place.id == placeId },
                         active = v.active?.takeUnless { it == placeId })
                 } ?: return@launch
+                val context = getApplication<Application>()
+                context.clearNotices(placeId)
+                context.widgets().edit().remove("seen:$placeId").apply()
+                current?.takeIf { it.saved.place.id == placeId }?.unregisterMobile()
                 if (_workspace.value?.saved?.place?.id == placeId) {
                     wakeSetting?.cancel()
                     _workspace.value?.stop()
                     _workspace.value = null
                     mobileAccount.value = null
                     next.places.firstOrNull()?.let(::activate)
+                    if (next.sessions.isEmpty()) applicationContextCleanup()
                 }
                 runCatching { settings.forgetPlace(placeId) }
                 expected?.let { runCatching { decodeStoredSession(it) }.getOrNull() }?.let { revokeMobile(it) }

@@ -638,7 +638,7 @@ fun PhonesScreen(model: AppModel, onBack: () -> Unit) {
 }
 
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(allowUpdates: Boolean = false, onBack: () -> Unit) {
     val context = LocalContext.current
     var reading by remember { mutableStateOf<String?>(null) }
     val text by produceState<String?>(null, reading) {
@@ -653,7 +653,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Text(REQUIRED_NOTICE, style = MaterialTheme.typography.bodyMedium)
         }
-        if (BuildConfig.BUILD_TYPE != "play" && Releases.REPO.isNotBlank()) UpdateRows()
+        if (allowUpdates && BuildConfig.BUILD_TYPE != "play" && Releases.REPO.isNotBlank()) UpdateRows()
         SectionLabel("Licences")
         SettingRow("dusk bot", "PolyForm Noncommercial 1.0.0", onClick = { reading = "LICENSE" })
         SettingRow("OpenBot", "PolyForm Noncommercial 1.0.0", onClick = { reading = "OpenBot-LICENSE" })

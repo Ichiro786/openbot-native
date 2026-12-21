@@ -6,7 +6,7 @@ import java.time.Instant
 
 internal class Home(val bots: List<JsonObject>, val rooms: List<JsonObject>)
 
-private val identifier = Regex("[A-Za-z0-9_-]{1,128}")
+internal val identifier = Regex("[A-Za-z0-9_-]{1,128}")
 internal fun JsonObject?.objects(key: String) = (this?.get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 private fun String?.millis() = runCatching { Instant.parse(this).toEpochMilli() }.getOrDefault(0)
 internal val ChatKey.thread get() = "${kind.name}:$id"

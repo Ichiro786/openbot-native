@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">확인 필요</string>
+    <string name="platform_clear">모두 처리됨</string>
+    <string name="platform_working">작업 중</string>
+    <string name="platform_favorites">에이전트</string>
+    <string name="platform_recent">최근 채팅</string>
+    <string name="platform_routines">루틴</string>
+    <string name="platform_empty">아직 에이전트가 없습니다. OpenBot에서 에이전트를 추가하세요.</string>
+    <string name="platform_no_runs">예정된 루틴이 없습니다.</string>
+    <string name="platform_signed_out">OpenBot에 로그인</string>
+    <string name="platform_custom">위젯</string>
+    <string name="platform_offline">오프라인</string>
+    <string name="platform_done">완료</string>
+    <string name="platform_new">새 채팅</string>
+    <string name="platform_unavailable">사용 불가</string>
+    <string name="platform_notifications">알림</string>
+    <string name="platform_open">열기</string>
+    <string name="platform_close">닫기</string>
+</resources>

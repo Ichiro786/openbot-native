@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">بانتظارك</string>
+    <string name="platform_clear">لا شيء بانتظارك</string>
+    <string name="platform_working">يعمل</string>
+    <string name="platform_favorites">الوكلاء</string>
+    <string name="platform_recent">المحادثات الأخيرة</string>
+    <string name="platform_routines">المهام الدورية</string>
+    <string name="platform_empty">لا يوجد وكلاء بعد. أضف وكيلًا في OpenBot.</string>
+    <string name="platform_no_runs">لا توجد مهام دورية مجدولة.</string>
+    <string name="platform_signed_out">سجّل الدخول إلى OpenBot</string>
+    <string name="platform_custom">الأداة</string>
+    <string name="platform_offline">غير متصل بالشبكة</string>
+    <string name="platform_done">تم</string>
+    <string name="platform_new">دردشة جديدة</string>
+    <string name="platform_unavailable">غير متاح</string>
+    <string name="platform_notifications">الإشعارات</string>
+    <string name="platform_open">فتح</string>
+    <string name="platform_close">إغلاق</string>
+</resources>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">รอคุณอยู่</string>
+    <string name="platform_clear">เรียบร้อยทั้งหมด</string>
+    <string name="platform_working">กำลังทำงาน</string>
+    <string name="platform_favorites">เอเจนต์</string>
+    <string name="platform_recent">แชทล่าสุด</string>
+    <string name="platform_routines">งานประจำ</string>
+    <string name="platform_empty">ยังไม่มีเอเจนต์ เพิ่มเอเจนต์ใน OpenBot</string>
+    <string name="platform_no_runs">ไม่มีงานประจำที่ตั้งเวลาไว้</string>
+    <string name="platform_signed_out">ลงชื่อเข้าใช้ OpenBot</string>
+    <string name="platform_custom">วิดเจ็ต</string>
+    <string name="platform_offline">ออฟไลน์</string>
+    <string name="platform_done">เสร็จแล้ว</string>
+    <string name="platform_new">แชทใหม่</string>
+    <string name="platform_unavailable">ไม่พร้อมใช้งาน</string>
+    <string name="platform_notifications">การแจ้งเตือน</string>
+    <string name="platform_open">เปิด</string>
+    <string name="platform_close">ปิด</string>
+</resources>

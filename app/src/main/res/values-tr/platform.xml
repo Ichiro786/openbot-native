@@ -1,0 +1,19 @@
+<resources>
+    <string name="platform_needs">Seni bekliyor</string>
+    <string name="platform_clear">Bekleyen yok</string>
+    <string name="platform_working">Çalışıyor</string>
+    <string name="platform_favorites">Agent\'lar</string>
+    <string name="platform_recent">Son sohbetler</string>
+    <string name="platform_routines">Rutinler</string>
+    <string name="platform_empty">Henüz agent yok. OpenBot\'ta bir agent ekle.</string>
+    <string name="platform_no_runs">Planlanmış rutin yok.</string>
+    <string name="platform_signed_out">OpenBot\'ta oturum aç</string>
+    <string name="platform_custom">Widget</string>
+    <string name="platform_offline">Çevrimdışı</string>
+    <string name="platform_done">Bitti</string>
+    <string name="platform_new">Yeni sohbet</string>
+    <string name="platform_unavailable">Mevcut değil</string>
+    <string name="platform_notifications">Bildirimler</string>
+    <string name="platform_open">Aç</string>
+    <string name="platform_close">Kapat</string>
+</resources>
