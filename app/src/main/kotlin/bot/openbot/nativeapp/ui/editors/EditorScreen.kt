@@ -27,7 +27,7 @@ private fun problem(e: Exception) = when {
     else -> "Could not confirm the result. Check the host before retrying."
 }
 
-internal class Panel(val api: Editors, val back: () -> Unit, val navigate: (String) -> Unit,
+internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit, val navigate: (String) -> Unit,
     val reload: () -> Unit, private val scope: CoroutineScope, private val haptic: (Int) -> Unit) {
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -53,7 +53,7 @@ internal class Panel(val api: Editors, val back: () -> Unit, val navigate: (Stri
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        error = problem(e)
+                        if (e is ColorSaveFailed) form.partial = e else error = problem(e)
                         haptic(Haptic.REJECT)
                     } finally {
                         busy = false
@@ -89,8 +89,14 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
     val original = remember { workspace }
     val online = workspace?.state?.collectAsStateWithLifecycle()?.value?.link is Link.Online
     var revision by remember { mutableIntStateOf(0) }
+    val form = remember(original, page, id, revision) { AgentForm() }
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
-        GlassTopBar(page.replace('-',' ').replaceFirstChar { it.uppercase() },back,subtitle = workspace?.saved?.shown)
+        val title = when (page) {
+            "new-agent" -> "New bot"
+            "agent" -> "Bot profile"
+            else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
+        }
+        GlassTopBar(title, back, subtitle = workspace?.saved?.shown)
         if (original == null || original !== workspace || !original.isOpenBot) {
             Empty("Workspace changed","Reopen this editor from the active OpenBot workspace.")
         } else if (!online) {
@@ -104,7 +110,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             var failure by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(Unit) {
                 try {
-                    panel = Panel(original.editors(),back,navigate,{ revision++ },scope,haptic)
+                    panel = Panel(original.editors(),form,back,navigate,{ revision++ },scope,haptic)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

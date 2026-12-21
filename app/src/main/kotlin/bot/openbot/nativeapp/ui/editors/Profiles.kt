@@ -1,6 +1,7 @@
 package bot.openbot.nativeapp.ui.editors
 
 import androidx.compose.foundation.layout.Row
+import bot.openbot.nativeapp.data.AgentAvatar
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
@@ -19,10 +20,11 @@ internal fun Panel.directory() {
         SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() },onClick = { open(page) })
     }
     SectionLabel("Agents")
-    load({ agents() }) { agents ->
+    load({ agents() to colors() }) { (agents, colors) ->
         records(agents) { agent ->
             val name = agent.string("name")
-            SettingRow(name,agent.text("model"),leading = { BotAvatar(name,null,agent.text("avatarColor"),40.dp) },
+            val look = agent.avatar(colors[agent.string("id")])
+            SettingRow(name,agent.text("model"),leading = { BotAvatar(name,look.body,look.hex,40.dp) },
                 onClick = { open("agent",agent.string("id")) })
         }
     }
@@ -36,8 +38,9 @@ internal fun Panel.directory() {
 }
 
 @Composable
-private fun identityFields(initial: Identity, title: Boolean, channel: Boolean): Identity {
-    var draft by remember { mutableStateOf(initial) }
+private fun identityFields(initial: Identity, title: Boolean, channel: Boolean, form: AgentForm? = null): Identity {
+    var draft by remember { mutableStateOf(form?.identity ?: initial) }
+    SideEffect { form?.identity = draft }
     field("Name",draft.name,80) { draft = draft.copy(name = it) }
     if (title) field("Title",draft.title,120) { draft = draft.copy(title = it) }
     field(if (channel) "Instructions" else "Role description",draft.instructions,2000,true) {
@@ -46,36 +49,58 @@ private fun identityFields(initial: Identity, title: Boolean, channel: Boolean):
     return draft
 }
 
+// The editor survives a dropped peer. A retry with the same payload must reuse the host operation ID.
+internal class AgentForm {
+    var identity: Identity? = null
+    var avatar by mutableStateOf<AgentAvatar?>(null)
+    var model by mutableStateOf<ModelChoice?>(null)
+    var partial by mutableStateOf<ColorSaveFailed?>(null)
+    val initial by lazy { AgentAvatar("mobile:" + operationId().replace("-", "")) }
+    private var sent: Triple<Identity, AgentAvatar, ModelChoice?>? = null
+    private var operation = ""
+    fun operation(identity: Identity, avatar: AgentAvatar, model: ModelChoice?): String {
+        val payload = Triple(identity, avatar, model)
+        if (sent != payload) {
+            sent = payload
+            operation = operationId()
+        }
+        return operation
+    }
+}
+
 @Composable
 internal fun Panel.agent(id: String) {
+    val saved = form.partial
+    if (saved != null) {
+        Text("Bot saved. The server did not confirm its colour.", color = MaterialTheme.colorScheme.error)
+        action("Retry colour", close = true) { saveColor(saved.agentId, saved.color) }
+        return
+    }
     val creating = id.isEmpty()
     load({
-        if (creating) emptyBody else agents().single { it.text("id") == id }.apply {
-            string("title")
-            string("description")
+        if (creating) emptyBody to form.initial
+        else {
+            val agent = agents().single { it.text("id") == id }
+            agent.string("description")
+            agent.string("title")
+            agent to agent.avatar(colors()[id])
         }
-    }) { agent ->
-        val initial = Identity(agent.text("name").orEmpty(),agent.text("title").orEmpty(),agent.text("description").orEmpty())
-        val original = (agent["avatarHue"] as? JsonPrimitive)?.intOrNull
-        var hue by remember { mutableStateOf(original) }
-        val seed = remember { "mobile:" + operationId().replace("-","") }
-        val draft = identityFields(initial,!creating,false)
-        val color = hue?.let { "#%06x".format(android.graphics.Color.HSVToColor(floatArrayOf(it.toFloat(),0.55f,0.82f)) and 0xffffff) }
-        SettingRow("Avatar hue",hue?.toString() ?: "Automatic",leading = {
-            BotAvatar(draft.name.ifBlank { "Agent" },null,color,56.dp)
-        },onClick = { hue = avatarHues[(avatarHues.indexOf(hue)+1) % avatarHues.size] })
+    }) { (agent, original) ->
+        val initial = Identity(agent.text("name").orEmpty(), agent.text("title").orEmpty(), agent.text("description").orEmpty())
+        val avatar = form.avatar ?: original
+        val draft = identityFields(initial, !creating, false, form)
+        AgentLook(avatar, api.has(AGENT_COLORS)) { form.avatar = it }
         val valid = runCatching { draft.validate() }.isSuccess
         if (creating) {
-            var model by remember { mutableStateOf<ModelChoice?>(null) }
-            val operation = remember(draft,hue,model) { operationId() }
-            action("Create agent",valid,close=true) { create(draft,model,seed,hue,operation) }
-            if (api.has("agent-create-model")) {
-                SettingRow("Model",model?.label() ?: "Server default",onClick = { model = null })
-                load({ models() }) { options -> choices(options) { model = it } }
-            } else Text("This host chooses the initial model.")
+            val model = form.model
+            if (api.has("agent-create-model")) providerPicker(model) { form.model = it }
+            else Text("This host chooses the initial model.")
+            action("Create bot", valid, close = true) {
+                create(draft, model, avatar.seed, avatar.hue, form.operation(draft, avatar, model), avatar.color)
+            }
         } else {
-            action("Save profile",valid && (draft != initial || hue != original),close=true) {
-                edit(id,draft,hue,hue != original)
+            action("Save profile", valid && (draft != initial || avatar != original), close = true) {
+                edit(id, draft, avatar, original)
             }
             SettingRow("Instructions file",onClick = { open("instructions",id) })
             SettingRow("Model",agent.text("model"),onClick = { open("models",id) })
@@ -90,7 +115,7 @@ internal fun Panel.agent(id: String) {
     }
 }
 
-private fun ModelChoice.label() = listOfNotNull(provider,model,account,effort).joinToString(" · ")
+internal fun ModelChoice.label() = listOfNotNull(provider,model,account,effort).joinToString(" · ")
 
 @Composable
 private fun choices(options: List<ModelChoice>, select: (ModelChoice) -> Unit) {

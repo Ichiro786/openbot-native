@@ -308,7 +308,12 @@ fun HomeScreen(
                 }
             }
             if (!state.loaded) {
-                if (state.link is Link.Connecting || state.link is Link.Syncing || state.link is Link.Waking || online) item { Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
+                if (ws.isOpenBot && (state.link is Link.Connecting || state.link is Link.Syncing)) item {
+                    Empty(if (state.link is Link.Syncing) "Syncing bots and rooms" else "Connecting to OpenBot",
+                        ws.saved.shown, Modifier.fillMaxWidth()) {
+                        TextButton(onClick = ws::retry) { Text("Retry connection") }
+                    }
+                } else if (state.link is Link.Connecting || state.link is Link.Syncing || state.link is Link.Waking || online) item { Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
             } else {
                 val toggle: (String) -> Unit = { name -> scope.launch { model.settings.toggleFolderCollapsed(placeId, name) } }
                 val enter = { room: Room -> openRoom(room.id) }
@@ -322,8 +327,8 @@ fun HomeScreen(
                 }
                 if (ws.isOpenBot && state.bots.isEmpty() && state.rooms.isEmpty()) {
                     if (online && warning == null) item(key = "bots.empty") {
-                        Empty("No bots yet", "Create a bot on the server, then refresh this list.", Modifier.fillMaxWidth()) {
-                            TextButton(onClick = ws::retry) { Text("Refresh") }
+                        Empty("No bots yet", "Create your first bot on this server.", Modifier.fillMaxWidth()) {
+                            TextButton(onClick = createBot) { Text("New bot") }
                         }
                     }
                 } else if (state.rooms.isEmpty() && warning == null && !home.selecting && group == null) item(key = "rooms.empty") {

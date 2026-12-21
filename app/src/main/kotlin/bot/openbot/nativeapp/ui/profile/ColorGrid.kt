@@ -146,7 +146,7 @@ fun ColorChoices(selected: String?, botId: String? = null, onPick: (String) -> U
 }
 
 @Composable
-private fun Swatch(color: Color, chosen: Boolean, label: String, size: Int, square: Boolean = false, onClick: () -> Unit) {
+internal fun Swatch(color: Color, chosen: Boolean, label: String, size: Int, square: Boolean = false, onClick: () -> Unit) {
     val ring by animateDpAsState(if (chosen) 3.dp else 0.dp, motion.dp, label = "swatch")
     val shape = if (square) RoundedCornerShape(8.dp) else CircleShape
     Box(
@@ -162,17 +162,18 @@ private fun luminance(c: Color) = 0.2126f * c.red + 0.7152f * c.green + 0.0722f 
 
 /** A hue and saturation wheel with a brightness slider and hex entry. */
 @Composable
-private fun CustomColorSheet(start: Color, onDismiss: () -> Unit, onPick: (Color) -> Unit) {
+internal fun CustomColorSheet(start: Color, onDismiss: () -> Unit,
+    preview: (@Composable (Color) -> Unit)? = null, onPick: (Color) -> Unit) {
     val initial = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.rgb((start.red * 255).toInt(), (start.green * 255).toInt(), (start.blue * 255).toInt()), it) } }
     var hue by remember { mutableFloatStateOf(initial[0]) }
     var sat by remember { mutableFloatStateOf(initial[1]) }
-    var value by remember { mutableFloatStateOf(initial[2].coerceAtLeast(0.3f)) }
+    var value by remember { mutableFloatStateOf(initial[2]) }
     val color = hsv(hue, sat, value)
     var hex by remember { mutableStateOf(BotColors.hex(start)) }
     GlassSheet(onDismiss, tag = "colors.sheet") { sheet ->
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Custom colour", style = MaterialTheme.typography.titleLarge)
-            Text("Kept on this phone. The workspace keeps the nearest of its colours.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (preview != null) preview(color) else Text("Kept on this phone. The workspace keeps the nearest of its colours.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box(Modifier.size(240.dp).aspectRatio(1f).testTag("colors.wheel")) {
                 fun pick(at: Offset, w: Float) {
                     val r = w / 2f
@@ -204,7 +205,7 @@ private fun CustomColorSheet(start: Color, onDismiss: () -> Unit, onPick: (Color
             Slider(sat, { sat = it; hex = BotColors.hex(hsv(hue, sat, value)) },
                 Modifier.semantics { contentDescription = "Saturation" })
             Text("Brightness", style = MaterialTheme.typography.labelLarge)
-            Slider(value, { value = it.coerceIn(0.15f, 1f); hex = BotColors.hex(hsv(hue, sat, value)) }, Modifier.semantics { contentDescription = "Brightness" }.testTag("colors.value"))
+            Slider(value, { value = it; hex = BotColors.hex(hsv(hue, sat, value)) }, Modifier.semantics { contentDescription = "Brightness" }.testTag("colors.value"))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(44.dp).background(color, CircleShape))
                 OutlinedTextField(
@@ -221,7 +222,7 @@ private fun CustomColorSheet(start: Color, onDismiss: () -> Unit, onPick: (Color
                     isError = parseHex(hex) == null, modifier = Modifier.width(160.dp).testTag("colors.hex"),
                 )
             }
-            Button(onClick = { onPick(color); sheet.close {} }, Modifier.fillMaxWidth().height(52.dp).testTag("colors.apply")) { Text("Use this colour") }
+            Button(onClick = { onPick(color); sheet.close {} }, Modifier.fillMaxWidth().height(52.dp).testTag("colors.apply"), enabled = parseHex(hex) != null) { Text("Use this colour") }
         }
     }
 }

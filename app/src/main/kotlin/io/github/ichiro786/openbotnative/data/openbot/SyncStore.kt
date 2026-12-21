@@ -34,6 +34,7 @@ data class ServerState(
     val chats: Map<ChatKey, LogState> = emptyMap(),
     val unavailable: Set<String> = emptySet(),
     val runtime: JsonObject? = null,
+    val colors: Map<String, String> = emptyMap(),
     val ack: Ack = Ack(0),
     val needsResync: Boolean = false,
     val lastBarrier: String? = null,
@@ -137,8 +138,14 @@ class SyncStore {
         /** Register the fence sent after re-subscribing. Unrelated echoes cannot finish recovery. */
         fun recovering(barrier: Barrier) = update {
             recoveryBarrier = barrier.id
-            it
+            it.copy(needsResync = true, lastBarrier = null)
         }
+
+        fun unavailable(name: String) = update {
+            it.copy(unavailable = it.unavailable + name, collections = it.collections - name)
+        }
+
+        fun colors(colors: Map<String, String>) = update { it.copy(colors = colors) }
 
         private fun clearPending() {
             batches.clear()
@@ -206,7 +213,11 @@ class SyncStore {
                 if (recovered) recoveryBarrier = null
                 state.copy(lastBarrier = message.id, needsResync = state.needsResync && !recovered)
             }
-            is Other -> state
+            is Other -> {
+                val payload = message.payload as? JsonObject
+                if (payload?.text("type") == "agent-colors-changed") state.copy(colors = payload.agentColors())
+                else state
+            }
         }
 
         // packages/team-client/src/sync-client.ts commits only the final chunk of a batch.

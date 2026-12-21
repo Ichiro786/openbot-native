@@ -58,3 +58,6 @@ Google ML Kit barcode scanning
 Design credit
   Waking a sleeping Cloud when you message follows the approach of Codync
   (Apache License 2.0, Copyright 2026 Po Kai Lee). No Codync code is included.
+
+Bloub 0.7.0 by Jérémy Perret (MIT, see Bloub-MIT)
+  @norbert_bodziony/bloub body and eye textures, rest poses and silhouette paths

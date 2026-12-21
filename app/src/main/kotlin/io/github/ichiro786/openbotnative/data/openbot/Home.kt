@@ -3,12 +3,26 @@ package io.github.ichiro786.openbotnative.data.openbot
 import io.github.ichiro786.openbotnative.protocol.openbot.*
 import kotlinx.serialization.json.*
 import java.time.Instant
+import bot.openbot.nativeapp.data.AgentAvatar
 
 internal class Home(val bots: List<JsonObject>, val rooms: List<JsonObject>, val invalidRows: Int = 0)
 
 internal val ServerState.awaitingHome: Boolean
     get() = SyncNames.AGENTS !in unavailable && (needsResync || SyncNames.AGENTS !in collections ||
                 (SyncNames.CHANNELS !in collections && SyncNames.CHANNELS !in unavailable))
+
+internal const val AGENT_COLORS = "agent-colors-v1"
+
+internal fun JsonObject.agentColors() = rows("agents").associate { row ->
+    val id = row.text("agentId") ?: row.string("botId")
+    id to (row.string("color").takeIf(AgentAvatar.validColor::matches) ?: malformed())
+}
+
+internal fun JsonObject.avatar(custom: String? = null) = AgentAvatar(
+    text("avatarSeed")?.takeIf(AgentAvatar.validSeed::matches) ?: string("id"),
+    (get("avatarHue") as? JsonPrimitive)?.intOrNull?.takeIf { it in AgentAvatar.hues },
+    custom ?: text("avatarColor")?.takeIf(AgentAvatar.validColor::matches),
+)
 
 internal val identifier = Regex("[A-Za-z0-9_-]{1,128}")
 internal fun JsonObject?.objects(key: String) = (this?.get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
@@ -87,6 +101,11 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
         buildJsonObject {
             put("id", id)
             put("name", label)
+            if (agent) {
+                val avatar = item.avatar(colors[id])
+                put("mascotBody", avatar.body)
+                put("color", avatar.hex)
+            }
             put("threadId", chat.thread)
             put("title", item.text("title"))
             put("description", item.text("preview")?.ifBlank { null } ?: item.text("description"))

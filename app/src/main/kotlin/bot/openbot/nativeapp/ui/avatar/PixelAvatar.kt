@@ -98,7 +98,7 @@ object Avatars {
         val filter = plushFilter(body, tint)
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(sizePx.toFloat(), sizePx.toFloat())) {
             drawCircle(mix(tint, Color(0xFF0B0B0C), 0.28f))
-            drawPlush(art, PlushFace.Idle, filter, side = sizePx * .66f)
+            drawPlush(art, PlushFace.Idle, filter, side = sizePx * .66f, bloub = Bloub.load(resources, body, tint))
         }
         return bitmap
     }
@@ -165,7 +165,7 @@ fun PixelSprite(body: String?, color: Color, modifier: Modifier = Modifier, mood
     val grid = remember(body, shown.sprite) { Avatars.still(body ?: AvatarData.DEFAULT_BODY, shown).grid }
     val frame = spriteClock(shown, still)
     if (shown == Mood.Happy) LaunchedEffect(Unit) { delay(FrameMs * (HappyFrames + 1)); celebrating = false }
-    val tint = remember(prefs, color) { prefs.rgb()?.let { Color(it or 0xff000000.toInt()) } ?: color }
+    val tint = if (body?.startsWith("bloub:") == true) color else remember(prefs, color) { prefs.rgb()?.let { Color(it or 0xff000000.toInt()) } ?: color }
     val scaled = if (prefs.size == 100) modifier else modifier.scale(prefs.size / 100f)
     PlushMascot(shown.face, scaled, body, tint, grid, eyes) {
         pose(shown, if (still) 0 else frame.intValue, grid)

@@ -137,7 +137,13 @@ class TeamPeer(private val callback: Callback) : ConnectionPeer {
         check(peer.addIceCandidate(IceCandidate(candidate.sdpMid, candidate.sdpMLineIndex ?: 0, candidate.candidate)))
     }
 
-    override fun sendText(channel: Channel, text: String) = send(channel, text.encodeToByteArray(), false)
+    override fun sendText(channel: Channel, text: String) {
+        val bytes = text.encodeToByteArray()
+        if (bytes.size <= TeamFraming.MAX_BINARY_FRAME_BYTES) return send(channel, bytes, false)
+        for (part in bot.openbot.nativeapp.protocol.openbot.webRtcFragments(
+            bytes, TeamFraming.MAX_BINARY_FRAME_BYTES, kotlin.random.Random.nextInt()
+        )) sendBinary(channel, part)
+    }
     fun sendBinary(channel: Channel, bytes: ByteArray) = send(channel, bytes.copyOf(), true)
 
     private fun send(channel: Channel, bytes: ByteArray, binary: Boolean) = post(PeerError.SEND) {

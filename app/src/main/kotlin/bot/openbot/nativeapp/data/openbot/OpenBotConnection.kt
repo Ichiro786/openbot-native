@@ -25,7 +25,7 @@ internal interface ConnectionPeer {
 enum class ConnectionError {
     BOOTSTRAP, NETWORK, GO_AWAY, SESSION_ENDED, PEER, PROTOCOL, AUTH, NOT_AUTHENTICATED, CLOSED, TIMEOUT, RPC,
     AUTHENTICATION_REQUIRED, INVALID_MESSAGE, HOST_UNAVAILABLE, HOST_BUSY, PERMISSION_DENIED, RATE_LIMITED,
-    SESSION_REVOKED, PROTOCOL_ERROR,
+    SESSION_REVOKED, PROTOCOL_ERROR, SIGNAL_TIMEOUT, ICE_TIMEOUT, AUTH_TIMEOUT, EVENTS_TIMEOUT,
 }
 
 class ConnectionFailure(
@@ -70,6 +70,8 @@ class OpenBotConnection internal constructor(
     private var active: Attempt? = null
     private var resume: String? = null
     private var retries = 0
+    @Volatile var timeoutReason = ConnectionError.BOOTSTRAP
+        private set
     private val pem = TeamAuth.encodePublicKeyPem(identity.public)
     private lateinit var hostKey: String
 
@@ -91,16 +93,22 @@ class OpenBotConnection internal constructor(
     private fun open(previous: Bootstrap?) {
         if (closed.get()) return
         try {
-            val ticket = previous?.takeIf { it.expiresAt > now() }
+            val ticket = previous?.takeIf { resume != null && it.expiresAt > now() }
                 ?: directory.createBootstrap(hostId, pem, previous?.sessionId)
             if (closed.get()) return
             if (ticket.sessionId != previous?.sessionId) resume = null
             if (ticket.expiresAt <= now()) return finish(ConnectionError.BOOTSTRAP)
-            val attempt = Attempt(ticket)
+            timeoutReason = ConnectionError.SIGNAL_TIMEOUT
+            val attempt = Attempt(ticket, previous === ticket)
             active = attempt
             attempt.start()
         } catch (e: TransportError.Http) {
-            finish(if (e.status == 401 || e.code == "session_revoked") ConnectionError.SESSION_REVOKED else ConnectionError.BOOTSTRAP)
+            finish(when (e.status) {
+                401 -> ConnectionError.SESSION_REVOKED
+                403 -> ConnectionError.PERMISSION_DENIED
+                429 -> ConnectionError.RATE_LIMITED
+                else -> ConnectionError.BOOTSTRAP
+            })
         } catch (_: TransportError.Network) {
             retry(previous, ConnectionError.NETWORK)
         } catch (_: Exception) {
@@ -141,7 +149,7 @@ class OpenBotConnection internal constructor(
         val encoded = SyncCodec.encode(frame)
         scope.launch {
             val attempt = active?.takeIf { it.authenticated } ?: return@launch
-            if (withTimeoutOrNull(15_000) { attempt.eventsOpen.await() } == null) finish(ConnectionError.PEER)
+            if (withTimeoutOrNull(15_000) { attempt.eventsOpen.await() } == null) finish(ConnectionError.EVENTS_TIMEOUT)
             else if (!closed.get() && active === attempt) attempt.sendEvent(encoded)
         }
     }
@@ -169,7 +177,7 @@ class OpenBotConnection internal constructor(
             }
         }
 
-    private inner class Attempt(val ticket: Bootstrap) : WebSocketListener(), TeamPeer.Callback {
+    private inner class Attempt(var ticket: Bootstrap, val resuming: Boolean) : WebSocketListener(), TeamPeer.Callback {
         private lateinit var socket: WebSocket
         private var peer: ConnectionPeer? = null
         private lateinit var id: String
@@ -179,7 +187,61 @@ class OpenBotConnection internal constructor(
         private var remoteFingerprint: String? = null
         private var answering = false
         val eventsOpen = CompletableDeferred<Unit>()
-        fun sendEvent(text: String) = peer!!.sendText(Channel.EVENTS, text)
+        private var decoders = Channel.entries.associateWith { WebRtcPayload() }
+        private var relay: TeamRelay? = null
+        private var relayAvailable = false
+        private var relayRequested = false
+        private var relayed = false
+        private var iceFailed = false
+        private var disconnected: Job? = null
+
+        fun sendEvent(text: String) = sendText(Channel.EVENTS, text)
+        private fun sendText(channel: Channel, text: String) {
+            if (relayed) checkNotNull(relay).send(channel, text) else peer!!.sendText(channel, text)
+        }
+
+        private fun requestRelay() {
+            if (!relayAvailable || relayRequested || nonce != null) return
+            relayRequested = true
+            signal(TeamRelayRequest(id))
+        }
+
+        private fun peerFailed() {
+            if (relayed) return
+            if (!relayAvailable || nonce != null) return retry(ticket, ConnectionError.PEER)
+            iceFailed = true
+            requestRelay()
+        }
+
+        private fun relayLost() {
+            relay = null
+            relayAvailable = false
+            if (relayed || iceFailed) retry(ticket, ConnectionError.PEER)
+        }
+
+        private fun startRelay(grant: String) {
+            if (!relayRequested || relay != null || nonce != null) return
+            relay = TeamRelay(scope, id, select = { binding ->
+                if (nonce != null || active !== this || closed.get()) false else {
+                    relayed = true
+                    events.clear()
+                    eventBytes = 0
+                    decoders = Channel.entries.associateWith { WebRtcPayload() }
+                    disconnected?.cancel()
+                    peer?.dispose()
+                    peer = null
+                    localFingerprint = binding.localFingerprint
+                    remoteFingerprint = binding.remoteFingerprint
+                    eventsOpen.complete(Unit)
+                    rpcOpen = true
+                    authenticate()
+                    true
+                }
+            }, receive = { channel, data, binary ->
+                if (active === this && !closed.get()) receive(channel, data, binary)
+            }, lost = ::relayLost)
+            relay!!.start(sockets, ticket.signalUrl, grant)
+        }
         private var rpcOpen = false
         private var nonce: String? = null
         private var hostNonce: String? = null
@@ -192,11 +254,14 @@ class OpenBotConnection internal constructor(
         fun start() {
             socket = sockets.newWebSocket(Request.Builder().url(ticket.signalUrl).build(), this)
             // OkHttp queues messages until the upgrade completes.
-            signal(Hello(ticket.ticket, resume))
+            // Signal consumes initial tickets once. resumeFrom accompanies a fresh ticket only.
+            signal(if (resuming) Hello(checkNotNull(resume)) else Hello(ticket.ticket, resume))
         }
 
         fun dispose(reason: ConnectionError) {
             if (::socket.isInitialized) socket.cancel()
+            disconnected?.cancel()
+            relay?.close()
             peer?.dispose()
             pending.values.forEach { it.completeExceptionally(ConnectionFailure(reason)) }
             pending.clear()
@@ -229,13 +294,28 @@ class OpenBotConnection internal constructor(
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) = post { finish(ConnectionError.PROTOCOL) }
         override fun onMessage(webSocket: WebSocket, text: String) = post {
             val message = SignalCodec.decode(text)
-            if (message is ChannelRelay && (message.channel != "team" || !matches(message.connectionId))) return@post
+            if (message is ChannelRelay && (relayed || message.channel != "team" || !matches(message.connectionId))) return@post
             when (message) {
-                is HostWaiting -> resume = message.resumeToken
+                is HostWaiting -> {
+                    timeoutReason = ConnectionError.HOST_UNAVAILABLE
+                    resume = message.resumeToken
+                }
+                is TeamRelayGrant -> if (matches(message.connectionId)) startRelay(message.grant)
+                is TeamRelayUnavailable -> if (matches(message.connectionId) && !relayed) relayLost()
                 is Ready -> {
-                    check(peer == null)
+                    if (::id.isInitialized && (message.connectionId == null || matches(message.connectionId))) {
+                        resume = message.resumeToken
+                        return@post
+                    }
+                    check(!::id.isInitialized)
+                    timeoutReason = ConnectionError.ICE_TIMEOUT
                     id = requireNotNull(message.connectionId)
                     resume = message.resumeToken
+                    relayAvailable = "team-relay-v1" in message.capabilities
+                    if (relayAvailable) scope.launch {
+                        delay(2_000)
+                        post { requestRelay() }
+                    }
                     peer = createPeer(message, this)
                 }
                 is Answer -> {
@@ -251,7 +331,9 @@ class OpenBotConnection internal constructor(
                 is GoAway -> retry(ticket, ConnectionError.GO_AWAY, message.withinMs)
                 is SessionsEnded -> if (ticket.sessionId in message.sessionIds) finish(ConnectionError.SESSION_ENDED)
                 is SignalError -> if (message.connectionId == null || matches(message.connectionId)) {
-                    finish(ConnectionError.valueOf(message.code.uppercase()))
+                    // Signal also revokes individual remote sessions while the account stays valid.
+                    finish(if (message.code == "session_revoked") ConnectionError.SESSION_ENDED
+                        else ConnectionError.valueOf(message.code.uppercase()))
                 }
                 else -> Unit
             }
@@ -259,20 +341,22 @@ class OpenBotConnection internal constructor(
 
         private fun matches(connectionId: String?) = ::id.isInitialized && connectionId == id
 
-        override fun onLocalOffer(sdp: String, fingerprint: String) = post {
+        private fun rtc(action: () -> Unit) = post { if (!relayed) action() }
+
+        override fun onLocalOffer(sdp: String, fingerprint: String) = rtc {
             check(localFingerprint == null)
             localFingerprint = fingerprint
-            if (!signal(Offer(id, "team", sdp))) return@post
-            for (candidate in localIce) if (!signal(candidate)) return@post
+            if (!signal(Offer(id, "team", sdp))) return@rtc
+            for (candidate in localIce) if (!signal(candidate)) return@rtc
             localIce.clear()
         }
 
-        override fun onIceCandidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int) = post {
+        override fun onIceCandidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int) = rtc {
             val ice = IceCandidate(id, "team", candidate, sdpMid, sdpMLineIndex)
             if (localFingerprint == null) localIce += ice else signal(ice)
         }
 
-        override fun onAnswerApplied(fingerprint: String) = post {
+        override fun onAnswerApplied(fingerprint: String) = rtc {
             check(answering && remoteFingerprint == null)
             remoteFingerprint = fingerprint
             remoteIce.forEach(peer!!::addIceCandidate)
@@ -280,14 +364,22 @@ class OpenBotConnection internal constructor(
             authenticate()
         }
 
-        override fun onConnectionState(state: TeamPeer.State) = post {
-            if (state == TeamPeer.State.FAILED || state == TeamPeer.State.CLOSED) retry(ticket, ConnectionError.PEER)
+        override fun onConnectionState(state: TeamPeer.State) = rtc {
+            when (state) {
+                TeamPeer.State.FAILED, TeamPeer.State.CLOSED -> peerFailed()
+                TeamPeer.State.DISCONNECTED -> if (disconnected?.isActive != true) disconnected = scope.launch {
+                    delay(8_000)
+                    rtc { peerFailed() }
+                }
+                TeamPeer.State.CONNECTED, TeamPeer.State.COMPLETED -> disconnected?.cancel()
+                else -> Unit
+            }
         }
         override fun onIceState(state: TeamPeer.State) = onConnectionState(state)
-        override fun onClose(channel: Channel) = post { retry(ticket, ConnectionError.PEER) }
-        override fun onError(error: PeerError) = post { retry(ticket, ConnectionError.PEER) }
+        override fun onClose(channel: Channel) = rtc { peerFailed() }
+        override fun onError(error: PeerError) = rtc { peerFailed() }
         override fun onBufferedAmount(channel: Channel, bytes: Long) = Unit
-        override fun onOpen(channel: Channel) = post {
+        override fun onOpen(channel: Channel) = rtc {
             if (channel == Channel.EVENTS) eventsOpen.complete(Unit)
             if (channel == Channel.RPC) {
                 rpcOpen = true
@@ -296,7 +388,7 @@ class OpenBotConnection internal constructor(
         }
 
         fun send(type: String, fields: JsonObjectBuilder.() -> Unit) {
-            peer!!.sendText(Channel.RPC, TeamFraming.encode(buildJsonObject {
+            sendText(Channel.RPC, TeamFraming.encode(buildJsonObject {
                 put("version", TeamFraming.VERSION)
                 put("type", type)
                 fields()
@@ -308,6 +400,17 @@ class OpenBotConnection internal constructor(
 
         private fun authenticate() {
             if (!rpcOpen || remoteFingerprint == null || nonce != null) return
+            timeoutReason = ConnectionError.AUTH_TIMEOUT
+            if (!relayed) {
+                relay?.close()
+                relay = null
+            }
+            if (ticket.expiresAt <= now()) {
+                val fresh = directory.createBootstrap(hostId, pem, ticket.sessionId)
+                if (fresh.sessionId != ticket.sessionId || fresh.expiresAt <= now())
+                    return finish(ConnectionError.AUTHENTICATION_REQUIRED)
+                ticket = fresh
+            }
             nonce = TeamAuth.randomNonce(32)
             send("auth-init") {
                 put("ticket", ticket.ticket)
@@ -317,12 +420,26 @@ class OpenBotConnection internal constructor(
             }
         }
 
-        override fun onBinary(channel: Channel, bytes: ByteArray) = post {
-            if (authenticated && channel == Channel.FILES) callback.onChunk(TeamFraming.decodeChunk(bytes))
+        override fun onBinary(channel: Channel, bytes: ByteArray) = rtc {
+            receive(channel, bytes, true)
         }
 
-        override fun onText(channel: Channel, text: String) = post {
-            if (channel == Channel.FILES && !authenticated) return@post
+        override fun onText(channel: Channel, text: String) = rtc { textFrame(channel, text) }
+
+        private fun receive(channel: Channel, bytes: ByteArray, binary: Boolean) {
+            if (channel == Channel.FILES && !authenticated) return
+            if (!binary) return textFrame(channel, bytes.decodeToString(throwOnInvalidSequence = true))
+            if (channel == Channel.FILES && bytes.firstOrNull()?.toInt() == TeamFraming.VERSION)
+                return callback.onChunk(TeamFraming.decodeChunk(bytes))
+            val frame = decoders.getValue(channel).accept(bytes) ?: return
+            if (frame.binary) {
+                check(channel == Channel.FILES)
+                callback.onChunk(TeamFraming.decodeChunk(frame.bytes))
+            } else textFrame(channel, frame.bytes.decodeToString(throwOnInvalidSequence = true))
+        }
+
+        private fun textFrame(channel: Channel, text: String) {
+            if (channel == Channel.FILES && !authenticated) return
             val frame = TeamFraming.decode(text)
             val type = frame.value("type")
             when (channel) {

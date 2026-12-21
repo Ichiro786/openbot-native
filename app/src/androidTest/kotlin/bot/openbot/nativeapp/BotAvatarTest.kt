@@ -8,7 +8,13 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import bot.openbot.nativeapp.data.AgentAvatar
+import bot.openbot.nativeapp.ui.avatar.Avatars
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
+import bot.openbot.nativeapp.ui.profile.hsv
+import androidx.compose.ui.graphics.toArgb
+import org.junit.Assert.assertEquals
 import bot.openbot.nativeapp.ui.theme.LocalDusk
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,5 +40,18 @@ class BotAvatarTest {
             }
         }
         assertTrue("Expected fur shading", shades.size > 4)
+    }
+
+    @Test fun bloubStillChangesWithShapeEyesStyleAndColour() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val base = AgentAvatar("mobile:test").withFace("cercle", "attentif")
+        fun icon(look: AgentAvatar) = Avatars.renderBitmap(res, look.body, look.color ?: "#123456")
+        val original = icon(base)
+        for (other in listOf(base.withFace("poulpe", "attentif"), base.withFace("cercle", "heureux"),
+            base.withFace("cercle", "attentif", true), base.custom("#ffffff"))) {
+            assertTrue(!original.sameAs(icon(other)))
+        }
+        assertEquals(0xff00ff00.toInt(), hsv(120f, 1f, 1f).toArgb())
+        assertEquals(0xff0000ff.toInt(), hsv(-120f, 1f, 1f).toArgb())
     }
 }

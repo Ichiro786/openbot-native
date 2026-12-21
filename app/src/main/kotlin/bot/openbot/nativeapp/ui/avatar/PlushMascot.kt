@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalResources
@@ -56,13 +57,15 @@ fun PlushMascot(face: PlushFace, modifier: Modifier = Modifier) {
 @Composable
 internal fun PlushMascot(face: PlushFace, modifier: Modifier, body: String?, color: Color, grid: Int, eyes: Color, pose: () -> Pose) {
     val art = plushArt(LocalResources.current)
+    val resources = LocalResources.current
+    val bloub = remember(body, color, resources) { Bloub.load(resources, body, color) }
     val filter = remember(body, color) { plushFilter(body, color) }
-    Canvas(modifier) { drawPlush(art, face, filter, grid = grid, eyes = eyes, pose = pose()) }
+    Canvas(modifier) { drawPlush(art, face, filter, grid = grid, eyes = eyes, pose = pose(), bloub = bloub) }
 }
 
 internal fun DrawScope.drawPlush(
     art: PlushArt, face: PlushFace, filter: ColorFilter?, side: Float = size.minDimension,
-    grid: Int = 16, eyes: Color = Color.White, pose: Pose = Rest,
+    grid: Int = 16, eyes: Color = Color.White, pose: Pose = Rest, bloub: Bloub? = null,
 ) {
     val unit = side / grid
     val bounds = IntSize(side.toInt(), side.toInt())
@@ -74,20 +77,24 @@ internal fun DrawScope.drawPlush(
         rotate(pose.tilt, foot)
         scale(1f / pose.squash, pose.squash, foot)
     }) {
-        drawImage(art.body, dstSize = bounds, alpha = pose.alpha, colorFilter = filter)
-        for (i in 0..1) {
-            val wide = if (face == PlushFace.Wide) 1.18f else 1f
-            val height = when {
-                face == PlushFace.Happy -> .35f
-                face == PlushFace.Wink && i == 0 -> .1f
-                else -> wide
-            }
-            val pivot = Offset(side * (if (i == 0) .356f else .644f), side * .481f)
-            withTransform({
-                translate(pose.eyeDx * unit, pose.eyeDy * unit - if (face == PlushFace.Happy) .015f * side else 0f)
-                scale(wide, height * pose.eyeOpen, pivot)
-            }) {
-                drawImage(if (i == 0) art.left else art.right, dstSize = bounds, alpha = pose.alpha, colorFilter = eyeFilter)
+        if (bloub != null) {
+            bloub.draw(drawContext.canvas.nativeCanvas, side, face, pose, grid, eyeColor)
+        } else {
+            drawImage(art.body, dstSize = bounds, alpha = pose.alpha, colorFilter = filter)
+            for (i in 0..1) {
+                val wide = if (face == PlushFace.Wide) 1.18f else 1f
+                val height = when {
+                    face == PlushFace.Happy -> .35f
+                    face == PlushFace.Wink && i == 0 -> .1f
+                    else -> wide
+                }
+                val pivot = Offset(side * (if (i == 0) .356f else .644f), side * .481f)
+                withTransform({
+                    translate(pose.eyeDx * unit, pose.eyeDy * unit - if (face == PlushFace.Happy) .015f * side else 0f)
+                    scale(wide, height * pose.eyeOpen, pivot)
+                }) {
+                    drawImage(if (i == 0) art.left else art.right, dstSize = bounds, alpha = pose.alpha, colorFilter = eyeFilter)
+                }
             }
         }
         pose.mark?.let { (at, tint) -> drawRect(tint, at * unit, Size(unit, unit), alpha = pose.markAlpha) }

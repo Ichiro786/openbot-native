@@ -181,7 +181,7 @@ fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, onWake: () 
             Column(Modifier.weight(1f)) {
                 Text(link.words(place).orEmpty(), style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("connection.title"))
                 val detail = when (link) {
-                    is Link.Offline -> ((link.retryAt - now) / 1000).coerceAtLeast(0).let { s -> if (s > 0) "Still linked. Trying again in ${duration(s)}" else "Still linked. Trying again" }
+                    is Link.Offline -> if (link.retryAt == 0L) "Retry after checking the server" else ((link.retryAt - now) / 1000).coerceAtLeast(0).let { s -> if (s > 0) "Still linked. Trying again in ${duration(s)}" else "Still linked. Trying again" }
                     Link.Removed -> "Pair again from the computer to keep using it"
                     Link.Gone -> "Forget it in Settings, or pair a new one"
                     Link.Asleep -> "Wakes when you message. Your chats are here meanwhile"

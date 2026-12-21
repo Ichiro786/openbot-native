@@ -50,6 +50,7 @@ class OpenBotRpc internal constructor(private val request: suspend (String, Json
         route: Route, body: JsonElement, capabilities: Set<String>, timeoutMillis: Long = 30_000,
     ): JsonElement {
         val result = call("http.request", buildJsonObject {
+            put("client", "phone")
             put("method", route.method)
             put("path", route.path)
             put("body", body)

@@ -11,10 +11,23 @@ private const val CHANNELS = "channel-chats-v1"
 private const val PINS = "sidebar-pins-v1"
 internal const val REQUEST_SCOPE = "approval-request-scope-v1"
 private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
-internal val capabilities = required + setOf("long-capability-lists-v1", REQUEST_SCOPE, CALENDAR, ANDROID_PUSH)
+internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, CALENDAR, ANDROID_PUSH)
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 internal class Gap : IOException("Event sequence gap")
+internal class HomeTimeout : IOException("Home sync timed out")
+
+internal class HomeDeadline {
+    private var started: Long? = null
+    fun remaining(waiting: Boolean, now: Long): Long? {
+        if (!waiting) {
+            started = null
+            return null
+        }
+        val start = started ?: now.also { started = it }
+        return (30_000 - (now - start)).coerceAtLeast(0)
+    }
+}
 
 internal val ChatKey.metaName get() =
     (if (kind == TargetKind.AGENT) SyncNames.CONVERSATION_META else SyncNames.CHANNEL_META) + ":" + id
@@ -51,7 +64,7 @@ internal class LiveSync(private val key: ServerKey) {
         val absent = (host["absent"] as? JsonArray).orEmpty().map { it.jsonPrimitive.content }
         // current.ts expands the v9 baseline except for the v10 absent list.
         if (host["absent"] !is JsonArray || 10 !in protocol.getValue("minimum").jsonPrimitive.int..protocol.getValue("maximum").jsonPrimitive.int ||
-            !offered.containsAll(required) || absent.any { it in setOf(IDS, CHANNELS, PINS) })
+            !offered.containsAll(required) || IDS in absent)
             throw RpcFailure.Unsupported()
         canPush = ANDROID_PUSH !in absent
         canCalendar = CALENDAR in offered
@@ -65,9 +78,16 @@ internal class LiveSync(private val key: ServerKey) {
         subscribe()
     }
 
+    fun colors(colors: Map<String, String>) = session.colors(colors)
+
     private fun subscribe() {
-        for (name in listOf(SyncNames.AGENTS, SyncNames.CHANNELS, SyncNames.PINS))
-            session.subscribe(name).forEach { write(Control(it)) }
+        fun collection(name: String, feature: String? = null) {
+            if (feature in absentCapabilities) session.unavailable(name)
+            else session.subscribe(name).forEach { write(Control(it)) }
+        }
+        collection(SyncNames.AGENTS)
+        collection(SyncNames.CHANNELS, CHANNELS)
+        collection(SyncNames.PINS, PINS)
         write(Control(SnapshotRequest))
         active?.let(::subscribeLog)
         val barrier = Barrier(UUID.randomUUID().toString())
@@ -76,6 +96,7 @@ internal class LiveSync(private val key: ServerKey) {
     }
 
     private fun subscribeLog(chat: ChatKey) {
+        if (chat.kind == TargetKind.CHANNEL && CHANNELS in absentCapabilities) return
         session.subscribe(chat.metaName).forEach { write(Control(it)) }
         val request = LogSubscribe(chat.logName, state.chats[chat]?.cursor, 100)
         session.subscribe(request)
@@ -106,7 +127,10 @@ internal class LiveSync(private val key: ServerKey) {
     fun event(frame: SyncFrame) {
         session.apply(frame)
         when (frame) {
-            is Reset -> subscribe()
+            is Reset -> {
+                write(state.ack)
+                subscribe()
+            }
             is Event -> {
                 if (frame.sequence > state.ack.throughSequence) throw Gap()
                 write(state.ack)
