@@ -55,13 +55,6 @@ internal class LiveConnection(
             sync.authenticated(remote, compatibility, peer::sendEvent)
             rpc = remote
             hub.attach(remote, record.account.api, sync.offeredFeatures, sync.absentCapabilities)
-            // Learn role changes without waiting for a settings screen to open.
-            val integration = hub.session.value
-            launch {
-                try { integration?.call(Route("GET", "/v1/me")) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { }
-            }
             val deadline = HomeDeadline()
             var previous = sync.state
             publish(previous)
