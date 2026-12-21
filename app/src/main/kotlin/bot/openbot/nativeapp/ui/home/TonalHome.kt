@@ -86,7 +86,7 @@ sealed interface ChatEntry {
     val section: String?
 
     data class OfBot(val bot: Bot) : ChatEntry {
-        override val key get() = bot.id
+        override val key get() = HomeLayout.botKey(bot.id)
         override val at get() = bot.updatedAt
         override val section get() = bot.section?.takeIf { it.isNotBlank() }
     }
@@ -175,10 +175,10 @@ fun LazyListScope.tonalHome(
         }
     }
     val keys = buildList {
-        loose.forEach { add(it.key) }
+        loose.forEach { add(it.boundsKey) }
         sections.forEach { (name, list) ->
             add("folder-$name")
-            if (name !in collapsed) list.forEach { add("$name/${it.key}") }
+            if (name !in collapsed) list.forEach { add("group/$name/${it.key}") }
         }
     }
     if (rows.isNotEmpty()) item(key = "chats-gap") { Spacer(Modifier.height(10.dp)) }

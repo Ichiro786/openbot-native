@@ -38,6 +38,38 @@ class LiveTest {
 
     private val agent = Upsert("a","1",json("""{"id":"a","name":"Agent"}"""))
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
+    @Test fun restoredHomeDistinguishesPartialEmptyAndMalformedAgents() {
+        val saved = pairOpenBot({ session("a", "h") }, { HostKey("h", "openbot-server", pem) })
+        val restored = restoreSession(saved.id, saved.encode())
+        val key = ServerKey(restored.account.user.id, restored.host.id)
+        val store = SyncStore()
+        val state = store.state(key)
+        val sync = store.connect(key)
+        fun agents(seq: Long, synced: Boolean, vararg rows: Upsert) {
+            val event = Event(seq, Changes(SyncNames.AGENTS, rows.toList(), emptyList(), synced))
+            sync.apply(SyncCodec.decode(SyncCodec.encode(event)))
+        }
+        agents(1, false)
+        assertFalse(SyncNames.AGENTS in state.value.collections)
+        agents(2, true)
+        assertTrue(state.value.collections.getValue(SyncNames.AGENTS).isEmpty())
+        assertTrue(state.value.home().bots.isEmpty())
+        assertEquals(0, state.value.home().invalidRows)
+        assertTrue(state.value.awaitingHome)
+        assertFalse(state.value.copy(unavailable = setOf(SyncNames.CHANNELS)).awaitingHome)
+        assertFalse(state.value.copy(collections = state.value.collections + (SyncNames.CHANNELS to emptyMap())).awaitingHome)
+
+        agents(3, false, agent, Upsert("b", "1", JsonNull))
+        assertTrue(state.value.home().bots.isEmpty())
+        agents(4, true, Upsert("c", "1", json("""{"id":"c"}""")), agent.copy(version = "2"))
+        assertEquals("a", state.value.home().bots.single().text("id"))
+        assertEquals(2, state.value.home().invalidRows)
+        agents(5, true, Upsert("b", "2", json("""{"id":"b","name":"B"}""")),
+            Upsert("c", "2", json("""{"id":"c","archived":true}""")))
+        assertEquals(0, state.value.home().invalidRows)
+        assertEquals(2, state.value.home().bots.size)
+    }
+
     @Test fun authenticatedSyncAckGapResetAndReconnect() = runTest {
         val writes = mutableListOf<SyncFrame>()
         val live = LiveSync(ServerKey("a", "h"))
@@ -62,6 +94,20 @@ class LiveTest {
         live.event(Event(7, barrier))
         assertFalse(live.state.needsResync)
         assertEquals(Ack(7), writes.last())
+    }
+
+    @Test fun incompleteBotBatchAtSubscriptionBarrierRequiresResync() {
+        val key = ServerKey("a", "h")
+        val store = SyncStore()
+        val session = store.connect(key)
+        session.subscribe(SyncNames.AGENTS)
+        session.recovering(Barrier("initial"))
+        session.apply(Event(1, Changes(SyncNames.AGENTS, listOf(agent), emptyList(), false)))
+        session.apply(Event(2, Barrier("initial")))
+        val state = store.state(key).value
+        assertTrue(state.needsResync)
+        assertFalse(SyncNames.AGENTS in state.collections)
+        assertEquals(Ack(1), state.ack)
     }
 
     @Test fun leavingBeforeResetDoesNotBlockFence() {

@@ -4,6 +4,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class HomeLayoutTest {
+    @Test fun botIdsCannotAliasRoomKeys() {
+        val ids = listOf("a", "room-a", "bot:room-a")
+        val keys = ids.map { HomeLayout.botKey(it) } + "room-a"
+        assertEquals(4, keys.distinct().size)
+        assertEquals(ids, keys.mapNotNull { HomeLayout.botId(it) })
+    }
+
     @Test fun withNothingSavedTheWorkspaceOrderStands() {
         assertEquals(listOf("a", "b", "room-r"), HomeLayout().arranged(listOf("a", "b", "room-r")))
     }

@@ -59,7 +59,7 @@ internal class OpenBotWorkspace(
                         val unavailable = SyncNames.AGENTS in snapshot.unavailable
                         val status = when {
                             unavailable -> Link.Offline("OpenBot chat unavailable", 0)
-                            snapshot.needsResync || SyncNames.AGENTS !in snapshot.collections -> Link.Syncing
+                            snapshot.awaitingHome -> Link.Syncing
                             else -> Link.Online("OpenBot")
                         }
                         val approvals = live.sync.canApprove
@@ -67,8 +67,14 @@ internal class OpenBotWorkspace(
                             val home = snapshot.home(approvals)
                             val bots = home.bots.mapNotNull { Bot.from(it) }
                             val rooms = home.rooms.mapNotNull { Room.from(it) }
-                            WorkspaceState(link = status, loaded = SyncNames.AGENTS in snapshot.collections,
+                            WorkspaceState(link = status,
+                                loaded = status is Link.Online || bots.isNotEmpty(),
                                 bots = bots, rooms = rooms,
+                                syncWarning = when {
+                                    home.invalidRows > 0 -> "Some chats have invalid data and could not be displayed."
+                                    SyncNames.CHANNELS in snapshot.unavailable -> "Rooms are unavailable on this server."
+                                    else -> null
+                                },
                                 working = bots.filter { snapshot.turn(it.id) != null }.map { it.threadId }.toSet() +
                                     rooms.filter { it.working }.map { it.threadId }) to snapshot.projection(home, emptyList())
                         }
@@ -97,7 +103,13 @@ internal class OpenBotWorkspace(
                         state.value = WorkspaceState(link = Link.Offline("OpenBot host incompatible or unverified", 0))
                         return@launch
                     }
-                    state.value = state.value.copy(link = Link.Offline("OpenBot disconnected", System.currentTimeMillis() + wait))
+                    val reason = when {
+                        e is Gap -> "OpenBot sync was incomplete"
+                        e is ConnectionFailure && e.error == ConnectionError.PEER -> "OpenBot peer connection failed"
+                        e is ConnectionFailure && e.error == ConnectionError.PROTOCOL -> "Invalid OpenBot response"
+                        else -> "OpenBot disconnected"
+                    }
+                    state.value = state.value.copy(link = Link.Offline(reason, System.currentTimeMillis() + wait))
                     delay(wait)
                     wait = (wait * 2).coerceAtMost(30_000)
                 }

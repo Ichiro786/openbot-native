@@ -200,8 +200,9 @@ class SyncStore {
                     chats = if (key == null) state.chats else state.chats - key)
             }
             is RuntimeSnapshot -> state.copy(runtime = message.snapshot)
-            is Barrier -> {
-                val recovered = recoveryBarrier == message.id && batches.isEmpty() && logs.isEmpty() && awaitingReset.isEmpty()
+            // The host queues this echo after the subscription batches. Never ACK a torn snapshot.
+            is Barrier -> if (recoveryBarrier == message.id && batches.isNotEmpty()) null else {
+                val recovered = recoveryBarrier == message.id && logs.isEmpty() && awaitingReset.isEmpty()
                 if (recovered) recoveryBarrier = null
                 state.copy(lastBarrier = message.id, needsResync = state.needsResync && !recovered)
             }

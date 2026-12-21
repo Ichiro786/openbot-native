@@ -40,7 +40,9 @@ internal class LiveConnection(private val record: StoredSession) {
             rpc = remote
             var previous: ServerState? = null
             while (true) {
-                val raw = events.receive()
+                val raw = if (sync.state.awaitingHome) {
+                    withTimeoutOrNull(30_000) { events.receive() } ?: throw Gap()
+                } else events.receive()
                 val frame = withContext(Dispatchers.Default) { SyncCodec.decode(raw) }
                 sync.event(frame)
                 val next = sync.state

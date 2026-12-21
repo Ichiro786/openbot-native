@@ -183,7 +183,7 @@ fun HomeScreen(
     }
     val saveOrder = { order: List<String> ->
         model.saveHomeLayout(placeId, layout.moved(lists.keys, order))
-        ws.reorder(order.filterNot { it.startsWith(HomeLayout.ROOM) })
+        ws.reorder(order.mapNotNull { HomeLayout.botId(it) })
     }
     BackHandler(enabled = home.selecting || home.reordering != null) { home.clear(); home.reordering = null }
     val savedFolders by remember(placeId) { model.folderOrder(placeId) }.collectAsStateWithLifecycle(emptyList())
@@ -211,7 +211,7 @@ fun HomeScreen(
         FolderMoves.changed(before, after)
             .filterKeys { !it.startsWith(HomeLayout.ROOM) }
             .entries.groupBy({ it.value }, { it.key })
-            .forEach { (folder, botIds) -> ws.moveToFolder(botIds, folder) }
+            .forEach { (folder, botIds) -> ws.moveToFolder(botIds.mapNotNull { HomeLayout.botId(it) }, folder) }
         saveOrder(after.filterNot(FolderMoves::isHeader))
     }
     val context = LocalContext.current
@@ -301,6 +301,12 @@ fun HomeScreen(
                     TextButton(onClick = { model.takeShared() }) { Text("Cancel") }
                 }
             }
+            val warning = state.syncWarning
+            if (warning != null) item(key = "sync.warning") {
+                Empty("Incomplete sync", warning, Modifier.fillMaxWidth()) {
+                    TextButton(onClick = ws::retry) { Text("Retry sync") }
+                }
+            }
             if (!state.loaded) {
                 if (state.link is Link.Connecting || state.link is Link.Syncing || state.link is Link.Waking || online) item { Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) { LoadingIndicator() } }
             } else {
@@ -314,7 +320,13 @@ fun HomeScreen(
                     Preset.Amoled -> flatHome(FlatStyle.Pixel, state, tiles, chats, folders, collapsed, toggle, open, enter)
                     Preset.Ink -> flatHome(FlatStyle.Ink, state, tiles, chats, folders, collapsed, toggle, open, enter)
                 }
-                if (state.rooms.isEmpty() && !home.selecting && group == null) item(key = "rooms.empty") {
+                if (ws.isOpenBot && state.bots.isEmpty() && state.rooms.isEmpty()) {
+                    if (online && warning == null) item(key = "bots.empty") {
+                        Empty("No bots yet", "Create a bot on the server, then refresh this list.", Modifier.fillMaxWidth()) {
+                            TextButton(onClick = ws::retry) { Text("Refresh") }
+                        }
+                    }
+                } else if (state.rooms.isEmpty() && warning == null && !home.selecting && group == null) item(key = "rooms.empty") {
                     val enough = state.bots.count { !it.hidden } >= 2
                     Empty("No rooms yet", if (enough) "Bring bots together in a shared conversation." else "Create at least two bots to start a room.", Modifier.fillMaxWidth()) {
                         if (enough) TextButton(onClick = { home.newRoom = emptySet() }) { Text("New room") }
@@ -377,7 +389,7 @@ fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
                 else ws.patchBot(bot.id, buildJsonObject { put("unread", JsonPrimitive(true)) })
             },
             reorderAction(home, bot.pinned, "home.bot.reorder"),
-            if (!bot.pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.bot.select") { home.toggle(bot.id) } else null,
+            if (!bot.pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.bot.select") { home.toggle(HomeLayout.botKey(bot.id)) } else null,
             MenuAction("Move to folder", Icons.Rounded.Folder, "home.bot.folder") { home.moving = listOf(bot) },
             MenuAction("Open profile", Icons.Rounded.Person, "home.bot.profile") { home.openProfile(bot.id) },
             MenuAction("Copy desktop link", Icons.AutoMirrored.Rounded.OpenInNew, "home.bot.desktop") {
