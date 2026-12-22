@@ -9,6 +9,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import bot.openbot.nativeapp.ui.common.SettingRow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +57,8 @@ internal fun PrivateForm(workspace: Workspace, form: VaultForm) {
     if (session == null || session.offline || "vault-v1" in session.absent ||
         Build.VERSION.SDK_INT < 30 || context.getSystemService(BiometricManager::class.java)
             .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS) {
-        Text("Read only · Requires a connected Team vault and strong biometrics on Android 11 or later.")
+        if (form == VaultForm.LOGIN) SettingRow("Read only",
+            "Requires a connected Team vault and strong biometrics on Android 11 or later.", Icons.Rounded.Fingerprint)
         return
     }
     val server = workspace.saved.place.id
@@ -63,8 +67,8 @@ internal fun PrivateForm(workspace: Workspace, form: VaultForm) {
     var open by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf<String?>(null) }
     val title = if (form == VaultForm.LOGIN) "Save login" else "Save payment card"
-    saved?.let { Text(it) }
-    Button({ open = true }) { Text(title) }
+    SettingRow(title, saved, if (form == VaultForm.LOGIN) Icons.Rounded.Key else Icons.Rounded.CreditCard,
+        onClick = { open = true }) { Icon(Icons.Rounded.Add, null) }
     if (!open) return
 
     val scope = rememberCoroutineScope()

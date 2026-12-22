@@ -10,6 +10,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -103,7 +107,7 @@ internal fun <T : Any> AppData(page: AppPage, load: suspend IntegrationSession.(
         error != null -> Empty("Couldn’t load apps", error.orEmpty()) {
             TextButton({ page.revision++ }) { Text("Try again") }
         }
-        else -> Loading(Modifier.fillMaxWidth().padding(32.dp))
+        else -> SettingsSkeleton(3)
     }
 }
 
@@ -137,6 +141,13 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
     openMcp: () -> Unit, openTemplates: () -> Unit, connectors: Map<String,ConnectorSummary>) {
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("all") }
+    val focus = LocalFocusManager.current
+    val filters = rememberLazyListState()
+    val list = rememberLazyListState()
+    LaunchedEffect(query, category) {
+        list.scrollToItem(0)
+        if (category == "all") filters.scrollToItem(0)
+    }
     val reduced = LocalDusk.current.reducedMotion
     val categories = remember(plugins) { listOf("all","connected","connectors") + plugins.map { it.info.string("category") }.distinct().sorted() }
     val installed = remember(plugins,servers) { plugins.filter { servers != null && it.installed(servers) }.toSet() }
@@ -153,11 +164,13 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
     }
     Column(Modifier.fillMaxSize().testTag("plugins")) {
         OutlinedTextField(query,{ query = it },Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("plugins.search"),
-            label = { Text("Search apps and MCP servers") }, leadingIcon = { Icon(Icons.Rounded.Search,null) },
-            singleLine = true, shape = MaterialTheme.shapes.large)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+            placeholder = { Text("Search apps and MCP", maxLines = 1) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }), leadingIcon = { Icon(Icons.Rounded.Search,null) },
+            singleLine = true, shape = MaterialTheme.shapes.extraLarge)
+        LazyRow(state = filters, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
             items(categories) { cat ->
-                FilterChip(category == cat, { category = cat }, { Text(when (cat) {
+                FilterChip(category == cat, { focus.clearFocus(); category = cat }, { Text(when (cat) {
                     "all","connected" -> categoryLabel(cat)
                     "data-analytics" -> "Data & Analytics"
                     else -> cat.replaceFirstChar { it.uppercase() }
@@ -165,7 +178,7 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
             }
         }
         LazyColumn(
-            Modifier.weight(1f).clipToBounds().testTag("plugins.list"),
+            Modifier.weight(1f).clipToBounds().testTag("plugins.list"), state = list,
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
             if (query.isBlank() && category == "all") {
@@ -184,7 +197,9 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
                 SettingRow("Installed plugins unavailable", "Refresh to check server access and installation status.")
             }
             if (servers != null && matches.isEmpty() && extras.isEmpty() && accounts.isEmpty()) item {
-                Empty(if (category == "connected") "No installed plugins found" else "No matching apps", "Try another search or category.")
+                Empty(if (category == "connected") "No installed plugins found" else "No matching apps", "Try another search or category.") {
+                    FilledTonalButton({ focus.clearFocus(); category = "all"; query = "" }) { Text("Show all apps") }
+                }
             }
             items(matches, key = { it.slug }) { plugin ->
                 val added = plugin in installed

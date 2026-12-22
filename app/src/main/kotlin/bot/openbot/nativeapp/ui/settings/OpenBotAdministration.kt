@@ -1,5 +1,8 @@
 package bot.openbot.nativeapp.ui.settings
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,8 +38,8 @@ private fun <T : Any> AccountRows(title: String, version: Any?, read: suspend ()
     val value = data
     when {
         value != null -> rows(value)
-        problem != null -> SettingRow(problem.orEmpty(), "Tap to retry", onClick = { reload++ })
-        else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        problem != null -> SettingRow(problem.orEmpty(), "Tap to retry", Icons.Rounded.Refresh, onClick = { reload++ })
+        else -> SettingsSkeleton(1)
     }
 }
 
@@ -61,8 +64,8 @@ internal fun OpenBotAccount(model: AppModel, ws: Workspace, current: String) = k
             finally { busy = false }
         }
     }
-    SettingRow("Edit profile name", current, onClick = { if (!busy) editing = true })
-    SettingRow("Refresh account", ws.saved.shown, onClick = { if (!busy) { version++; profile(null) } })
+    SettingRow("Edit profile name", current, Icons.Rounded.Edit, onClick = { if (!busy) editing = true })
+    SettingRow("Refresh account", ws.saved.shown, Icons.Rounded.Refresh, onClick = { if (!busy) { version++; profile(null) } })
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     issue?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
     if (editing) {
@@ -76,32 +79,32 @@ internal fun OpenBotAccount(model: AppModel, ws: Workspace, current: String) = k
     }
     AccountRows("Billing", version, { model.mobileRequest(ws, client::billing) }) {
         SettingRow(if (!it.available) "Billing unavailable" else if (it.customer) "Billing account" else "No billing account",
-            if (it.available) "${it.servers} servers · Read only" else null)
+            if (it.available) "${it.servers} servers · Read only" else null, Icons.AutoMirrored.Rounded.ReceiptLong)
     }
     val creditRevision = peer?.creditRevision?.collectAsStateWithLifecycle()?.value
     AccountRows("Credits", version to creditRevision, { model.mobileRequest(ws, client::credits)?.toString() ?: "Unavailable" }) {
-        SettingRow("Balance", it)
+        SettingRow("Balance", it, Icons.Rounded.Paid)
     }
     val connected = peer
     if (connected != null) key(connected) {
         AccountRows("Server roles", version.toLong() + revision, { connected.summary(AdminPage.Roles) }) { rows ->
-            if (rows.isEmpty()) SettingRow("No roles")
-            rows.forEach { SettingRow(it.title, it.detail) }
+            if (rows.isEmpty()) SettingRow("No roles", icon = Icons.Rounded.Badge)
+            rows.forEach { SettingRow(it.title, it.detail, Icons.Rounded.Badge) }
         }
     } else SettingRow("Server roles", "Waiting for the server connection")
     AccountRows("Invitations", version, { model.mobileRequest(ws) { RemoteDirectory(it).invitations() } }) { invites ->
-        if (invites.isEmpty()) SettingRow("No invitations")
+        if (invites.isEmpty()) SettingRow("No invitations", icon = Icons.Rounded.Mail)
         invites.forEach { invite ->
             SettingRow(invite.role, when {
                 invite.revoked -> "Revoked"
                 invite.used -> "Used"
                 invite.permanent -> "Permanent"
                 else -> "Expiry · ${Date(invite.expires)}"
-            })
+            }, Icons.Rounded.Mail)
         }
     }
     AccountRows("Ownership", version, { model.mobileRequest(ws) { RemoteDirectory(it).transferExpiry() }
-        ?.let { "Transfer expiry · ${Date(it)}" } ?: "No pending transfer" }) { SettingRow(it) }
+        ?.let { "Transfer expiry · ${Date(it)}" } ?: "No pending transfer" }) { SettingRow(it, icon = Icons.Rounded.AdminPanelSettings) }
 }
 
 @Composable
@@ -169,17 +172,19 @@ internal fun OpenBotInbox(ws: Workspace, back: () -> Unit, open: (String?, Strin
 @Composable
 internal fun OpenBotVault(ws: Workspace, back: () -> Unit) {
     IntegrationPage(ws, "Vault", back) { session, revision ->
-        Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
             GlassTopBar("Vault", back, subtitle = ws.saved.shown)
-            AccountRows("Saved item counts", revision, { session.summary(AdminPage.Vault) }) { rows ->
-                if (rows.isEmpty()) SettingRow("No saved items")
-                rows.forEach { SettingRow(it.title, it.detail) }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                AccountRows("Saved item counts", revision, { session.summary(AdminPage.Vault) }) { rows ->
+                    if (rows.isEmpty()) SettingRow("No saved items", "Use a form below to add your first item.", Icons.Rounded.Lock)
+                    rows.forEach { SettingRow(it.title, it.detail, Icons.Rounded.Lock) }
+                }
+                SectionLabel("Add to the server vault")
+                key(ws, session) {
+                    for (form in VaultForm.entries) key(form) { PrivateForm(ws, form) }
+                }
+                SettingRow("Existing items", "View or edit individual credentials on the host.", Icons.Rounded.Info)
             }
-            SectionLabel("Add to the server vault")
-            key(ws, session) {
-                for (form in VaultForm.entries) key(form) { PrivateForm(ws, form) }
-            }
-            SettingRow("Existing items", "View or edit individual credentials on the host.")
         }
     }
 }

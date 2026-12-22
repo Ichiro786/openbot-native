@@ -26,6 +26,14 @@ class ProviderAdminTest {
         assertEquals(Json.parseToJsonElement(body), calls.last()["body"])
     }
 
+    @Test fun openRouterKeepsTheKeyCapableProviderAndUnrelatedProviders() = runBlocking {
+        reply = """{"providers":[
+            {"id":"open-router","displayName":"OpenRouter","state":"not-installed"},
+            {"id":"openrouter","displayName":"OpenRouter","state":"available"},
+            {"id":"claude","displayName":"Claude","state":"checking"}]}"""
+        assertEquals(listOf("openrouter", "claude"), admin().status().map { it.id })
+    }
+
     @Test fun providerStatusUsesAgentsAndKeepsAccountState() = runBlocking {
         reply = """{"providers":[{"id":"claude","displayName":"Claude","state":"available",
             "lastError":"private"}]}"""

@@ -41,6 +41,8 @@ class PluginListTest {
         rule.onNodeWithTag("plugins.cat.all").performClick()
         rule.onNodeWithTag("plugins.search").performTextInput("missing")
         rule.onNodeWithText("Reports").assertDoesNotExist()
+        rule.onNodeWithText("Show all apps").performScrollTo().performClick()
+        rule.onNodeWithText("Reports").assertExists()
         rule.onNodeWithTag("plugins.search").performTextReplacement("SALES")
         rule.onNodeWithText("Reports").performScrollTo().performClick()
         rule.runOnIdle { assertEquals("reports", selected) }

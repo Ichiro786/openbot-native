@@ -49,7 +49,7 @@ private fun <T : Any> providerRead(label: String, revision: Long, session: Integ
     if (error != null) SettingRow("$label unavailable", error) {
         TextButton(onClick = { retry++ }) { Text("Retry") }
     }
-    else if (value == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else if (value == null && label == "Providers") SettingsSkeleton(4)
     return value
 }
 
@@ -124,11 +124,13 @@ internal fun OpenBotProviders(
                 item {
                     if (default != null) SettingRow("Server default",
                         listOfNotNull(default.provider, default.model).joinToString(" · ").ifBlank { "Automatic" }, Icons.Rounded.Star)
-                    if (keyed.isNotEmpty()) SettingRow("Add API key", "Choose a provider to add or replace its key",
+                    if (!session.offline && keyed.isNotEmpty()) SettingRow("Add API key", "Choose a provider to add or replace its key",
                         Icons.Rounded.Key, { choosingKey = true }, Modifier.testTag("providers.key"))
-                    if (endpoints != null) SettingRow("Add OpenAI-compatible endpoint", "Base URL, models and optional API key",
+                    if (!session.offline && endpoints != null) SettingRow("Add OpenAI-compatible endpoint", "Base URL, models and optional API key",
                         Icons.Rounded.Add, { adding = true }, Modifier.testTag("providers.endpoint"))
-                    if (rows.isEmpty()) SettingRow("No providers reported by the server")
+                    if (rows.isEmpty()) Empty("No providers yet", "Refresh after connecting a provider on the server.") {
+                        FilledTonalButton({ refresh++ }, enabled = !busy) { Text("Refresh") }
+                    }
                 }
                 items(rows, key = { it.id }) { row ->
                     val state = if (disabled?.contains(row.id) == true) "Disabled" else row.state.replace('-', ' ')

@@ -1,5 +1,11 @@
 package bot.openbot.nativeapp.ui.editors
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.text.input.ImeAction
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -7,8 +13,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.data.Workspace
+import bot.openbot.nativeapp.ui.Routes
+import bot.openbot.nativeapp.ui.settings.SkillManager
 import bot.openbot.nativeapp.ui.common.*
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.coroutines.*
@@ -37,9 +44,8 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
         if (!busy) navigate(editorRoute(page,id,child))
     }
 
-    @Composable
-    fun action(label: String, enabled: Boolean = true, warning: String? = null, close: Boolean = false,
-        run: suspend Editors.() -> Unit) {
+    fun change(warning: String? = null, close: Boolean = false, run: suspend Editors.() -> Unit) {
+        if (busy || confirm != null) return
         val submit: () -> Unit = {
             if (!busy) {
                 busy = true
@@ -61,9 +67,16 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
                 }
             }
         }
-        Button(onClick = {
-            if (warning == null) submit() else confirm = warning to submit
-        },enabled = enabled && !busy) { Text(label) }
+        if (warning == null) submit() else confirm = warning to submit
+    }
+
+    @Composable
+    fun action(label: String, enabled: Boolean = true, warning: String? = null, close: Boolean = false,
+        run: suspend Editors.() -> Unit) {
+        Button(onClick = { change(warning, close, run) }, enabled = enabled && !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(28.dp)) {
+            Text(label)
+        }
     }
 
     @Composable
@@ -79,7 +92,7 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
             }
         }
         val ready = value
-        if (ready != null) show(ready) else if (error == null) Loading(Modifier.fillMaxWidth())
+        if (ready != null) show(ready) else if (error == null) SettingsSkeleton(1)
     }
 }
 
@@ -90,7 +103,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
     val peer = workspace?.integrations?.collectAsStateWithLifecycle()?.value
     val updates = workspace?.integrationRevision?.collectAsStateWithLifecycle()?.value
     var revision by remember { mutableIntStateOf(0) }
-    val form = remember(original, page, id, revision) { AgentForm() }
+    val form = remember(original, page, id, if (page == "new-agent") 0 else revision) { AgentForm() }
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         val title = when (page) {
             "new-agent" -> "New bot"
@@ -99,21 +112,33 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "agent-memory" -> "Memory"
             "agent-skills" -> "Skills"
             "agent-permissions" -> "Tools & permissions"
+            "instructions" -> "Instructions"
+            "editors" -> "Editors"
+            "calendar" -> "Calendar"
+            "library" -> "Library"
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
         }
         GlassTopBar(title, back, subtitle = workspace?.saved?.shown)
         if (original == null || original !== workspace || !original.isOpenBot) {
             Empty("Workspace changed","Reopen this editor from the active OpenBot workspace.")
-        } else if (peer == null) {
-            Empty("Waiting for OpenBot","Live settings load when the server connects.",action = {
-                TextButton(onClick = { original.retry() }) { Text("Reconnect") }
+        } else if (peer == null && page != "new-agent") {
+            Empty("Reconnecting…","This page will open when the server connects.",action = {
+                FilledTonalButton(onClick = { original.retry() }) { Text("Reconnect now") }
             })
-        } else key(original,peer,page,id,child,revision) {
-            val scope = rememberCoroutineScope()
+        } else if (page == "agent-skills" && peer != null) {
+            val state by original.state.collectAsStateWithLifecycle()
+            val name = state.bots.find { it.id == id }?.name ?: "this bot"
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SkillManager(peer, listOf(MarketAgent(id, name, null, null)), updates ?: 0L,
+                    openBot = { back() }, browse = { navigate("${Routes.TEMPLATES}?skills=true") })
+            }
+        } else key(original, page, id, child, revision) {
+            val scope = key(peer) { rememberCoroutineScope() }
             val haptic = rememberHaptic()
-            var panel by remember { mutableStateOf<Panel?>(null) }
-            var failure by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(Unit) {
+            var panel by remember(peer) { mutableStateOf<Panel?>(null) }
+            var failure by remember(peer) { mutableStateOf<String?>(null) }
+            LaunchedEffect(peer) {
+                if (peer == null) return@LaunchedEffect
                 try {
                     panel = Panel(peer.editors(),form,back,navigate,{ revision++ },scope,haptic)
                 } catch (e: CancellationException) {
@@ -128,9 +153,16 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                     "editors", "dashboard", "usage", "models", "backups", "runs", "run", "tables", "memories", "channel-folders"))
                 SideEffect { ui.updates = updates ?: 0L }
             val message = failure ?: ui?.error
-            if (message != null) SettingRow(message,"Tap to reload and discard local edits",onClick = { revision++ })
-            if (ui == null) {
-                if (message == null) Loading(Modifier.fillMaxSize())
+            if (message != null) SettingRow(message, if (page == "new-agent") "Retry connection" else "Reload and discard local edits",
+                Icons.Rounded.Refresh, onClick = { revision++ })
+            if (page == "new-agent" && form.partial == null) {
+                val state by original.state.collectAsStateWithLifecycle()
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(8.dp)) {
+                    if (peer == null) SettingRow("Editing offline", "Reconnect to create this bot", Icons.Rounded.CloudOff, original::retry)
+                    newAgent(form, ui, state.bots)
+                }
+            } else if (ui == null || peer == null) {
+                if (message == null) SettingsSkeleton(3)
             } else {
                 if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -143,7 +175,6 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "models","backups" -> modelsPage(id,page == "backups")
                             "instructions" -> filePage(id)
                             "agent-memory" -> agentMemory(id)
-                            "agent-skills" -> agentSkillsPage(id, peer)
                             "agent-voice" -> agentVoicePage(id)
                             "agent-permissions" -> agentPermissions(id, peer)
                             "template" -> template(id)
@@ -151,7 +182,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "usage","dashboard","library","tables","local-servers" -> serverPage(page,id)
                             "agent-routines","channel-routines","calendar" -> routinePage(page,id)
                             "workflows","workflow","versions","version","runs","run","github-events" -> workflowPage(page,id,child)
-                            else -> Text("Editor unavailable")
+                            else -> Empty("Nothing here","This page is not part of this workspace.",action = { FilledTonalButton(onClick = back) { Text("Go back") } })
                         }
                     }
                 }
@@ -168,7 +199,8 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
 @Composable
 internal fun field(label: String, value: String, max: Int, multi: Boolean = false, change: (String) -> Unit) {
     OutlinedTextField(value,change,Modifier.fillMaxWidth(),label = { Text(label) },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(24.dp),
+        keyboardOptions = KeyboardOptions(imeAction = if (multi) ImeAction.Default else ImeAction.Next),
         isError = value.length > max, singleLine = !multi, maxLines = if (multi) 10 else 1)
 }
 
@@ -180,7 +212,7 @@ internal fun toggle(label: String, selected: Boolean, change: (Boolean) -> Unit)
 @Composable
 internal fun <T> records(rows: List<T>, content: @Composable (T) -> Unit) {
     var limit by remember(rows) { mutableIntStateOf(30) }
-    if (rows.isEmpty()) Text("No entries",style = MaterialTheme.typography.bodyMedium)
+    if (rows.isEmpty()) SettingRow("Nothing here yet", icon = Icons.Rounded.Inbox)
     rows.take(limit).forEach { content(it) }
     if (rows.size > limit) TextButton(onClick = { limit += 30 }) { Text("Show more (${rows.size - limit})") }
 }

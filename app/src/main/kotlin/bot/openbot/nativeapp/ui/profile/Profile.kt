@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -662,23 +664,25 @@ fun CreateBotScreen(model: AppModel, onBack: () -> Unit, created: (String) -> Un
 
 /** All, only @mentions and asks, or muted: this phone's notification rule for one bot. */
 @Composable
-private fun NotifyRuleChoices(botId: String) {
+internal fun NotifyRuleChoices(botId: String) {
     val rule = bot.openbot.nativeapp.data.NoticeRules[botId]
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("notify.rules"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("notify.rules"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         bot.openbot.nativeapp.data.NotifyRule.entries.forEach { choice ->
             val chosen = choice == rule
             Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(18.dp))
+                Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                     .background(if (chosen) scheme.secondaryContainer else scheme.surfaceContainer)
                     .clickable(role = Role.RadioButton) { bot.openbot.nativeapp.data.NoticeRules.set(botId, choice) }
                     .semantics { this.selected = chosen }
-                    .padding(vertical = 12.dp, horizontal = 8.dp).testTag("notify.${choice.name}"),
+                    .padding(vertical = 12.dp, horizontal = 12.dp).testTag("notify.${choice.name}"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     when (choice) { bot.openbot.nativeapp.data.NotifyRule.All -> "All"; bot.openbot.nativeapp.data.NotifyRule.Mentions -> "@mentions"; bot.openbot.nativeapp.data.NotifyRule.Muted -> "Muted" },
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false,
                     color = if (chosen) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
                 )
             }

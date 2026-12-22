@@ -7,6 +7,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
@@ -43,18 +45,19 @@ internal fun Panel.libraryPage() = load({ library() }) { library ->
     if (foldersEnabled) {
         SectionLabel("Folders")
         val agent = bot
-        if (agent == null) Text("Select a bot to create a folder.")
+        if (agent == null) SettingRow("Create a folder", "Choose a bot above to get started.", Icons.Rounded.CreateNewFolder)
         else key(agent) {
             var name by remember { mutableStateOf("") }
             field("New folder", name, 80) { name = it }
             action("Create folder", name.trim().length in 1..80) { createLibraryFolder(agent, name, null) }
         }
-        records(folders.filter { it.string("name").contains(query.trim(), true) }) { folder ->
+        val visible = folders.filter { it.string("name").contains(query.trim(), true) }
+        if (visible.isNotEmpty()) records(visible) { folder ->
             val id = folder.string("id")
             val owner = folder.string("agentId")
             key(id) {
                 var expanded by remember { mutableStateOf(false) }
-                SettingRow(label(id), names[owner], onClick = { expanded = !expanded })
+                SettingRow(label(id), names[owner], Icons.Rounded.Folder, onClick = { expanded = !expanded })
                 if (expanded) {
                     var name by remember { mutableStateOf(folder.string("name")) }
                     field("Folder name", name, 80) { name = it }
@@ -80,7 +83,7 @@ internal fun Panel.libraryPage() = load({ library() }) { library ->
         key(id) {
             var expanded by remember { mutableStateOf(false) }
             SettingRow(file.string("name"), listOfNotNull(names[owner], label(parent).ifEmpty { null },
-                "${file.count("size")} bytes", file.string("status")).joinToString(" · "), onClick = { expanded = !expanded })
+                "${file.count("size")} bytes", file.string("status")).joinToString(" · "), Icons.Rounded.Description, onClick = { expanded = !expanded })
             if (expanded) {
                 file.text("mimeType")?.let { Text(it) }
                 if (foldersEnabled && owner != null) destinations(folders.filter { it.string("agentId") == owner },

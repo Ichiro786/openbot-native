@@ -163,6 +163,7 @@ import bot.openbot.nativeapp.ui.LocalSnackbar
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.common.GlassSheet
 import bot.openbot.nativeapp.ui.common.SettingRow
+import io.github.ichiro786.openbotnative.data.openbot.browserOwner
 import io.github.ichiro786.openbotnative.data.openbot.MessagePin
 import io.github.ichiro786.openbotnative.data.openbot.messagePins
 import io.github.ichiro786.openbotnative.data.openbot.integrationError
@@ -218,7 +219,7 @@ fun ChatScreen(
     focusMessage: String?,
     onBack: () -> Unit,
     openProfile: () -> Unit,
-    openBrowser: (thread: String?, url: String?) -> Unit = { _, _ -> },
+    openBrowser: (thread: String?, url: String?, take: Boolean) -> Unit = { _, _, _ -> },
     openPlugin: (String) -> Unit = {},
     openMcp: () -> Unit = {},
     openDesktop: () -> Unit = {},
@@ -302,7 +303,7 @@ private fun Conversation(
     focusMessage: String?,
     onBack: () -> Unit,
     openProfile: () -> Unit,
-    openBrowser: (thread: String?, url: String?) -> Unit,
+    openBrowser: (thread: String?, url: String?, take: Boolean) -> Unit,
     openPlugin: (String) -> Unit,
     openMcp: () -> Unit,
     openDesktop: () -> Unit,
@@ -461,7 +462,7 @@ private fun Conversation(
         value = if (bot != null) ws.instances() else null
     }
     val openComputer: (() -> Unit)? = bot?.takeIf { it.hasBrowser || it.computer != "off" }?.let { b ->
-        { if (opensBrowserDirectly(b, cloudHome, wsConfig.vpsConfigured)) openBrowser(threadId, null) else computerOpen = true }
+        { if (opensBrowserDirectly(b, cloudHome, wsConfig.vpsConfigured)) openBrowser(threadId, null, false) else computerOpen = true }
     }
     var highlighted by remember { mutableStateOf<String?>(null) }
     var pendingSave by remember { mutableStateOf<PendingSave?>(null) }
@@ -648,7 +649,7 @@ private fun Conversation(
                             workspace = ws,
                             botId = bot?.id ?: message.from,
                             threadId = threadId,
-                            onOpenBrowser = if (bot != null || message.from != null) ({ url -> openBrowser(threadId, url) }) else null,
+                            onOpenBrowser = if (bot != null || message.from != null) ({ url -> openBrowser(threadId, url, false) }) else null,
                         )
                         message.secret != null -> SecretCardView(message, message.secret!!, ws, bot?.id ?: message.from, threadId)
                         message.connector != null -> ConnectorCardView(message, message.connector!!, ws, bot?.id ?: message.from, threadId, onManageApp = openPlugin, openMcp = openMcp)
@@ -711,7 +712,7 @@ private fun Conversation(
                                 // isn't this chat's bot. Its browser is the one this conversation's work runs in.
                                 val inBrowser = control.help?.inBrowser != false
                                 when {
-                                    bot != null && helpBotId == bot.id -> if (inBrowser && bot.hasBrowser) openBrowser(threadId, null) else openDesktop()
+                                    bot != null && helpBotId == bot.id -> if (inBrowser && bot.hasBrowser) openBrowser(threadId, null, false) else openDesktop()
                                     else -> openComputer(helpBotId, threadId, inBrowser && helpBot?.hasBrowser == true)
                                 }
                             },
@@ -750,7 +751,7 @@ private fun Conversation(
             androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides peer) {
                 ChatBar(
                     LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
-                    openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = if (ws.isOpenBot && bot != null) ({ openBrowser(threadId, null) }) else openComputer,
+                    openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = if (ws.isOpenBot && bot != null) ({ openBrowser(threadId, null, false) }) else openComputer,
                     openBot = ws.isOpenBot,
                     shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },
                     scrolledUnder = { scrolledUnder },
@@ -821,6 +822,16 @@ private fun Conversation(
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
+            val requests = peer?.browserRequests?.collectAsStateWithLifecycle()?.value.orEmpty()
+            if (ws.isOpenBot && bot != null && (working || requests.any { it.browserOwner() == bot.id })) {
+                Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Button(onClick = { haptic(Haptic.CONFIRM); openBrowser(threadId, null, true) },
+                        Modifier.height(48.dp).testTag("chat.takeControl"), shape = CircleShape,
+                        enabled = peer?.let { "browser-user-control" !in it.absent && "browser-view" !in it.absent } == true) {
+                        Text("Take control", maxLines = 1)
+                    }
+                }
+            }
             SlashCommandPopup(
                 composer = composer, openBot = ws.isOpenBot,
                 onCommand = { name ->
@@ -951,7 +962,7 @@ private fun Conversation(
             )
         }
         selecting?.let { text -> SelectTextPage(text) { selecting = null } }
-        if (computerOpen && bot != null) ComputerSheet(bot, cloudHome, onDismiss = { computerOpen = false }, watchBrowser = { openBrowser(threadId, null) }, watchDesktop = openDesktop)
+        if (computerOpen && bot != null) ComputerSheet(bot, cloudHome, onDismiss = { computerOpen = false }, watchBrowser = { openBrowser(threadId, null, false) }, watchDesktop = openDesktop)
         if (tasksOpen && bot != null) {
             if (ws.isOpenBot) androidx.compose.runtime.key(peer, bot.id) {
                 OpenBotTasks(peer, bot.id) { tasksOpen = false }
