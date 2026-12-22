@@ -9,6 +9,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import bot.openbot.nativeapp.ui.avatar.RoomAvatar
+import bot.openbot.nativeapp.ui.avatar.BloubTileFill
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -249,9 +250,9 @@ private fun PinnedRoomCookie(room: Room, state: WorkspaceState, onClick: () -> U
             .padding(vertical = 6.dp).testTag("tile.room.${room.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(68.dp)) {
-            Box(Modifier.size(68.dp).clip(Cookie9).background(scheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-                RoomAvatar(members, 42.dp, working = room.working)
+        Box(Modifier.size(78.dp)) {
+            Box(Modifier.size(78.dp).clip(Cookie9).background(scheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                RoomAvatar(members, PinnedBotFace, working = room.working)
             }
             val ring = scheme.surfaceContainer
             when {
@@ -348,7 +349,7 @@ private fun RoundSprite(body: String?, color: String?, size: androidx.compose.ui
     val tint = BotColors.of(color)
     val ground = if (dusk.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
     Box(Modifier.size(size).background(ground, CircleShape), contentAlignment = Alignment.Center) {
-        PixelSprite(body, tint, Modifier.size(size * 0.78f), mood)
+        PixelSprite(body, tint, Modifier.size(size * if (body?.startsWith("bloub:") == true) BloubTileFill else .78f), mood)
     }
 }
 
@@ -393,7 +394,7 @@ private fun androidx.compose.foundation.layout.RowScope.BotRowBody(bot: Bot, sta
 private fun androidx.compose.foundation.layout.RowScope.RoomRowBody(room: Room, state: WorkspaceState) {
     val scheme = MaterialTheme.colorScheme
     val members = room.memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
-    RoomAvatar(members, 46.dp, working = room.working)
+    RoomAvatar(members, RowBotFace, working = room.working)
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {
         val at = room.messages?.lastOrNull { !it.hidden }?.at ?: room.createdAt

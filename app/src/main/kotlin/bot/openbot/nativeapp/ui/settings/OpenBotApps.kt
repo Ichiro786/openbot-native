@@ -163,7 +163,10 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
                 }) },Modifier.testTag("plugins.cat.$cat"))
             }
         }
-        LazyColumn(Modifier.testTag("plugins.list")) {
+        LazyColumn(
+            Modifier.weight(1f).testTag("plugins.list"),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        ) {
             if (query.isBlank() && category == "all") {
                 item { SettingRow("Custom MCP servers","Add, test or manage servers",Icons.Rounded.Dns,openMcp) }
                 item { SettingRow("Bot templates & team library",icon = Icons.Rounded.Groups,onClick = openTemplates) }
@@ -172,7 +175,9 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
                 SettingRow(server.name, "MCP · " + if (server.enabled) "Enabled" else "Disabled", Icons.Rounded.Dns,openMcp)
             }
             items(accounts, key = { "connector:$it" }) { id ->
-                SettingRow(connectorLabels.getValue(id),connectors[id]?.label,Icons.Rounded.Link, { openApp("connector:$id") })
+                val name = connectorLabels.getValue(id)
+                SettingRow(name, connectors[id]?.label, onClick = { openApp("connector:$id") },
+                    leading = { BrandLogo("connector:$id", name) })
             }
             if (servers == null) item {
                 SettingRow("Installed plugins unavailable", "Refresh to check server access and installation status.")
@@ -182,9 +187,11 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
             }
             items(matches, key = { it.slug }) { plugin ->
                 val added = plugin in installed
-                SettingRow(plugin.info.string("name"), (if (added) "Installed · " else "") + plugin.info.string("tagline"),
-                    if (added) Icons.Rounded.CheckCircle else Icons.Rounded.Extension, { openApp(plugin.slug) },
-                    (if (reduced) Modifier else Modifier.animateItem()).testTag("plugins.app.${plugin.slug}"))
+                val name = plugin.info.string("name")
+                SettingRow(name, (if (added) "Installed · " else "") + plugin.info.string("tagline"),
+                    onClick = { openApp(plugin.slug) },
+                    modifier = (if (reduced) Modifier else Modifier.animateItem()).testTag("plugins.app.${plugin.slug}"),
+                    leading = { BrandLogo(plugin.slug, name) })
             }
         }
     }
@@ -204,7 +211,11 @@ internal fun OpenBotPluginDetail(page: AppPage, appId: String, openMcp: () -> Un
     }) { (plugin, servers, status) ->
         if (plugin == null) return@AppData Empty("Plugin unavailable", "This listing is unavailable for this workspace.")
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
-            Text(plugin.info.string("name"), style = MaterialTheme.typography.headlineMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                val name = plugin.info.string("name")
+                BrandLogo(plugin.slug, name, 48.dp)
+                Text(name, style = MaterialTheme.typography.headlineMedium)
+            }
             Text("${plugin.info.string("creatorName")} · v${plugin.info.string("version")}", color = MaterialTheme.colorScheme.primary)
             Text(plugin.info.string("description"))
             plugin.apps.forEach { app ->

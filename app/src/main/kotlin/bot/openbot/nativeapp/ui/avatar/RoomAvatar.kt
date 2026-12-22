@@ -44,7 +44,8 @@ fun RoomAvatar(members: List<Bot>, size: Dp, modifier: Modifier = Modifier, name
     val gap = (size.value / 28f).coerceAtLeast(1f).dp
     val divider = if (dusk.dark) Color(0xFF0B0B0C) else Color.White
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.34f)).background(divider).semantics { contentDescription = name },
+        modifier.size(size).clip(RoundedCornerShape(size * if (members.size > 1) .20f else .34f))
+            .background(divider).semantics { contentDescription = name },
     ) {
         val shown = members.take(4)
         val extra = members.size - 3
@@ -54,7 +55,13 @@ fun RoomAvatar(members: List<Bot>, size: Dp, modifier: Modifier = Modifier, name
             val ground = if (dusk.dark) mix(tint, Color(0xFF0B0B0C), 0.26f) else mix(tint, Color.White, 0.18f)
             Box(cell.background(ground), contentAlignment = Alignment.Center) {
                 if (more > 0) Text("+$more", color = tint, fontWeight = FontWeight.Bold, fontSize = (size.value / 5f).sp)
-                else PixelSprite(bot?.body, tint, Modifier.fillMaxSize(0.66f))
+                else PixelSprite(bot?.body, tint, Modifier.fillMaxSize(
+                    when {
+                        bot?.body?.startsWith("bloub:") != true -> .66f
+                        shown.size > 1 -> .80f
+                        else -> BloubTileFill
+                    },
+                ))
             }
         }
         when (shown.size) {

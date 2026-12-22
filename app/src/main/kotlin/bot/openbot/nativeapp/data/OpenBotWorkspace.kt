@@ -498,6 +498,23 @@ internal class OpenBotWorkspace(
             done(accepted)
         }
     }
+
+    fun answerPrompt(bot: String, message: Message, input: Map<String, List<String>>, done: (Boolean) -> Unit) {
+        scope.launch {
+            val accepted = try {
+                val peer = remote()
+                val current = live.sync.state.home().bots.single { it.text("id") == bot }
+                    .objects("messages").single { it.text("id") == message.id }
+                check(current == message.raw)
+                val prompt = checkNotNull(TeamPrompt.from(current["card"] as? JsonObject))
+                peer.http(Routes.PROMPT, checkNotNull(prompt.answer(input)), capabilities)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { false }
+            done(accepted)
+        }
+    }
 }
 
 

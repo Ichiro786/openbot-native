@@ -55,17 +55,18 @@ fun PlushMascot(face: PlushFace, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun PlushMascot(face: PlushFace, modifier: Modifier, body: String?, color: Color, grid: Int, eyes: Color, pose: () -> Pose) {
+internal fun PlushMascot(face: PlushFace, modifier: Modifier, body: String?, color: Color, grid: Int, eyes: Color,
+    preference: Float, pose: () -> Pose) {
     val art = plushArt(LocalResources.current)
     val resources = LocalResources.current
     val bloub = remember(body, color, resources) { Bloub.load(resources, body, color) }
     val filter = remember(body, color) { plushFilter(body, color) }
-    Canvas(modifier) { drawPlush(art, face, filter, grid = grid, eyes = eyes, pose = pose(), bloub = bloub) }
+    Canvas(modifier) { drawPlush(art, face, filter, grid = grid, eyes = eyes, pose = pose(), bloub = bloub, preference = preference) }
 }
 
 internal fun DrawScope.drawPlush(
     art: PlushArt, face: PlushFace, filter: ColorFilter?, side: Float = size.minDimension,
-    grid: Int = 16, eyes: Color = Color.White, pose: Pose = Rest, bloub: Bloub? = null,
+    grid: Int = 16, eyes: Color = Color.White, pose: Pose = Rest, bloub: Bloub? = null, preference: Float = 1f,
 ) {
     val unit = side / grid
     val bounds = IntSize(side.toInt(), side.toInt())
@@ -78,7 +79,7 @@ internal fun DrawScope.drawPlush(
         scale(1f / pose.squash, pose.squash, foot)
     }) {
         if (bloub != null) {
-            bloub.draw(drawContext.canvas.nativeCanvas, side, face, pose, grid, eyeColor)
+            bloub.draw(drawContext.canvas.nativeCanvas, side, face, pose, grid, eyeColor, preference)
         } else {
             drawImage(art.body, dstSize = bounds, alpha = pose.alpha, colorFilter = filter)
             for (i in 0..1) {

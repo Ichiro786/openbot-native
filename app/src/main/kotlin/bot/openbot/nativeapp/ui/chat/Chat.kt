@@ -272,7 +272,9 @@ fun ChatScreen(
         onDispose { ws.leaveChat(threadId) }
     }
     LaunchedEffect(ws, threadId, online) { ws.present(threadId) }
-    val through = if (ws.isOpenBot) messages?.lastOrNull { it.card == null && !it.id.startsWith(Workspace.LOCAL) } else null
+    val through = if (ws.isOpenBot) messages?.lastOrNull {
+        it.card == null && it.kind != "activity" && !it.id.startsWith(Workspace.LOCAL)
+    } else null
     LaunchedEffect(ws, threadId, unread, online, through?.id) {
         if (unread && online && (!ws.isOpenBot || through != null))
             ws.markRead(bot?.id, room?.id, threadId, through?.id, through?.raw?.long("sequence"))
@@ -629,7 +631,9 @@ private fun Conversation(
                                 val priorSteps = entry.steps.dropLast(1)
                                 if (priorSteps.isNotEmpty()) StepsChip(priorSteps, running = false)
                             } else {
-                                StepsChip(entry.steps, running = working && entry === entries.firstOrNull())
+                                StepsChip(entry.steps, running = if (ws.isOpenBot) online && entry.steps.any {
+                                    it.tool?.str("status") == "running"
+                                } else working && entry === entries.firstOrNull())
                             }
                         }
                         message.kind == "compaction" -> CompactionLine(message)

@@ -499,7 +499,15 @@ fun ToolLine(message: Message) {
     Row(Modifier.padding(horizontal = 20.dp, vertical = 2.dp).testTag("tool"), verticalAlignment = Alignment.CenterVertically) {
         Icon(if (failed) Icons.Rounded.ErrorOutline else Icons.Rounded.Build, null, Modifier.size(14.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
-        Text(name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val status = when (tool?.str("status")) {
+            "running" -> "Running"
+            "completed" -> "Completed"
+            "failed" -> "Failed"
+            "stopped" -> "Stopped"
+            else -> null
+        }
+        Text(if (status != null) "$name · $status" else name, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -526,6 +534,10 @@ fun CompactionLine(message: Message) {
 @Composable
 fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: String) {
     val card = message.card ?: return
+    if (workspace.isOpenBot) {
+        val prompt = io.github.ichiro786.openbotnative.data.openbot.TeamPrompt.from(card)
+        if (prompt != null) return OpenBotPromptCard(message, prompt, workspace, botId)
+    }
     val title = card.str("title").orEmpty()
     val subtitle = card.str("subtitle").orEmpty()
     val options = card["options"]?.let { it as? kotlinx.serialization.json.JsonArray }?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()

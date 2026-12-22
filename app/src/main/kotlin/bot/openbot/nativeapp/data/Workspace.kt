@@ -1492,6 +1492,10 @@ class Workspace(
         else if (roomId != null && (message == null || sequence != null)) team { markChannelRead(roomId, sequence) }
     }
 
+    internal fun answerOpenBotPrompt(bot: String, message: Message, input: Map<String, List<String>>, done: (Boolean) -> Unit) {
+        mobile?.answerPrompt(bot, message, input, done) ?: done(false)
+    }
+
     internal fun setAgentHidden(botId: String, hidden: Boolean) { mobile?.setArchived(botId, hidden) }
 
     internal fun markUnreadFrom(botId: String, message: String) = team { unreadFrom(botId, message) }

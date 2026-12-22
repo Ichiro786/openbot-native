@@ -166,8 +166,9 @@ fun PixelSprite(body: String?, color: Color, modifier: Modifier = Modifier, mood
     val frame = spriteClock(shown, still)
     if (shown == Mood.Happy) LaunchedEffect(Unit) { delay(FrameMs * (HappyFrames + 1)); celebrating = false }
     val tint = if (body?.startsWith("bloub:") == true) color else remember(prefs, color) { prefs.rgb()?.let { Color(it or 0xff000000.toInt()) } ?: color }
-    val scaled = if (prefs.size == 100) modifier else modifier.scale(prefs.size / 100f)
-    PlushMascot(shown.face, scaled, body, tint, grid, eyes) {
+    val bloub = body?.startsWith("bloub:") == true
+    val scaled = if (bloub || prefs.size == 100) modifier else modifier.scale(prefs.size / 100f)
+    PlushMascot(shown.face, scaled, body, tint, grid, eyes, prefs.size / 100f) {
         pose(shown, if (still) 0 else frame.intValue, grid)
     }
 }
@@ -250,6 +251,6 @@ fun BotAvatar(name: String, body: String?, color: String?, size: Dp, modifier: M
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
-        PixelSprite(body, tint, Modifier.size(size * 0.66f), mood)
+        PixelSprite(body, tint, Modifier.size(size * if (body?.startsWith("bloub:") == true) BloubTileFill else .66f), mood)
     }
 }

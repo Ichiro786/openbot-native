@@ -6,6 +6,7 @@ on:
 
 jobs:
   build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +50,7 @@ jobs:
           esac
 
       # Release: R8 full mode, resource shrinking, baseline profile, arm64-v8a only, not debuggable.
-      # Signed with the repository's release key when its secrets are set; never with a committed or generated key.
+      # Dispatches require the repository's release key.
       - name: Decode release key
         id: key
         if: github.event_name == 'workflow_dispatch'
@@ -64,8 +65,8 @@ jobs:
             echo "OPENBOT_NATIVE_ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No release signing secrets (OPENBOT_NATIVE_ANDROID_KEYSTORE_BASE64, OPENBOT_NATIVE_ANDROID_KEYSTORE_PASSWORD, OPENBOT_NATIVE_ANDROID_KEY_ALIAS, OPENBOT_NATIVE_ANDROID_KEY_PASSWORD): the release APK is unsigned and must be signed before it installs."
+            echo "::error::Release signing secrets are incomplete."
+            exit 1
           fi
       - name: Build signed release APK (arm64-v8a only)
         if: github.event_name == 'workflow_dispatch'
@@ -79,11 +80,7 @@ jobs:
           mkdir -p dist
           for abi in arm64-v8a; do
             ./gradlew :app:assembleRelease -PopenbotNativeReleaseAbi="$abi"
-            if [ "${{ steps.key.outputs.signed }}" = true ]; then
-              cp app/build/outputs/apk/release/app-release.apk "dist/OpenBotNative-$version-release-$abi.apk"
-            else
-              cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/OpenBotNative-$version-release-$abi-UNSIGNED.apk"
-            fi
+            cp app/build/outputs/apk/release/app-release.apk "dist/OpenBotNative-$version-release-$abi.apk"
           done
       - name: Check release APKs
         id: apk
@@ -91,14 +88,10 @@ jobs:
         run: |
           set -o pipefail
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          if [ "${{ steps.key.outputs.signed }}" = true ]; then name=OpenBotNative-release-apks
-          else name=OpenBotNative-release-apks-UNSIGNED; fi
           for abi in arm64-v8a; do
-            apk=$(ls dist/OpenBotNative-*-release-$abi*.apk)
+            apk=$(ls dist/OpenBotNative-*-release-$abi.apk)
             test -f "$apk"
-            if [ "${{ steps.key.outputs.signed }}" = true ]; then
-              "$tools/apksigner" verify --print-certs "$apk" | grep -v -i "sha-1"
-            fi
+            "$tools/apksigner" verify --print-certs "$apk" | grep -v -i "sha-1"
             # WebRTC loads this private method by name in JNI_OnLoad, before any sync frames.
             "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code --class org.jni_zero.JniZero --method 'init()[Ljava/lang/Object;' "$apk" >/dev/null
             badging=$("$tools/aapt2" dump badging "$apk")
@@ -115,16 +108,11 @@ jobs:
           done
           (cd dist && sha256sum *.apk > SHA256SUMS)
           echo "path=dist/" >> "$GITHUB_OUTPUT"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          if [ "${{ steps.key.outputs.signed }}" = true ]; then
-            echo "- Signed with the repository's release key." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- **Unsigned**: no release signing secrets are set." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "- Signed with the repository's release key." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: ${{ steps.apk.outputs.name }}
+          name: OpenBotNative-release-apks
           path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
       - name: Remove release key
