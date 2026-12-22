@@ -497,7 +497,11 @@ fun ToolLine(message: Message) {
     val tool = message.tool
     val name = tool?.str("spoken") ?: tool?.str("summary") ?: tool?.str("name") ?: "Used a tool"
     val failed = tool?.bool("ok") == false
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 2.dp).testTag("tool"), verticalAlignment = Alignment.CenterVertically) {
+    val routine = name.contains("routine", ignoreCase = true) || tool?.str("kind") == "routine"
+    Row(Modifier.padding(horizontal = 20.dp, vertical = if (routine) 6.dp else 2.dp)
+        .then(if (routine) Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 10.dp) else Modifier)
+        .testTag(if (routine) "routine.card" else "tool"), verticalAlignment = Alignment.CenterVertically) {
         Icon(if (failed) Icons.Rounded.ErrorOutline else Icons.Rounded.Build, null, Modifier.size(14.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         val status = when (tool?.str("status")) {
@@ -507,7 +511,10 @@ fun ToolLine(message: Message) {
             "stopped" -> "Stopped"
             else -> null
         }
-        Text(if (status != null) "$name · $status" else name, style = MaterialTheme.typography.bodySmall,
+        val reason = listOf("stopReason", "stoppedReason", "finishReason", "reason").firstNotNullOfOrNull { tool?.str(it) }
+            ?: listOf("stopReason", "stoppedReason", "finishReason").firstNotNullOfOrNull { message.raw.str(it) }
+        Text(listOfNotNull(name, status, reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -84,7 +84,7 @@ Device verification remains open for the three Home presets, predictive back and
 
 ## rc6 agent-user interaction audit
 
-The [OpenBot v0.94.0 release](https://github.com/openbot-hub/openbot/releases/tag/v0.94.0) is pinned at `f919452356f475f61dc656ddf32f3c266c19e20e` with mobile 1.4.18 and Team protocol 10. The paired GCP host remains on v0.92.0. Native uses the existing Team sync logs, runtime snapshots, and authenticated request routes available in both tags. This audit compares the tagged desktop and mobile sources and does not represent live verification against v0.94.0.
+The [OpenBot v0.94.0 release](https://github.com/openbot-hub/openbot/releases/tag/v0.94.0) is pinned at `f919452356f475f61dc656ddf32f3c266c19e20e` with mobile 1.4.18 and Team protocol 10. The paired GCP host was updated to v0.94.0 on 2026-12-22 (rc10). Native uses the existing Team sync logs, runtime snapshots, and authenticated request routes available in both tags. This audit compares the tagged desktop and mobile sources and does not represent live verification against v0.94.0.
 
 The official desktop uses renderer IPC and remote Team routes. Official mobile uses the Team client. Neither tagged client, the host contracts, nor the dependency manifests use the [AG-UI wire protocol](https://docs.ag-ui.com/concepts/events). The matrix includes the standard event families and the corresponding OpenBot behavior. Adding a separate AG-UI event endpoint would require a host contract.
 
@@ -441,3 +441,12 @@ OpenBot `packages/brand/src/bloub-avatar.ts`, `packages/ui/src/plush-loader.tsx`
 | body-lilac.webp | c8dd92ac9d2093d29a108950be49de4db8f0f2d19218845e8ae5d28fe048aada |
 | eye-left.webp | 5e5427e22f6120bc21946503c48e65fa42fc79403167ba90920d75f3b89b1aa7 |
 | eye-right.webp | c29bd06004368a5b3e5843a00add23069e3d4aa1fa0859291b2ae02ca2437db9 |
+
+
+## rc10 (2026-12-22)
+
+- New bot: avatar hero first, name, role, then M3E cards for shape/eyes rails, Fluffy/Flat segmented control, colour grid with custom-colour + circle (no Automatic button; re-tapping the chosen colour returns to hidden automatic), tonal palette, default provider.
+- Bot profile scroll decluttered: inset M3E rows, Chief/export moved to Actions, photo/save-look full-width pills; hero top preserved.
+- Protected vault cards: strict trusted vault forms now submit in-app via the host admin vault route only (secrets never in chat/prompt answers); other protected requests state host-only honestly.
+- v0.94/Android 1.4.18: default assistant role and Back setting already present (wording aligned to sidebar/Agents), experimental email Sent recipients, NEW divider + jump-to-unread chip, compact routine rows, stopped/failed reason when host supplies it, question-card Other label, history search newest match first, joined-server peers already independent.
+- Deferred/device-verify: live voice reading waiting question, routine schedule speed (host-side), exact Sent recipient field on live v0.94 host, Firebase push, protected-card live save on device.

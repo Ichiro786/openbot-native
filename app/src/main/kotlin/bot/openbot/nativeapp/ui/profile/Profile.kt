@@ -481,34 +481,12 @@ private fun OpenBotProfile(
         }
     }
 
-    val prefs = LocalContext.current.widgets()
-    val key = "chief:${ws.saved.place.id}"
-    var chief by remember(key, bot.id) { mutableStateOf(prefs.getString(key, null) == bot.id) }
-    SettingRow(if (chief) "Remove phone Chief of Staff" else "Make phone Chief of Staff",
-        "Open this bot from Android Assistant on this server. No server permissions change.", onClick = {
-            chief = !chief
-            prefs.edit().putString(key, bot.id.takeIf { chief }).apply()
-        })
-    val version = remember(bot.avatarUrl) {
-        runCatching { bot.avatarUrl?.let { android.net.Uri.parse(it).getQueryParameter("v") } }.getOrNull()
-    }
-    val current = peer
-    if (online && version != null && current != null)
-        SaveDocument("${bot.name}-avatar", "Download photo") { current.download(bot.id, version) }
-    SaveDocument("${bot.name}.json", "Export profile preset") {
-        buildJsonObject {
-            put("name", bot.name)
-            put("title", bot.title)
-            put("description", bot.description)
-            put("color", bot.color)
-        }.toString().toByteArray()
-    }
     SectionLabel("Profile")
     if (android.os.Build.VERSION.SDK_INT >= 28) {
         val context = LocalContext.current
         var selected by remember(bot.id, peer) { mutableStateOf<android.net.Uri?>(null) }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { selected = it }
-        FilledTonalButton(enabled = online && !busy, onClick = {
+        FilledTonalButton(enabled = online && !busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(52.dp), onClick = {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }) { Text("Choose bot photo") }
         selected?.let { uri ->
@@ -559,7 +537,7 @@ private fun OpenBotProfile(
                     save { checkNotNull(peer).editors().edit(bot.id, Identity(bot.name, bot.title, bot.description), look, original) }
                 },
                 enabled = online && !busy,
-                modifier = Modifier.padding(horizontal = 20.dp).testTag("profile.look.save"),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(52.dp).testTag("profile.look.save"),
             ) { Text("Save look") }
         }
     }
@@ -573,6 +551,28 @@ private fun OpenBotProfile(
     if (tasks) OpenBotTasks(peer, bot.id) { tasks = false }
 
     SectionLabel("Actions")
+    val prefs = LocalContext.current.widgets()
+    val key = "chief:${ws.saved.place.id}"
+    var chief by remember(key, bot.id) { mutableStateOf(prefs.getString(key, null) == bot.id) }
+    SettingRow(if (chief) "Remove phone Chief of Staff" else "Make phone Chief of Staff",
+        "Open this bot from Android Assistant on this server. No server permissions change.", onClick = {
+            chief = !chief
+            prefs.edit().putString(key, bot.id.takeIf { chief }).apply()
+        })
+    val version = remember(bot.avatarUrl) {
+        runCatching { bot.avatarUrl?.let { android.net.Uri.parse(it).getQueryParameter("v") } }.getOrNull()
+    }
+    val current = peer
+    if (online && version != null && current != null)
+        SaveDocument("${bot.name}-avatar", "Download photo") { current.download(bot.id, version) }
+    SaveDocument("${bot.name}.json", "Export profile preset") {
+        buildJsonObject {
+            put("name", bot.name)
+            put("title", bot.title)
+            put("description", bot.description)
+            put("color", bot.color)
+        }.toString().toByteArray()
+    }
     AgentRow("Duplicate bot", "Copy its profile and settings", Icons.Rounded.ContentCopy, "profile.action.duplicate") {
         save { duplicated(checkNotNull(peer).editors().duplicate(bot.id, duplicateOperation).string("id")) }
     }
@@ -601,9 +601,9 @@ private fun ProfileFields(bot: Bot, openBot: Boolean = false, enabled: Boolean =
     var description by rememberSaveable(bot.id, bot.description) { mutableStateOf(bot.description) }
     val changed = name.trim() != bot.name || title.trim() != bot.title || description != bot.description
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(name, { name = it.take(if (openBot) 80 else 100) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(18.dp), isError = name.isBlank())
-        OutlinedTextField(title, { title = it.take(if (openBot) 120 else 200) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(18.dp))
-        OutlinedTextField(description, { description = it.take(if (openBot) 2000 else 4000) }, Modifier.fillMaxWidth(), label = { Text("About") }, minLines = 2, maxLines = 6, shape = RoundedCornerShape(18.dp))
+        OutlinedTextField(name, { name = it.take(if (openBot) 80 else 100) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(24.dp), isError = name.isBlank())
+        OutlinedTextField(title, { title = it.take(if (openBot) 120 else 200) }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true, shape = RoundedCornerShape(24.dp))
+        OutlinedTextField(description, { description = it.take(if (openBot) 2000 else 4000) }, Modifier.fillMaxWidth(), label = { Text("About") }, minLines = 2, maxLines = 6, shape = RoundedCornerShape(24.dp))
         if (changed) Button(onClick = { save(name.trim(), title.trim(), description) }, enabled = enabled && name.isNotBlank(), modifier = Modifier.align(Alignment.End)) { Text("Save") }
     }
 }
@@ -626,7 +626,7 @@ fun CreateBotScreen(model: AppModel, onBack: () -> Unit, created: (String) -> Un
         }
         OutlinedTextField(
             name, { name = it.take(100) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("create.name"),
-            label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(18.dp),
+            label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(24.dp),
         )
         SectionLabel("Colour")
         ColorChoices(color) { color = it }

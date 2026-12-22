@@ -271,7 +271,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
                 else -> pushState[server] ?: "Waiting for push support"
             }, Icons.Rounded.Notifications, "teamPush"))
             add(Entry("Notifications", "Notification previews", if (DevicePush.privacyLock) "Hidden by app lock" else if (preview) "When unlocked" else "Hidden", Icons.Rounded.Notifications, "teamPreview"))
-            add(Entry("Appearance", "Chat Back button", if (backHome) "Go to Bots" else "Previous screen", Icons.Rounded.Tune, "backHome"))
+            add(Entry("Appearance", "Back button", if (backHome) "Return to Agents" else "Open sidebar / previous screen", Icons.Rounded.Tune, "backHome"))
             if (Build.VERSION.SDK_INT >= 29 && context.getSystemService(android.app.role.RoleManager::class.java)
                     .isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT))
                 add(Entry("Bots & AI", "Default assistant", "Choose OpenBot in Android", Icons.Rounded.Tune, "assistant"))

@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -616,7 +617,7 @@ private fun Conversation(
                     if (unreadDividerId != null && message.id == unreadDividerId) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                            Text("  Unread messages  ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("  NEW  ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                             HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
                         }
                     }
@@ -808,10 +809,16 @@ private fun Conversation(
 
         val away by remember { derivedStateOf { list.firstVisibleItemIndex > 3 } }
         AnimatedVisibility(
-            away, Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { composerHeight.toDp() } + 8.dp),
+            away || unreadDividerId != null, Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { composerHeight.toDp() } + 8.dp),
             enter = if (still) EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.6f), exit = if (still) ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),
         ) {
-            GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Jump to latest", { pinnedToLatest = true; scope.launch { scrollToLatest() } }, size = 48)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                unreadDividerId?.let { id ->
+                    AssistChip(onClick = { focus = id to (focus?.second ?: 0) + 1 },
+                        label = { Text("NEW") }, modifier = Modifier.testTag("chat.jumpUnread"))
+                }
+                if (away) GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Jump to latest", { pinnedToLatest = true; scope.launch { scrollToLatest() } }, size = 48)
+            }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
             SlashCommandPopup(

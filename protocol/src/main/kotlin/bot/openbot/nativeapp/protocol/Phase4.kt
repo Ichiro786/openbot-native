@@ -193,7 +193,7 @@ object ChatSearch {
     fun findMatches(messages: List<Message>, query: String): List<String> {
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) return emptyList()
-        return messages.filter { !it.hidden && it.text.lowercase().contains(needle) }.map { it.id }
+        return messages.filter { !it.hidden && it.text.lowercase().contains(needle) }.map { it.id }.asReversed()
     }
 
     /** Returns the first message ID after [lastReadMessageId] to anchor an "Unread messages" divider, or null. */

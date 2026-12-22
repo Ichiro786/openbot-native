@@ -43,11 +43,22 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
         editedPreview?.takeIf { it.isNotBlank() && it != prompt.preview }?.let { map["_preview"] = listOf(it) }
         return map
     }
-    fun canSubmit(action: String?) = canEdit && prompt.answer(answersWith(action)) != null
+    val vaultValues = inputs.mapValues { it.value.firstOrNull().orEmpty() }
+        .filterKeys { id -> prompt.fields.any { it.id == id } }
+    fun canSubmit(action: String?) = canEdit && if (prompt.vaultKind != null)
+        prompt.fields.filter { it.required }.all { !vaultValues[it.id].isNullOrBlank() }
+        else prompt.answer(answersWith(action)) != null
     fun submit(action: String? = null) {
         if (!canSubmit(action)) return
         pending = true
         failed = false
+        if (prompt.vaultKind != null) {
+            workspace.saveVaultItem(prompt.vaultKind, vaultValues) { accepted ->
+                pending = false; sent = accepted; failed = !accepted
+                if (accepted) inputs.clear()
+            }
+            return
+        }
         workspace.answerOpenBotPrompt(checkNotNull(bot), message, answersWith(action)) { accepted ->
             pending = false
             sent = accepted
@@ -130,7 +141,7 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                     if (field.allowText) OutlinedTextField(
                         value = selected.firstOrNull()?.takeUnless { it in field.options }.orEmpty(),
                         onValueChange = { if (it.isBlank()) inputs.remove(field.id) else inputs[field.id] = listOf(it) },
-                        label = { Text(if (field.options.isEmpty()) "Answer" else "Other answer") },
+                        label = { Text(if (field.options.isEmpty()) field.title.ifBlank { "Answer" } else "Other") },
                         enabled = canEdit, modifier = Modifier.fillMaxWidth(), maxLines = if (field.secret) 1 else 4,
                         visualTransformation = if (field.secret) PasswordVisualTransformation() else VisualTransformation.None,
                         keyboardOptions = if (field.secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
@@ -139,11 +150,11 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
             }
             when {
                 pending -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                sent || prompt.status == "answered" -> Text("Answered")
+                sent || prompt.status == "answered" -> Text(if (prompt.vaultKind != null) "Saved in the host vault" else "Answered")
                 prompt.status == "expired" -> Text("This request expired")
                 prompt.status == "closed" -> Text("This request closed")
                 !online -> Text("Reconnect to respond")
-                !prompt.canAnswer || bot == null -> Text("This request needs an active turn and supported controls")
+                !prompt.canAnswer || bot == null -> Text(if (prompt.fields.any { it.secret }) "Complete this protected request on the host. Nothing was sent in chat." else "This request needs an active turn and supported controls")
                 else -> {
                     if (failed) Text("Couldn’t send your response. Try again.", color = MaterialTheme.colorScheme.error)
                     if (actionField != null) {
@@ -170,7 +181,7 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                         }
                     } else {
                         Button({ submit() }, enabled = canSubmit(null),
-                            modifier = Modifier.testTag("chat.openbot.prompt.submit")) { Text("Send response") }
+                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("chat.openbot.prompt.submit")) { Text(if (prompt.vaultKind != null) "Save to host vault" else "Send response") }
                     }
                 }
             }
