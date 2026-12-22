@@ -70,11 +70,18 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
                 if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
                 val prompt = (outer["questionPrompt"] as? JsonObject)
                     ?.takeIf { outer.text("author") in setOf("agent", "assistant", "system") }
+                val surface = if (outer.text("author") in setOf("assistant", "agent", "system") &&
+                    (prompt != null || outer.visibleChatMessage() || outer.text("itemType") == "custom"))
+                    outer.surfaceEvents()?.let(::a2ui) else null
+                if (prompt == null && surface != null) {
+                    val card = buildJsonObject { put("kind", "a2ui"); put("surface", surface) }
+                    add(promptRow("surface:${row.key}", turn, outer.text("createdAt").millis(), card))
+                }
                 if (prompt != null) {
                     val id = (prompt["requestId"] as? JsonPrimitive)?.also(seenPrompts::add)
                     val isActive = turn != null && (turn == active ||
                         pending.any { it["requestId"] == id && it.text("turnId") == turn })
-                    TeamPrompt.project(prompt, outer["uiBlock"] as? JsonObject, isActive)?.let { card ->
+                    TeamPrompt.project(prompt, outer["uiBlock"] as? JsonObject, isActive, surface)?.let { card ->
                         add(promptRow(row.key, turn, outer.text("createdAt").millis(), card))
                     }
                     continue

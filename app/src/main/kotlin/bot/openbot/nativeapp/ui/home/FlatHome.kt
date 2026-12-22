@@ -118,13 +118,14 @@ fun FlatHeader(
     addPlace: () -> Unit,
     openSettings: () -> Unit,
     createBot: () -> Unit,
+    title: (@Composable () -> Unit)? = null,
 ) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
         HomeTopRow(
             if (style == FlatStyle.Ink) HeaderLook.Glass else HeaderLook.Solid,
             label, link, places, active, photo, Icons.Rounded.Person, switchTo, addPlace, openSettings, createBot,
         )
-        if (style == FlatStyle.Pixel) {
+        if (title != null) title() else if (style == FlatStyle.Pixel) {
             Text("Your bots", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 4.dp))
         }
     }

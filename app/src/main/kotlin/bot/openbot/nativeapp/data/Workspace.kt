@@ -1038,7 +1038,7 @@ class Workspace(
     suspend fun askAndWait(botId: String, text: String, timeoutMs: Long = 180_000): String {
         val start = _state.value.bots.firstOrNull { it.id == botId } ?: throw IllegalStateException("That bot is gone")
         val threadId = start.threadId
-        if (start.messages == null) loadThread(botId, threadId)
+        if (isOpenBot || start.messages == null) loadThread(botId, threadId)
         val sendId = UUID.randomUUID().toString()
         send(botId, null, threadId, text, sendId = sendId)
         val settled = kotlinx.coroutines.withTimeout(timeoutMs) {
@@ -1073,8 +1073,18 @@ class Workspace(
         mobileReport = scope.launch { runCatching { linked.mobilePresence(away, viewedThread) } }
     }
 
-    fun leaveChat(threadId: String) {
-        if (viewedThread == threadId) present()
+    // During navigation the outgoing chat and the incoming call can own the same subscription.
+    private val viewers = mutableMapOf<String, Int>()
+    fun viewChat(threadId: String): () -> Unit {
+        viewers[threadId] = (viewers[threadId] ?: 0) + 1
+        present(threadId)
+        return {
+            val remaining = viewers.getValue(threadId) - 1
+            if (remaining > 0) viewers[threadId] = remaining else {
+                viewers.remove(threadId)
+                if (viewedThread == threadId) present()
+            }
+        }
     }
 
     fun away() = reportPresence(true)

@@ -12,6 +12,7 @@ private const val KEPT = "model-visibility-kept-v1"
 private const val CUSTOM_MODELS = "custom-provider-model-settings-v1"
 private const val CUSTOM_HARNESS = "custom-provider-harness-choice-v1"
 private val baseline = setOf(AGENT_COLORS, CUSTOM_HARNESS,
+    "agent-memories-v1", "agent-builtin-memory-v1", "context-reset-v1", "mcp-access-v1",
     "agent-create-model", "agent-create-operation-v1", "agent-pending-runtime-v1", "agent-instructions-v1",
     "agent-backup-models-v1", "agent-publish-v1", "agent-install-v1", "channel-chats-v1", "channel-delete-v1",
     "agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1",
@@ -108,6 +109,17 @@ internal class Editors private constructor(
     }
 
     // apps/mobile/src/features/workspace/context/mobile-workspace-context.tsx and model/workspace-records.ts.
+    suspend fun uploadPhoto(id: String, jpeg: ByteArray) {
+        val route = Route("PUT", "/v1/agents/${segment(id)}/avatar")
+        authorize()
+        if (!active()) throw RpcFailure.Unsupported()
+        val transfer = rpc.avatarTransfer(jpeg)
+        if (!active()) throw RpcFailure.Unsupported()
+        rpc.http(route, JsonNull, capabilities, transfer = transfer to "image/jpeg").obj().checked(id).string("avatarUrl")
+        if (!active()) throw RpcFailure.Unsupported()
+        changed()
+    }
+
     suspend fun agents() = call(Routes.AGENTS).rows().onEach { it.checked().string("name") }
     suspend fun models(): List<ModelChoice> {
         val models = call(Route("GET", "/v1/agents/models")).rows()
@@ -407,4 +419,70 @@ internal suspend fun Editors.setAgentVoice(id: String, voice: String?) {
     post("agent-voices-v1", "agent-voices/set", buildJsonObject {
         putJsonArray("agents") { addJsonObject { put("agentId", segment(id)); put("live", voice) } }
     }, write = true).obj().rows("agents")
+}
+
+internal suspend fun Editors.agentSetting(id: String, key: String, value: JsonPrimitive) {
+    val host = key in setOf("computerUse", "allowAutomation")
+    require(if (key == "access") value.isString && value.content in setOf("workspace", "full")
+        else (host || key == "autoApprove") && !value.isString && value.booleanOrNull != null)
+    val result = post(if (host) "agent-host-settings-v1" else "agent-admin-v1",
+        if (host) "admin/agents/host-settings/update" else "admin/agents/settings/update",
+        buildJsonObject { put("agentId", segment(id)); put(key, value) }, write = true)
+    if (result.obj()[key] != value) malformed()
+}
+
+internal suspend fun Editors.editMemory(id: String, memory: String, text: String) {
+    require(text.isNotBlank() && text.length <= 500)
+    call(Route("PATCH", "/v1/agents/${segment(id)}/memories/${segment(memory)}"),
+        buildJsonObject { put("text", text) }, write = true).obj().checked(memory).checked(id, "agentId")
+}
+
+internal suspend fun Editors.selections(id: String): Map<String, JsonObject> {
+    val result = mutableMapOf<String, JsonObject>()
+    val cursors = mutableSetOf<String?>()
+    var after: String? = null
+    do {
+        if (!cursors.add(after) || cursors.size > 100) malformed()
+        val page = post("agent-memories-v1", "agent-memories/selection", buildJsonObject {
+            put("agentId", segment(id)); put("after", after)
+        }).obj().checked(id, "agentId")
+        for (row in page.rows("selections")) {
+            row.count("revision")
+            row.flag("userControlled")
+            if (row.string("inclusion") !in setOf("essential", "searchable")) malformed()
+            result[row.string("memoryId")] = row
+        }
+        after = page.text("nextCursor")
+    } while (after != null)
+    return result
+}
+
+internal suspend fun Editors.inclusion(id: String, memory: String, revision: Long, inclusion: String) {
+    require(revision >= 0 && inclusion in setOf("essential", "searchable", "automatic"))
+    post("agent-memories-v1", "agent-memories/inclusion", buildJsonObject {
+        put("agentId", segment(id))
+        putJsonArray("changes") {
+            addJsonObject {
+                put("memoryId", segment(memory))
+                put("expectedRevision", revision)
+                put("inclusion", inclusion)
+            }
+        }
+    }, write = true)
+}
+
+internal suspend fun Editors.grant(server: String, revision: Long, access: JsonObject, agent: String, allow: Boolean) {
+    val ids = access.getValue("agents").jsonArray
+    val bot = JsonPrimitive(segment(agent))
+    require(revision >= 0 && (bot in ids) != allow)
+    val next = JsonArray(if (allow) ids + bot else ids - bot)
+    post("mcp-access-v1", "mcp-access/set", buildJsonObject {
+        put("revision", revision)
+        put("mcpServerId", segment(server))
+        put("access", JsonObject(access + ("agents" to next)))
+    }, write = true).obj().count("revision")
+}
+
+internal suspend fun Editors.clearContext(id: String) {
+    post("context-reset-v1", "agent-context/clear", ref("agentId", id), write = true)
 }

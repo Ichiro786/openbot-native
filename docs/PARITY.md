@@ -9,6 +9,39 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc7
+
+This section supersedes older rows for the features below. The default version code is 10102 plus the CI run number. The app still speaks Team protocol 10. No AG-UI client or new host event subscription was added.
+
+### Home
+
+- OpenBot Home keeps the account and New bot actions above the title. Tap, hold or drag the title up to browse Marketplace, then Artifacts. A longer drag can traverse both stops. Drag down to move back one stop or use the chevrons and accessibility actions. System back from either browse page targets Bots, including a predictive preview. The existing pinned row, bot bounds, chat return animation, swipe actions and press-position menus remain in place.
+- Marketplace highlights and category lists use the selected account’s public skill, bot and plugin catalogs, the workspace’s available connector definitions and the app’s bundled Ready Bots templates. Apps and connectors use bundled artwork when available. Open a listing for the existing install sheet, a connector or app for setup, or a template to create a bot. The public catalog reads carry no Team credentials. Shared templates remain link-only in Settings. Local search covers loaded items, including the first 50 skills and bot listings per category. The existing Templates browser handles additional pages. Highlights use a separate horizontal row with the wide card dimensions, without the bot carousel’s parallax or row registration.
+- Artifacts combines named attachments in loaded direct and room transcripts with Team storage usage when the current user can read it. The grid shows names, types and sources. Images, other generated files and remaining files have separate filters. Library administration stays in the existing library screen. No binary downloads, image thumbnails, per-tile viewer or exhaustive historical scan. Storage may be partial or admin-only. The bottom search stays in the same area, using the original chat search on Bots and inline filtering on browse pages.
+
+### Native surfaces in direct chats
+
+The renderer supports a bounded subset of the [A2UI 1.0 message format](https://a2ui.org/specification/v1.0-a2ui/). A Team message can carry a self-contained surface in `uiBlock.spec.a2ui`, a spec of type `a2ui` with `messages`, or `customEvent` with name `a2ui` and a structured `value`. These are extension inputs tested with fixtures. The audited Team hosts use their own UI blocks and are not known to emit these extensions.
+
+- One surface per payload, rooted at `root`. Inline components and model, component replacement by ID, object-path updates and scalar bindings via `@path` or `path` are supported. Limits include 64 events, 64 components, 65,536 serialized characters and ten levels below the root.
+- Native Card, Row, Column, Text, Badge, Button and Form containers plus local Progress and Chart components for normalized numbers. A Form uses the associated Team questions for inputs. Only a submit event can enable a surface button. The app labels the action and validates the active prompt, current message and answers before sending to `/v1/prompts/respond`. Standalone surfaces have no write authority. Protected prompts retain the existing restrictions.
+- No HTML execution, remote catalogs, functions, arbitrary callbacks, model writes from controls, cross-message surface state or delete events. Malformed or unsupported surfaces do not render. Standard Team text and question handling remain available. Live cards stay out of the saved transcript.
+
+### Gemini calls
+
+Settings → Voice calls and direct chat or profile → Call expose the inherited phone-side Gemini Live implementation. A masked dialog checks the user’s key with Google and offers supported live models and voices. The app stores the key in its Android Keystore-backed vault and supports replacement and removal. The setting is phone-wide. The key goes to Google in a request header. Microphone audio, the bot name and spoken exchanges including bot responses go to Google. Tool requests go to the current bot’s Team chat and may persist there.
+
+The source includes the WebSocket setup, PCM recording and playback, permission prompts, foreground service, mute, speaker, end, interruptions, transcript, avatar and speaking state. This is separate from host-managed voice sessions and the server’s preferred voice. No real-key call, device audio routing, background or reconnect test has been performed for rc7.
+
+### Bot management
+
+- Server editors recheck admin status for writes. Access, unlocked automatic approvals, computer use and automation use the Team settings routes. Manual memory edits use PATCH. Built-in memory and per-record essential, searchable and automatic inclusion use the respective settings and revision-checked inclusion endpoints.
+- MCP grants modify explicit agent lists and retain role and everyone levels and the server revision. All-agent policies are displayed without converting them to lists that would exclude future bots. More approval scopes and approval types remain open. Native retains deny and the existing restricted allow-once path.
+- Clear working context calls the Team context reset route. It preserves conversation history. No bulk conversation erasure, Chief of Staff assignment or Dusk preset export. Publishing OpenBot templates remains separate.
+- Android 9 and later can pick a bot photo in Profile, confirm and upload a resized JPEG via Team file transfer and the agent avatar PUT route. Downloading the resulting host photo and replacing the local Bloub renderer, removal and Android 8 support are open.
+
+Device verification remains open for the three Home presets, predictive back and cancellation, finger tracking, touch targets, font scaling, accessibility and the protected bot interactions. Live server permissions, installs, admin edits, photo transfer and call handoff also need end-to-end checks.
+
 ## rc6 agent-user interaction audit
 
 The [OpenBot v0.94.0 release](https://github.com/openbot-hub/openbot/releases/tag/v0.94.0) is pinned at `f919452356f475f61dc656ddf32f3c266c19e20e` with mobile 1.4.18 and Team protocol 10. The paired GCP host remains on v0.92.0. Native uses the existing Team sync logs, runtime snapshots, and authenticated request routes available in both tags. This audit compares the tagged desktop and mobile sources and does not represent live verification against v0.94.0.

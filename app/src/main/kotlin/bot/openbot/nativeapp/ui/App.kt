@@ -635,6 +635,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 openBot = { anchors.target(chatBoundsKey(it, null)); nav.navigate(Routes.chat(it)) },
                 openRoom = { anchors.target(chatBoundsKey(null, it)); nav.navigate(Routes.room(it)) },
                 openSearch = { nav.navigate(Routes.SEARCH) },
+                browse = { nav.navigate(it) },
                 openSettings = { nav.navigate(Routes.SETTINGS) },
                 createBot = { nav.navigate(Routes.CREATE) },
                 addPlace = { nav.navigate(Routes.PAIR) },

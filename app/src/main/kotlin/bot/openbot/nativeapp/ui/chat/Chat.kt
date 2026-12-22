@@ -269,7 +269,8 @@ fun ChatScreen(
     }
     val unread = bot?.unread ?: room?.unread ?: false
     androidx.compose.runtime.DisposableEffect(ws, threadId) {
-        onDispose { ws.leaveChat(threadId) }
+        val leave = ws.viewChat(threadId)
+        onDispose { leave() }
     }
     LaunchedEffect(ws, threadId, online) { ws.present(threadId) }
     val through = if (ws.isOpenBot) messages?.lastOrNull {
@@ -836,7 +837,7 @@ private fun Conversation(
                 model = bot?.model,
                 instances = instances,
                 onModel = if (bot != null) ({ modelOpen = true }) else null,
-                onCall = if (!ws.isOpenBot && bot != null && voiceReady) ({ openCall(threadId) }) else null,
+                onCall = if (bot != null && (ws.isOpenBot || voiceReady)) ({ openCall(threadId) }) else null,
                 messages = messages,
                 referencesOffered = wsConfig.referencesOffered,
                 referencesFiles = wsConfig.referencesFiles,

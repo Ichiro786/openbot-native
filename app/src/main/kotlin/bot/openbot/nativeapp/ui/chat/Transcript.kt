@@ -172,6 +172,7 @@ import bot.openbot.nativeapp.ui.theme.DuskType
 import bot.openbot.nativeapp.ui.theme.LocalDusk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
@@ -535,6 +536,11 @@ fun CompactionLine(message: Message) {
 fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: String) {
     val card = message.card ?: return
     if (workspace.isOpenBot) {
+        if (card.str("kind") == "a2ui") {
+            val root = card["surface"] as? JsonObject
+            if (root != null) A2uiCard(root)
+            return
+        }
         val prompt = io.github.ichiro786.openbotnative.data.openbot.TeamPrompt.from(card)
         if (prompt != null) return OpenBotPromptCard(message, prompt, workspace, botId)
     }

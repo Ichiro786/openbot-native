@@ -74,6 +74,11 @@ import bot.openbot.nativeapp.protocol.voiceId
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import android.graphics.ImageDecoder
+import bot.openbot.nativeapp.ui.chat.decodePhoto
 import bot.openbot.nativeapp.protocol.connectorGrants
 import bot.openbot.nativeapp.protocol.exportBotPreset
 import java.io.File
@@ -202,7 +207,7 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { openChat(null) }, Modifier.weight(1.3f).height(56.dp)) { Icon(Icons.AutoMirrored.Rounded.Chat, null); Spacer(Modifier.width(8.dp)); Text("Message", style = MaterialTheme.typography.titleSmall) }
-                FilledTonalButton(onClick = { openCall(bot.threadId) }, Modifier.weight(1f).height(56.dp), enabled = !ws.isOpenBot) { Icon(Icons.Rounded.Call, null); Spacer(Modifier.width(8.dp)); Text("Call", maxLines = 1) }
+                FilledTonalButton(onClick = { openCall(bot.threadId) }, Modifier.weight(1f).height(56.dp)) { Icon(Icons.Rounded.Call, null); Spacer(Modifier.width(8.dp)); Text("Call", maxLines = 1) }
             }
         }
         }
@@ -467,6 +472,31 @@ private fun OpenBotProfile(
     }
 
     SectionLabel("Profile")
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+        val context = LocalContext.current
+        var selected by remember(bot.id, peer) { mutableStateOf<android.net.Uri?>(null) }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { selected = it }
+        FilledTonalButton(enabled = online && !busy, onClick = {
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }) { Text("Choose bot photo") }
+        selected?.let { uri ->
+            GlassDialog("Upload photo", "Replace ${bot.name}’s photo on this server?", { selected = null },
+                DialogAction("Upload") {
+                    selected = null
+                    save {
+                        val api = checkNotNull(peer).editors()
+                        val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            val bitmap = decodePhoto(ImageDecoder.createSource(context.contentResolver, uri), 512)
+                            val output = java.io.ByteArrayOutputStream()
+                            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, output))
+                            output.toByteArray()
+                        }
+                        api.uploadPhoto(bot.id, jpeg)
+                        snackbar.showSnackbar("Photo saved on server")
+                    }
+                }, DialogAction("Cancel") { selected = null })
+        }
+    }
     ProfileFields(bot, openBot = true, enabled = online && !busy) { name, title, about ->
         save { checkNotNull(peer).editors().edit(bot.id, Identity(name, title, about)) }
     }

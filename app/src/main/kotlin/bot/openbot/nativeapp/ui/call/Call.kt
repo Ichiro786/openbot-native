@@ -116,6 +116,10 @@ fun LiveCallScreen(model: AppModel, botId: String, onBack: () -> Unit, openSetup
     val context = LocalContext.current
     val session = androidx.lifecycle.viewmodel.compose.viewModel<CallSession> { CallSession() }
     val activity = androidx.activity.compose.LocalActivity.current
+    DisposableEffect(ws, bot.threadId) {
+        val leave = if (ws.isOpenBot) ws.viewChat(bot.threadId) else null
+        onDispose { leave?.invoke() }
+    }
     DisposableEffect(session, activity, ws) {
         onDispose {
             if (activity?.isChangingConfigurations != true) session.call?.end("Call ended when you left the call screen")
@@ -171,8 +175,7 @@ fun LiveCallScreen(model: AppModel, botId: String, onBack: () -> Unit, openSetup
         val ended = ui.phase == CallUi.Phase.Ended
         LaunchedEffect(active, still, ended) {
             pulse.floatValue = 0f
-            if (active == null || still || ended) return@LaunchedEffect
-            while (true) withFrameMillis { pulse.floatValue += (maxOf(active.outLevel, active.micLevel * 0.5f) - pulse.floatValue) * 0.25f }
+            if (active != null && !still && !ended) while (true) withFrameMillis { pulse.floatValue += (maxOf(active.outLevel, active.micLevel * 0.5f) - pulse.floatValue) * 0.25f }
         }
         BotAvatar(
             bot.name, bot.body, bot.tint, 168.dp, mood = mood,
@@ -330,7 +333,7 @@ fun VoiceCallSettingsScreen(model: AppModel, onBack: () -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val http = remember { OkHttpClient() }
+    val http = remember { OkHttpClient.Builder().followRedirects(false).build() }
     fun check() {
         checking = true; problem = null
         scope.launch {

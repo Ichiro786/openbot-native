@@ -4,6 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceStateTest {
+    @Test fun callConfigNeverPrintsKey() {
+        assertFalse(VoiceCallConfig("test-placeholder", "model").toString().contains("test-placeholder"))
+    }
     @Test fun notificationOnlyControlsTheCurrentLiveCall() {
         assertTrue(CallUi().acceptsControl(2, 2))
         assertFalse(CallUi().acceptsControl(2, 1))

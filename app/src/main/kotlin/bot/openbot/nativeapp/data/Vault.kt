@@ -76,7 +76,9 @@ internal fun VaultContents.pinIdentity(pairing: SavedPlace, identity: String): V
  * Gemini. [model] is one the key was shown to support (`bidiGenerateContent`); [voice] null is the model's default.
  */
 @Serializable
-data class VoiceCallConfig(val geminiKey: String, val model: String, val voice: String? = null)
+data class VoiceCallConfig(val geminiKey: String, val model: String, val voice: String? = null) {
+    override fun toString() = "VoiceCallConfig(redacted)"
+}
 
 /** Session tokens and relay private keys, sealed with an AES key that never leaves the Android Keystore. */
 class Vault(context: Context) {

@@ -790,14 +790,14 @@ private fun nameOf(context: Context, uri: Uri): Pair<String, Long> {
 }
 
 @androidx.annotation.RequiresApi(28)
-private fun decodePhoto(source: ImageDecoder.Source): Bitmap =
+internal fun decodePhoto(source: ImageDecoder.Source, limit: Int = MAX_IMAGE_DIMENSION): Bitmap =
     ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val w = info.size.width
         val h = info.size.height
         val maxDim = maxOf(w, h)
-        if (maxDim > MAX_IMAGE_DIMENSION) {
-            val scale = MAX_IMAGE_DIMENSION.toFloat() / maxDim.toFloat()
+        if (maxDim > limit) {
+            val scale = limit.toFloat() / maxDim.toFloat()
             decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
         }
     }

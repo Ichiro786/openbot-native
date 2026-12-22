@@ -267,7 +267,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
             if (workspace?.isOpenBot == true) add(Entry("Bots & AI", "Workspace editors", "Agents, channels, routines, workflows, usage and library", Icons.Rounded.Tune, Routes.editors(), "create edit agent channel dashboard tables marketplace publish backup models"))
             add(Entry("Bots & AI", if (workspace?.isOpenBot == true) "Library" else "Artifacts", "Files and folders on the server", Icons.Rounded.AutoAwesome, Routes.ARTIFACTS, "library docs apps pages", tag = "settings.artifacts"))
         }
-        if (workspace?.isOpenBot != true) add(Entry("Bots & AI", "Voice calls", voiceCall?.let { "Gemini Live · ${it.model}" } ?: "Add a Gemini API key", Icons.Rounded.Call, Routes.VOICE_CALLS, tag = "settings.voiceCalls"))
+        add(Entry("Bots & AI", "Voice calls", voiceCall?.let { "Gemini Live · ${it.model}" } ?: "Add a Gemini API key", Icons.Rounded.Call, Routes.VOICE_CALLS, tag = "settings.voiceCalls"))
         if (workspace != null) {
             add(Entry("Connections", "Connectors", if (workspace?.isOpenBot == true) "Server connections and chat accounts" else "Phone apps, chat apps and permissions", Icons.Rounded.Hub, Routes.CONNECTORS, tag = "settings.connectors"))
             add(Entry("Connections", "Apps & plugins", "Marketplace and custom MCP servers", Icons.Rounded.Extension, Routes.PLUGINS, "email 1password"))

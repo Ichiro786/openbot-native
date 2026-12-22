@@ -77,7 +77,7 @@ internal class TeamPrompt private constructor(
             (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
         }
 
-        fun project(prompt: JsonObject, block: JsonObject?, active: Boolean): JsonObject? {
+        fun project(prompt: JsonObject, block: JsonObject?, active: Boolean, surface: JsonObject? = null): JsonObject? {
             val request = (prompt["requestId"] as? JsonPrimitive)?.takeUnless { it == JsonNull }
                 ?.takeIf {
                     if (it.isString) it.content.length in 1..128
@@ -100,13 +100,14 @@ internal class TeamPrompt private constructor(
                 else -> (block?.get("state") as? JsonObject)?.text("status")?.takeIf { it in statuses } ?: "pending"
             }
             val supported = !protectedField && !missingConfirm && (block == null ||
-                type in types && listOf("vault", "apiKey", "location", "health").none { it in block } &&
+                (type in types || type == "a2ui" && surface != null && questions.none { it.text("id") == "action" }) && listOf("vault", "apiKey", "location", "health").none { it in block } &&
                 spec?.containsKey("confirmHold") != true && spec?.get("danger") != JsonPrimitive(true) &&
                 spec.objects("actions").none {
                     it.text("id") == "edit_preview" || it.text("style") == "danger" || it["confirm"] == JsonPrimitive(true)
                 })
             return buildJsonObject {
                 put("kind", TEAM_PROMPT)
+                surface?.let { put("surface", it) }
                 put("requestId", request)
                 put("title", spec?.text("title")?.take(200) ?: questions.first().text("header")?.take(120) ?: "Input requested")
                 put("status", status)
@@ -148,6 +149,7 @@ internal class TeamPrompt private constructor(
                             put("required", if (type == "form") field?.get("required") == JsonPrimitive(true) else true)
                             put("allowText", when {
                                 quickReply -> spec?.get("allowText") == JsonPrimitive(true)
+                                type == "a2ui" && stockOptions.isNotEmpty() -> false
                                 choice || confirmAction || menu != null || field?.text("kind") in setOf("select", "segmented") -> false
                                 else -> true
                             })

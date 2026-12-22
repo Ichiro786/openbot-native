@@ -145,7 +145,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "agent-memory" -> agentMemory(id)
                             "agent-skills" -> agentSkillsPage(id, peer)
                             "agent-voice" -> agentVoicePage(id)
-                            "agent-permissions" -> agentPermissions(id)
+                            "agent-permissions" -> agentPermissions(id, peer)
                             "template" -> template(id)
                             "memories","channel-folders" -> channelRecords(id,page)
                             "usage","dashboard","library","tables","local-servers" -> serverPage(page,id)

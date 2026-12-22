@@ -139,10 +139,11 @@ fun TonalHeader(
     addPlace: () -> Unit,
     openSettings: () -> Unit,
     createBot: () -> Unit,
+    title: (@Composable () -> Unit)? = null,
 ) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
         HomeTopRow(HeaderLook.Tonal, label, link, places, active, photo, Icons.Rounded.Settings, switchTo, addPlace, openSettings, createBot)
-        Text("Chats", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp))
+        if (title != null) title() else Text("Chats", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp))
     }
 }
 

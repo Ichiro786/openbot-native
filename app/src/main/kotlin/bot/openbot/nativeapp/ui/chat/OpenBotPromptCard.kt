@@ -1,6 +1,7 @@
 package bot.openbot.nativeapp.ui.chat
 
 import androidx.compose.foundation.layout.*
+import kotlinx.serialization.json.JsonObject
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,6 +54,8 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(prompt.title.ifBlank { "Input requested" }, style = MaterialTheme.typography.titleMedium)
+            val surface = message.card?.get("surface") as? JsonObject
+            if (surface != null) A2uiCard(surface, canSubmit) { if (prompt.confirm) confirm = true else submit() }
             for (field in prompt.fields) key(field.id) {
                 if (field.title.isNotBlank() && field.title != prompt.title) {
                     Text(field.title, style = MaterialTheme.typography.labelLarge)

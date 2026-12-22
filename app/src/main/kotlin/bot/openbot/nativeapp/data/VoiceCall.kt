@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -115,8 +114,8 @@ class VoiceCall(
             val speaker = headset() == null
             route(speaker)
             _ui.update { it.copy(speaker = speaker) }
-            val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
-            socket = http.newWebSocket(Request.Builder().url(GeminiLive.url(config.geminiKey)).build(), Listener())
+            val http = OkHttpClient.Builder().followRedirects(false).pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+            socket = http.newWebSocket(GeminiLive.socketRequest(config.geminiKey), Listener())
             startPlayback()
         } catch (_: RuntimeException) {
             end("Couldn't start call audio")
@@ -304,22 +303,21 @@ class VoiceCall(
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             webSocket.close(1000, null)
-            end(if (code == 1000) null else closeReason(code, reason))
+            end(if (code == 1000) null else closeReason(code))
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val why = when (response?.code) {
                 400, 403 -> "Gemini refused the key or the model: check Voice calls in Settings"
                 429 -> "Gemini's rate limit for this key was reached"
-                else -> t.message?.takeIf { it.isNotBlank() } ?: "The call dropped"
+                else -> "The call dropped"
             }
             end(why)
         }
     }
 
     companion object {
-        fun closeReason(code: Int, reason: String): String = when {
-            reason.isNotBlank() -> "Gemini ended the call: ${reason.take(160)}"
+        fun closeReason(code: Int): String = when {
             code == 1008 -> "Gemini refused the key or the model: check Voice calls in Settings"
             else -> "The call ended ($code)"
         }

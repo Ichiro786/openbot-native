@@ -188,7 +188,7 @@ private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, a
 }
 
 @Composable
-private fun ListingSheet(session: IntegrationSession, market: Marketplace, ref: ListingRef, agents: List<MarketAgent>?,
+internal fun ListingSheet(session: IntegrationSession, market: Marketplace, ref: ListingRef, agents: List<MarketAgent>?,
     revision: Long, close: () -> Unit, openBot: (String) -> Unit) {
     var detail by remember(ref) { mutableStateOf<JsonObject?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }

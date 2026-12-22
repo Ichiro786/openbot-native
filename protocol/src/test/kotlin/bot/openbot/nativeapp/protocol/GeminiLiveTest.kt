@@ -21,8 +21,12 @@ class GeminiLiveTest {
         assertEquals("models/m", WireJson.parseToJsonElement(GeminiLive.setup("models/m", "R", null)).jsonObject["setup"]!!.jsonObject["model"]!!.jsonPrimitive.content)
     }
 
-    @Test fun keyIsQueryEncoded() {
-        assertTrue(GeminiLive.url("a b&c").endsWith("?key=a%20b%26c"))
+    @Test fun socketKeyStaysOutOfUrl() {
+        val request = GeminiLive.socketRequest("test-placeholder")
+        assertNull(request.url.query)
+        assertEquals("test-placeholder", request.header("x-goog-api-key"))
+        assertEquals(GeminiLive.HOST, request.url.host)
+        assertTrue(request.url.isHttps)
     }
 
     @Test fun parsesAudioTranscriptsInterruptionsAndCalls() {
