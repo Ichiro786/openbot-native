@@ -77,10 +77,39 @@ internal fun BoxScope.BrowseHome(ws: Workspace, state: WorkspaceState, pages: Ho
                 .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                 .statusBarsPadding()
                 .then(if (pages.page != index) Modifier.clearAndSetSemantics {} else Modifier)) {
-                header(index)
-                if (index == 1) Market(peer, cache, sections, revision, query, filter, full,
-                    { categoryQuery = overviewQuery; full = it }, browse, openBot, ws::retry)
-                else Artifacts(state, session, revision, query, filter) { browse(Routes.ARTIFACTS) }
+                if (index == 1) {
+                    val overview = rememberLazyListState()
+                    val fullList = key(full) { rememberLazyListState() }
+                    val activeList = if (full == null) overview else fullList
+                    val scrolling = searchHeader(activeList, query, pinned = pages.popout != null) { header(index) }
+                    Market(
+                        peer = peer,
+                        cache = cache,
+                        sections = sections,
+                        revision = revision,
+                        query = query,
+                        filter = filter,
+                        full = full,
+                        listState = activeList,
+                        modifier = scrolling.weight(1f),
+                        show = { categoryQuery = overviewQuery; full = it },
+                        browse = browse,
+                        openBot = openBot,
+                        reconnect = ws::retry,
+                    )
+                } else {
+                    val artifactsGrid = rememberLazyGridState()
+                    val scrolling = searchHeader(artifactsGrid, query, pinned = pages.popout != null) { header(index) }
+                    Artifacts(
+                        state = state,
+                        session = session,
+                        revision = revision,
+                        query = query,
+                        filter = filter,
+                        gridState = artifactsGrid,
+                        modifier = scrolling.weight(1f),
+                    ) { browse(Routes.ARTIFACTS) }
+                }
             }
         }
     }
@@ -141,9 +170,21 @@ private suspend fun IntegrationSession.loadSection(category: String, publish: (L
 }
 
 @Composable
-private fun Market(peer: IntegrationSession?, cache: IntegrationSession?, sections: MutableMap<String, List<BrowseItem>>,
-    revision: Long, query: String, filter: String, full: String?, show: (String?) -> Unit,
-    browse: (String) -> Unit, openBot: (String) -> Unit, reconnect: () -> Unit) {
+private fun Market(
+    peer: IntegrationSession?,
+    cache: IntegrationSession?,
+    sections: MutableMap<String, List<BrowseItem>>,
+    revision: Long,
+    query: String,
+    filter: String,
+    full: String?,
+    listState: LazyListState,
+    modifier: Modifier,
+    show: (String?) -> Unit,
+    browse: (String) -> Unit,
+    openBot: (String) -> Unit,
+    reconnect: () -> Unit,
+) {
     val market = remember(peer) { peer?.let { Marketplace(it::catalog) } }
     val notices = remember { mutableStateMapOf<String, String>() }
     val loading = remember { mutableStateMapOf<String, Boolean>() }
@@ -195,7 +236,6 @@ private fun Market(peer: IntegrationSession?, cache: IntegrationSession?, sectio
     val matches = remember(sections, query, filter) {
         derivedStateOf { marketRails(sections, filter, query) }
     }.value
-    val overview = rememberLazyListState()
     val scrolls = (categories + "Highlights").associateWith { key(it) { rememberLazyListState() } }
     val refresh: () -> Unit = {
         if (peer == null || peer.offline) reconnect()
@@ -203,7 +243,7 @@ private fun Market(peer: IntegrationSession?, cache: IntegrationSession?, sectio
     }
     val visible = categories.filter { if (full != null) it == full else filter == "All" || it == filter }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 112.dp
-    LazyColumn(Modifier.fillMaxSize(), state = if (full == null) overview else key(full) { rememberLazyListState() },
+    LazyColumn(modifier.fillMaxWidth(), state = listState,
         contentPadding = PaddingValues(bottom = bottom)) {
         if (full != null) item {
             TextButton({ show(null) }) { Text("Back to Marketplace") }
@@ -272,8 +312,16 @@ private fun Market(peer: IntegrationSession?, cache: IntegrationSession?, sectio
 }
 
 @Composable
-private fun Artifacts(state: WorkspaceState, session: IntegrationSession?, revision: Long,
-    query: String, filter: String, library: () -> Unit) {
+private fun Artifacts(
+    state: WorkspaceState,
+    session: IntegrationSession?,
+    revision: Long,
+    query: String,
+    filter: String,
+    gridState: LazyGridState,
+    modifier: Modifier,
+    library: () -> Unit,
+) {
     var files by remember(session) { mutableStateOf<List<JsonObject>>(emptyList()) }
     var notice by remember(session) { mutableStateOf<String?>("Loading library…") }
     LaunchedEffect(session, revision) {
@@ -308,7 +356,7 @@ private fun Artifacts(state: WorkspaceState, session: IntegrationSession?, revis
         } + attachments).distinctBy { it.id }
     }
     val matches = entries.filter { it.matches(filter, query) }
-    LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(),
+    LazyVerticalGrid(GridCells.Adaptive(112.dp), modifier.fillMaxWidth(), state = gridState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {

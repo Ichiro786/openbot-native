@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -174,39 +175,45 @@ fun ArtifactsScreen(
                 if (load.artifacts.isEmpty()) {
                     Empty("No artifacts yet", "Documents and apps created by your bots will appear here.", Modifier.fillMaxWidth())
                 } else {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("artifacts.search"),
-                        singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
-                        label = { Text("Search artifacts") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                        trailingIcon = if (query.isEmpty()) null else ({
-                            TextButton(onClick = { query = "" }) { Text("Clear") }
-                        }),
-                    )
+                    val list = rememberLazyListState()
+                    LaunchedEffect(who, kind) { list.scrollToItem(0) }
+                    val scrolling = searchHeader(list, query) {
+                        Column {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("artifacts.search"),
+                                singleLine = true,
+                                shape = RoundedCornerShape(24.dp),
+                                label = { Text("Search artifacts") },
+                                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                                trailingIcon = if (query.isEmpty()) null else ({
+                                    TextButton(onClick = { query = "" }) { Text("Clear") }
+                                }),
+                            )
 
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ArtifactWhoFilter.entries.forEach { option ->
-                            FilterChip(
-                                selected = who == option,
-                                onClick = { who = option },
-                                label = { Text(option.label) },
-                            )
-                        }
-                        ArtifactKindFilter.entries.filter { it != ArtifactKindFilter.ALL }.forEach { option ->
-                            FilterChip(
-                                selected = kind == option,
-                                onClick = { kind = if (kind == option) ArtifactKindFilter.ALL else option },
-                                label = { Text(option.label) },
-                            )
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ArtifactWhoFilter.entries.forEach { option ->
+                                    FilterChip(
+                                        selected = who == option,
+                                        onClick = { who = option },
+                                        label = { Text(option.label) },
+                                    )
+                                }
+                                ArtifactKindFilter.entries.filter { it != ArtifactKindFilter.ALL }.forEach { option ->
+                                    FilterChip(
+                                        selected = kind == option,
+                                        onClick = { kind = if (kind == option) ArtifactKindFilter.ALL else option },
+                                        label = { Text(option.label) },
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -240,7 +247,7 @@ fun ArtifactsScreen(
                             }
                         }
                     } else {
-                        LazyColumn(Modifier.weight(1f).testTag("artifacts.list")) {
+                        LazyColumn(scrolling.weight(1f).testTag("artifacts.list"), state = list) {
                             items(filtered, key = { it.id }) { item ->
                                 ListedArtifactRow(item) {
                                     val url = safeArtifactUrl(item.url)

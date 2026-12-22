@@ -4,10 +4,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.ui.draw.clipToBounds
@@ -51,10 +54,17 @@ internal fun OpenBotTemplates(
         catch (e: Exception) { agents = null; failure = integrationError(e) }
     }
     Column(Modifier.fillMaxSize().testTag("templates")) {
-        TemplateTabs(tab) { tab = it }
+        if (tab != 0) TemplateTabs(tab) { tab = it }
         failure?.let { SettingRow(it, "Tap to refresh installed bots", onClick = { reload++ }) }
         when (tab) {
-            0 -> ExploreTemplates(session, market, agents.orEmpty(), openBot, skills) { selected = it }
+            0 -> ExploreTemplates(
+                session = session,
+                market = market,
+                agents = agents.orEmpty(),
+                openBot = openBot,
+                skills = skills,
+                tabs = { TemplateTabs(tab) { tab = it } },
+            ) { selected = it }
             1 -> Column(Modifier.verticalScroll(rememberScrollState()).testTag("templates.org")) {
                 SectionLabel("Organization packages")
                 SettingRow("Shared templates", "Use Import to open a shared template link.")
@@ -86,25 +96,59 @@ internal fun OpenBotTemplates(
 }
 
 @Composable
-private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, agents: List<MarketAgent>,
-    openBot: (String) -> Unit, skills: Boolean, preview: (ListingRef) -> Unit) {
+private fun ColumnScope.ExploreTemplates(
+    session: IntegrationSession,
+    market: Marketplace,
+    agents: List<MarketAgent>,
+    openBot: (String) -> Unit,
+    skills: Boolean,
+    tabs: @Composable () -> Unit,
+    preview: (ListingRef) -> Unit,
+) {
     var kind by remember { mutableStateOf<ListingKind?>(if (skills) ListingKind.Skill else ListingKind.Agent) }
     var query by remember { mutableStateOf("") }
     var category by remember(kind) { mutableStateOf("all") }
     var reload by remember { mutableIntStateOf(0) }
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((type, label) in listOf(ListingKind.Agent to "Bots", ListingKind.Skill to "Skills", null to "Ready bots")) {
-            FilterChip(kind == type, { kind = type }, { Text(label) })
-        }
-    }
-    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("templates.search"),
-        placeholder = { Text("Search templates") }, singleLine = true, shape = RoundedCornerShape(28.dp),
-        trailingIcon = { IconButton({ reload++ }) { Icon(Icons.Rounded.Refresh, "Refresh") } })
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(if (kind == null) ReadyBots.CATEGORIES else categories) { value ->
-            FilterChip(category == value, { category = value }, {
-                Text(if (value == "data-analytics") "Data & Analytics" else value.replaceFirstChar { it.uppercase() })
-            }, Modifier.testTag("templates.cat.$value"))
+    val list = rememberLazyListState()
+    LaunchedEffect(kind, category) { list.scrollToItem(0) }
+    val scrolling = searchHeader(list, query) {
+        Column {
+            tabs()
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for ((type, label) in listOf(ListingKind.Agent to "Bots", ListingKind.Skill to "Skills", null to "Ready bots")) {
+                    FilterChip(kind == type, { kind = type }, { Text(label) })
+                }
+            }
+            OutlinedTextField(
+                query,
+                { query = it },
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("templates.search"),
+                placeholder = { Text("Search templates") },
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = {
+                    Row {
+                        if (query.isNotEmpty()) {
+                            IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear search") }
+                        }
+                        IconButton({ reload++ }) { Icon(Icons.Rounded.Refresh, "Refresh") }
+                    }
+                },
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(if (kind == null) ReadyBots.CATEGORIES else categories) { value ->
+                    FilterChip(category == value, { category = value }, {
+                        Text(if (value == "data-analytics") "Data & Analytics" else value.replaceFirstChar { it.uppercase() })
+                    }, Modifier.testTag("templates.cat.$value"))
+                }
+            }
         }
     }
 
@@ -115,7 +159,7 @@ private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, a
         var error by remember { mutableStateOf<String?>(null) }
         val ready = ReadyBots.filter(query, category)
         error?.let { Text(it, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error) }
-        LazyColumn {
+        LazyColumn(scrolling.weight(1f).clipToBounds(), state = list, contentPadding = contentPadding) {
             if (ready.isEmpty()) item { SettingRow("No matching ready bots") }
             items(ready, key = { it.id }) { spec ->
                 ReadyBotRow(spec, busy == spec.id) {
@@ -168,17 +212,30 @@ private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, a
             catch (e: Exception) { failure = integrationError(e) }
             finally { busy = false }
         }
-        LazyColumn(Modifier.clipToBounds().testTag("templates.explore"), contentPadding = contentPadding) {
+        LazyColumn(
+            scrolling.weight(1f).clipToBounds().testTag("templates.explore"),
+            state = list,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (type == ListingKind.Agent) item {
-                SettingRow("Community bots", "Preview a bot to see its instructions and install it.")
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    SettingRow("Community bots", "Preview a bot to see its instructions and install it.")
+                }
             }
             items(listings, key = { it.string("id") }) { row ->
                 val id = row.string("id")
                 val added = if (type == ListingKind.Agent) agents.find { it.listing == id } else null
-                SettingRow(row.string("name"), row.string("description").take(180),
-                    if (type == ListingKind.Agent) Icons.Rounded.SmartToy else Icons.Rounded.AutoAwesome,
-                    onClick = { preview(ListingRef(type, id)) }, modifier = Modifier.testTag("template.bot.$id")) {
-                    if (added != null) Text(if ((added.version ?: 0) < row.count("version")) "Update" else "Added")
+                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    SettingRow(
+                        row.string("name"),
+                        row.string("description").take(180),
+                        if (type == ListingKind.Agent) Icons.Rounded.SmartToy else Icons.Rounded.AutoAwesome,
+                        onClick = { preview(ListingRef(type, id)) },
+                        modifier = Modifier.testTag("template.bot.$id"),
+                    ) {
+                        if (added != null) Text(if ((added.version ?: 0) < row.count("version")) "Update" else "Added")
+                    }
                 }
             }
             item {
