@@ -54,6 +54,14 @@ internal class Privacy(private val activity: MainActivity) {
     }
 
     private fun protect() {
+        val push = bot.openbot.nativeapp.platform.DevicePush
+        push.privacyLock = seconds != null
+        push.revision.value++
+        if (seconds != null) {
+            val manager = activity.getSystemService(android.app.NotificationManager::class.java)
+            for (notice in manager.activeNotifications) if (notice.tag?.startsWith("ob:") == true)
+                manager.cancel(notice.tag, notice.id)
+        }
         val flag = WindowManager.LayoutParams.FLAG_SECURE
         if (secure || seconds != null) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }

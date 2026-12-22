@@ -241,13 +241,14 @@ private fun Artifacts(state: WorkspaceState, session: IntegrationSession?, revis
                 if (matches.isEmpty()) Text(if (query.isBlank() && filter == "All") "No artifacts yet" else "No matches")
             }
         }
-        items(matches) { entry ->
+        items(matches, key = { it.id }) { entry ->
             Card {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     Icon(if (entry.category == "Images") Icons.Rounded.Image else Icons.Rounded.Description,
                         entry.category, tint = MaterialTheme.colorScheme.primary)
                     Text(entry.name, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(entry.detail, style = MaterialTheme.typography.labelSmall)
+                    if (session != null && !session.offline) SaveDocument(entry.name) { session.download(entry.id) }
                 }
             }
         }

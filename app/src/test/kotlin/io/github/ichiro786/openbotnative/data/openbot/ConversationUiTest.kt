@@ -83,6 +83,21 @@ class ConversationUiTest {
             card.answer(mapOf("color" to listOf("F"))))
     }
 
+    @Test fun laterUpdatesReplaceCardsAndCannotReadProtectedState() {
+        val create = """"itemType":"custom","customEvent":{"name":"a2ui","value":{"createSurface":{"surfaceId":"s",
+            "dataModel":{"value":"secret-surface-sentinel"},"components":[{"id":"root","component":"Text","text":{"path":"/value"}}]}}}"""
+        val first = row("a", "1", create)
+        val update = row("b", "2", """"itemType":"custom","customEvent":{"name":"a2ui","value":{
+            "updateDataModel":{"surfaceId":"s","path":"/other","value":"changed"}}}""")
+        val delete = row("c", "3", """"itemType":"custom","customEvent":{"name":"a2ui","value":{
+            "deleteSurface":{"surfaceId":"s"}}}""")
+        assertEquals(1, project(listOf(first, update)).size)
+        assertTrue(project(listOf(first, update, delete)).isEmpty())
+        val protected = row("a", "1", create + ""","questionPrompt":{"requestId":"p","resolution":null,
+            "questions":[{"id":"password","isSecret":true}]}""")
+        assertFalse(project(listOf(protected, update)).any { it.raw.toString().contains("secret-surface-sentinel") })
+    }
+
     private fun row(id: String, order: String, fields: String) =
         LogRow(id, order, json("""{"id":"$id","createdAt":"2026-12-21T09:00:00Z","author":"assistant",$fields}"""))
 

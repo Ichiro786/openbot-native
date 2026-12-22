@@ -374,6 +374,8 @@ class Workspace(
     internal val cachedIntegrations = integrationHub.cached
     internal val integrationRevision = integrationHub.revision
 
+    internal fun selectMobile(selected: Boolean) = mobile?.select(selected)
+
     internal suspend fun unregisterMobile() = mobile?.unregister()
 
     internal fun unreadable() { _state.value = WorkspaceState(link = Link.Removed) }
@@ -1251,6 +1253,13 @@ class Workspace(
                 failedSends = s.failedSends - sendId,
             )
         }
+    }
+
+    internal suspend fun fullApproval(bot: String, message: Message) = checkNotNull(mobile).fullApproval(bot, message)
+
+    internal fun answerReviewed(bot: String, message: Message, option: CardReply.Choose,
+        reviewed: kotlinx.serialization.json.JsonObject, done: (Boolean) -> Unit) {
+        mobile?.answer(bot, message, option, done, reviewed) ?: done(false)
     }
 
     fun answer(botId: String?, threadId: String, message: Message, reply: CardReply, done: (Boolean) -> Unit) {

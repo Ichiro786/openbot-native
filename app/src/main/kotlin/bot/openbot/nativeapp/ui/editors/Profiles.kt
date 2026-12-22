@@ -1,6 +1,9 @@
 package bot.openbot.nativeapp.ui.editors
 
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import bot.openbot.nativeapp.data.AgentAvatar
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,8 +22,22 @@ internal fun Panel.directory() {
     for (page in listOf("usage","dashboard","library","tables","calendar","workflows","local-servers")) {
         SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() },onClick = { open(page) })
     }
+    if (api.has("email-v1")) {
+        SectionLabel("Email · Experimental")
+        load({ post("email-v1", "email/overview").obj().rows("folders") }) { folders ->
+            if (folders.isEmpty()) Text("No mail folders")
+            records(folders) { folder ->
+                SettingRow(folder.string("name"), "${folder.count("unread")} unread · ${folder.count("total")} messages")
+            }
+        }
+    }
     SectionLabel("Agents")
     load({ agents() to colors() }) { (agents, colors) ->
+        if (api.has("context-reset-v1") && agents.isNotEmpty()) {
+            action("Clear all working contexts", warning = "Reset context for ${agents.size} bots? History stays on the server. If a reset fails, earlier resets remain in effect.") {
+                for (agent in agents) clearContext(agent.string("id"))
+            }
+        }
         records(agents) { agent ->
             val name = agent.string("name")
             val look = agent.avatar(colors[agent.string("id")])
@@ -290,7 +307,44 @@ internal fun Panel.agentMemory(id: String) {
         var draft by remember { mutableStateOf("") }
         field("New memory", draft, 500, multi = true) { draft = it }
         action("Save memory", draft.isNotBlank()) { addAgentMemory(id, draft.trim()); draft = "" }
-        records(rows) { memory ->
+        var filter by remember(id) { mutableStateOf<String?>(null) }
+        fun matches(memory: JsonObject, category: String?): Boolean {
+            val selection = policy[memory.string("id")]
+            return when (category) {
+                null -> true
+                "automatic" -> selection?.get("userControlled") == JsonPrimitive(false)
+                else -> selection?.text("inclusion") == category
+            }
+        }
+        if (rows.isNotEmpty() && policy.isNotEmpty()) {
+            SectionLabel("Memory constellation")
+            val colors = MaterialTheme.colorScheme
+            val groups = listOf("Essential", "Searchable", "Automatic")
+            val counts = groups.map { group -> rows.count { matches(it, group.lowercase()) } }
+            val tones = listOf(colors.primary, colors.secondary, colors.tertiary)
+            Canvas(Modifier.fillMaxWidth().height(104.dp)) {
+                for ((index, count) in counts.withIndex()) {
+                    val center = Offset(size.width * (index + .5f) / 3, size.height / 2)
+                    val tone = tones[index].copy(alpha = if (filter == null || filter == groups[index].lowercase()) 1f else .25f)
+                    val radius = minOf(size.width / 7, size.height * .42f)
+                    for (n in 0 until minOf(24, count)) {
+                        val angle = n * 2.4
+                        val distance = radius * kotlin.math.sqrt(n / 24f)
+                        val point = center + Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat()) * distance
+                        drawLine(tone.copy(alpha = .18f), center, point, 1.dp.toPx())
+                        drawCircle(tone, if (n == 0) 5.dp.toPx() else 2.5.dp.toPx(), point)
+                    }
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(filter == null, { filter = null }, { Text("All · ${rows.size}") })
+                for ((index, group) in groups.withIndex()) {
+                    val category = group.lowercase()
+                    FilterChip(filter == category, { filter = category }, { Text("$group · ${counts[index]}") })
+                }
+            }
+        }
+        records(rows.filter { matches(it, filter) }) { memory ->
             val memoryId = memory.string("id")
             val original = memory.string("text")
             var edit by remember(memoryId, original) { mutableStateOf(original) }

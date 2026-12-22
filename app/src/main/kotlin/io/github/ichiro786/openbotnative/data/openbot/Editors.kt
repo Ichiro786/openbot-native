@@ -19,7 +19,7 @@ private val baseline = setOf(AGENT_COLORS, CUSTOM_HARNESS,
     "agent-analytics", "host-analytics", "storage-v1", "library-folders-v1", "shared-tables-v1",
     "routines-once-v1", "workflows-v1", "workflows-github-v1", "local-servers-v1",
 )
-private val extensions = setOf(KEPT, CUSTOM_MODELS, "dashboard-v1", "channel-folders-v1", "agent-backup-model-effort-v1",
+private val extensions = setOf("email-v1", KEPT, CUSTOM_MODELS, "dashboard-v1", "channel-folders-v1", "agent-backup-model-effort-v1",
     "workflows-pause-v1", "routine-calendar-v1")
 
 internal fun malformed(): Nothing = throw RpcFailure.Malformed()

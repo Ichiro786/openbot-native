@@ -534,7 +534,23 @@ fun CompactionLine(message: Message) {
 
 @Composable
 fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: String) {
-    val card = message.card ?: return
+    val original = message.card ?: return
+    var reviewed by remember(workspace, botId, message.raw) { mutableStateOf<JsonObject?>(null) }
+    val card = reviewed ?: original
+    if (workspace.isOpenBot && botId != null && card.bool("partial") == true) {
+        val scope = rememberCoroutineScope()
+        var loading by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        TextButton(enabled = !loading, onClick = {
+            loading = true
+            scope.launch {
+                try { reviewed = workspace.fullApproval(botId, message) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { failed = true }
+                finally { loading = false }
+            }
+        }) { Text(if (failed) "Couldn’t load full request · Retry" else "Review full request") }
+    }
     if (workspace.isOpenBot) {
         if (card.str("kind") == "a2ui") {
             val root = card["surface"] as? JsonObject
@@ -553,17 +569,21 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
     val permission = facts.kind != CardKind.Question
     val fixed = card.bool("fixedOptions") == true
     var reply by rememberSaveable(message.id) { mutableStateOf("") }
-    var sent by remember(message.id) { mutableStateOf<String?>(null) }
+    var sent by remember(workspace, message.raw) { mutableStateOf<String?>(null) }
     var showPreview by rememberSaveable(message.id) { mutableStateOf(false) }
     var undoSent by remember(message.id) { mutableStateOf(false) }
     var pending by remember(message.id) { mutableStateOf(false) }
     fun answer(label: String, choice: CardReply) {
         if (pending || (botId == null && card.str("requestId").isNullOrBlank())) return
         pending = true
-        workspace.answer(botId, threadId, message, choice) { accepted ->
+        val done: (Boolean) -> Unit = { accepted ->
             pending = false
             if (accepted) sent = label
         }
+        val full = reviewed
+        if (full != null && botId != null && choice is CardReply.Choose && choice.option != "Deny")
+            workspace.answerReviewed(botId, message, choice, full, done)
+        else workspace.answer(botId, threadId, message, choice, done)
     }
     val scheme = MaterialTheme.colorScheme
     val warn = facts.kind == CardKind.Purchase

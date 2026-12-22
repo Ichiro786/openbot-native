@@ -30,7 +30,7 @@ private fun Component(node: JsonObject, enabled: Boolean, submit: () -> Unit) {
         "Row" -> Row(horizontalArrangement = gap) {
             for (child in node.objects("children")) Box(Modifier.weight(1f)) { Component(child, enabled, submit) }
         }
-        "Text" -> Text(text)
+        "Credential", "Payment", "Approval", "Choice", "Text" -> Text(text)
         "Badge" -> Badge { Text(text, Modifier.padding(4.dp)) }
         "Button" -> Button(submit, enabled = enabled) { Text("Send response") }
         "Progress" -> LinearProgressIndicator(progress = { node.getValue("value").jsonPrimitive.float })

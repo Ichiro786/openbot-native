@@ -21,23 +21,24 @@ import io.github.ichiro786.openbotnative.data.openbot.TeamPrompt
 @Composable
 internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: Workspace, bot: String?) {
     val state by workspace.state.collectAsStateWithLifecycle()
-    val inputs = remember(prompt.requestId) { mutableStateMapOf<String, List<String>>() }
-    var pending by remember(prompt.requestId) { mutableStateOf(false) }
-    var sent by remember(prompt.requestId) { mutableStateOf(false) }
-    var failed by remember(prompt.requestId) { mutableStateOf(false) }
-    var confirm by remember(prompt.requestId) { mutableStateOf(false) }
+    val inputs = remember(workspace, bot, message.id, message.card) { mutableStateMapOf<String, List<String>>() }
+    var pending by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
+    var sent by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
+    var failed by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
+    var confirm by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
+    var undo by remember(workspace, bot, message.id, message.card) { mutableStateOf<Map<String, List<String>>?>(null) }
     val online = state.link is Link.Online
     val canEdit = bot != null && prompt.canAnswer && online && !pending && !sent
     val canSubmit = canEdit && prompt.answer(inputs) != null
     fun submit() {
-        if (!canSubmit || bot == null) return
+        if (!canSubmit) return
         pending = true
         failed = false
-        workspace.answerOpenBotPrompt(bot, message, inputs.toMap()) { accepted ->
+        workspace.answerOpenBotPrompt(checkNotNull(bot), message, inputs.toMap()) { accepted ->
             pending = false
             sent = accepted
             failed = !accepted
-            if (accepted) inputs.clear()
+            if (accepted) { inputs.clear(); undo = null }
         }
     }
     if (confirm && canEdit) AlertDialog(
@@ -64,6 +65,8 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                 field.detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (prompt.canAnswer && !sent) {
                     val selected = inputs[field.id].orEmpty()
+                    if (field.required && selected.isEmpty() && inputs.isNotEmpty())
+                        Text("Required", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                     if (field.options.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (option in field.options) FilterChip(
                             selected = option in selected,
@@ -97,6 +100,10 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                 !online -> Text("Reconnect to respond")
                 !prompt.canAnswer || bot == null -> Text("This request needs an active turn and supported controls")
                 else -> {
+                    if (inputs.isNotEmpty()) TextButton({ undo = inputs.toMap(); inputs.clear(); failed = false }) { Text("Clear answers") }
+                    else undo?.let { previous ->
+                        TextButton({ inputs.putAll(previous); undo = null }) { Text("Undo clear") }
+                    }
                     if (failed) Text("Couldn’t send your response. Try again.", color = MaterialTheme.colorScheme.error)
                     Button({ if (prompt.confirm) confirm = true else submit() }, enabled = canSubmit,
                         modifier = Modifier.testTag("chat.openbot.prompt.submit")) { Text("Send response") }

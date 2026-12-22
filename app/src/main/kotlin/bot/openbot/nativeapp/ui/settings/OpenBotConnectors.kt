@@ -133,9 +133,14 @@ internal fun ConnectorLogo(brand: ConnectorBrand, size: androidx.compose.ui.unit
 private fun connectorBrowser(): (String) -> Unit {
     val context = LocalContext.current
     return { address ->
-        context.startActivity(Intent(Intent.ACTION_VIEW, address.toUri()).apply {
-            putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
-        })
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, address.toUri()).apply {
+                putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+                putExtra("android.support.customtabs.extra.TITLE_VISIBILITY", 1)
+            })
+        } catch (_: android.content.ActivityNotFoundException) {
+            android.widget.Toast.makeText(context, "Install a browser to continue sign-in.", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 }
 
@@ -163,9 +168,7 @@ internal fun OpenBotChatApps(page: AppPage, target: String) {
             AppData(page, { connectorStatus(platform) }) { status ->
                 if (page.peer.offline) {
                     SettingRow(connectorSummary(status, platform).label, "Connect to the server to manage this account")
-                    return@AppData
-                }
-                when (platform) {
+                } else when (platform) {
                     "github" -> GitHubAccount(page,status)
                     "protonpass" -> ProtonPass(page,status)
                     "onepassword","bitwarden" -> PasswordManager(page,platform,status.string("state"))
@@ -247,28 +250,34 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
     val whatsapp = id == "whatsapp"
     val agent = id == "whatsapp-agent"
     val browser = connectorBrowser()
-    var nonce by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    var nonce by remember(page.ws, id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(page.ws, id) {
         messagingReturns.collect { address ->
-            val pending = nonce ?: return@collect
-            val grant = messagingGrant(id,pending,address) ?: return@collect
-            nonce = null
-            try {
-                val result = page.peer.connector(id,"complete", buildJsonObject { put("nonce",pending); put("grant",grant) })
-                if (!result.flag("accepted")) page.notice = "The server declined this connection."
-                else page.revision++
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { page.notice = integrationError(e) }
+            val pending = nonce
+            val grant = pending?.let { messagingGrant(id, it, address) }
+            if (pending != null && grant != null) {
+                nonce = null
+                try {
+                    val result = page.peer.connector(id, "complete", buildJsonObject {
+                        put("nonce", pending)
+                        put("grant", grant)
+                    })
+                    if (!result.flag("accepted")) page.notice = "The server declined this connection."
+                    page.revision++
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { page.notice = integrationError(e) }
+            }
         }
     }
     fun connect(place: String? = null, workspace: String? = null) = page.run {
-        val result = page.peer.connector(id,if (workspace == null) "connect" else "reconnect", buildJsonObject {
-            if (workspace != null) put("workspaceId",workspace) else put("place",place)
+        val result = page.peer.connector(id, if (workspace == null) "connect" else "reconnect", buildJsonObject {
+            if (workspace != null) put("workspaceId", workspace) else put("place", place)
         })
-        val address = result.text("url") ?: return@run
-        val safe = platformPage(id,address) ?: malformed()
-        if (id != "telegram") nonce = result.checked(key = "nonce").string("nonce")
-        browser(safe)
+        result.text("url")?.let { address ->
+            val safe = platformPage(id, address) ?: malformed()
+            if (id != "telegram") nonce = result.checked(key = "nonce").string("nonce")
+            browser(safe)
+        }
     }
     val shared = id == "telegram" || whatsapp
     val sharedBot = if (shared) host.bots.find { bot -> accounts.any { it.text("orchestratorAgentId") == bot.id } } else null

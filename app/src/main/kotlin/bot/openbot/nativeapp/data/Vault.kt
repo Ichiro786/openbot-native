@@ -48,6 +48,7 @@ data class VaultContents(
     val voiceCall: VoiceCallConfig? = null,
     val pushPrivateKey: String? = null,
     val sessions: Map<String, String> = emptyMap(),
+    internal val autofill: Map<String, String> = emptyMap(),
 ) {
     override fun toString() = "VaultContents(redacted)"
 }
@@ -125,6 +126,26 @@ class Vault(context: Context) {
     }
 
     suspend fun read() = access { readLocked() }
+
+    internal suspend fun autofill(key: String): Map<String, String>? = access {
+        readLocked().autofill[key]?.let {
+            val plain = open(java.util.Base64.getDecoder().decode(it))
+            try { WireJson.decodeFromString<Map<String, String>>(plain.decodeToString()) }
+            finally { plain.fill(0) }
+        }
+    }
+
+    internal suspend fun rememberForm(server: String, key: String, values: Map<String, String>?) {
+        update {
+            require(server in it.sessions && key.startsWith("$server:"))
+            val next = if (values == null) it.autofill - key else {
+                val plain = WireJson.encodeToString(values).toByteArray()
+                try { it.autofill + (key to java.util.Base64.getEncoder().encodeToString(seal(plain))) }
+                finally { plain.fill(0) }
+            }
+            it.copy(autofill = next)
+        }
+    }
 
     /** Only called from the confirmed recovery dialog. Never replace an unreadable vault on update. */
     suspend fun reset() = access {

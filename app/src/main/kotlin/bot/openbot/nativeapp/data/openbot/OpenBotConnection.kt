@@ -210,6 +210,45 @@ class OpenBotConnection internal constructor(
             }
         }
 
+    private val downloading = Mutex()
+
+    internal suspend fun download(path: String, limit: Int): ByteArray = downloading.withLock {
+        withContext(dispatcher) {
+            val attempt = active?.takeIf { it.authenticated && !closed.get() }
+                ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
+            val id = TeamAuth.randomNonce(16)
+            val receiver = TeamDownload(id, limit)
+            val reply = CompletableDeferred<JsonElement>()
+            attempt.pending[id] = reply
+            attempt.download = receiver
+            try {
+                attempt.send("request") {
+                    put("requestId", id)
+                    put("operation", "http.request")
+                    putJsonObject("payload") {
+                        put("method", "GET")
+                        put("client", "phone")
+                        put("path", path)
+                        put("body", JsonNull)
+                        put("capabilities", JsonArray(capabilities.map(::JsonPrimitive)))
+                    }
+                }
+                withTimeoutOrNull(90_000) {
+                    val result = reply.await().jsonObject
+                    require(result["status"] == JsonPrimitive(200))
+                    val file = result.getValue("file").jsonObject
+                    val bytes = receiver.complete.await()
+                    require(file["transferId"] == JsonPrimitive(receiver.transfer) && file["size"] == JsonPrimitive(bytes.size))
+                    bytes
+                } ?: throw ConnectionFailure(ConnectionError.TIMEOUT)
+            } finally {
+                attempt.pending.remove(id)
+                attempt.download = null
+                if (!receiver.complete.isCompleted) receiver.transfer?.let { runCatching { attempt.fileReply(it, null) } }
+            }
+        }
+    }
+
     private val uploading = Mutex()
 
     internal suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): String =
@@ -284,6 +323,48 @@ class OpenBotConnection internal constructor(
         fun sendEvent(text: String) = sendText(Channel.EVENTS, text)
         private fun sendText(channel: Channel, text: String) {
             if (relayed) checkNotNull(relay).send(channel, text) else peer!!.sendText(channel, text)
+        }
+
+        var download: TeamDownload? = null
+
+        fun fileReply(transfer: String, received: Int?) {
+            sendText(Channel.FILES, TeamFraming.encode(buildJsonObject {
+                put("version", 2)
+                put("transferId", transfer)
+                put("type", if (received == null) "file-cancel" else "file-ack")
+                if (received == null) put("reason", "Download stopped") else put("receivedThrough", received)
+            }))
+        }
+
+        private fun receiveFile(frame: JsonObject) {
+            val id = frame.value("transferId")
+            val target = download
+            if (target == null || (target.transfer != id && frame["requestId"] != JsonPrimitive(target.request))) {
+                if (frame.value("type") == "file-open") fileReply(id, null) else callback.onFile(frame)
+                return
+            }
+            try {
+                when (frame.value("type")) {
+                    "file-open" -> { target.open(frame); fileReply(id, 0) }
+                    "file-complete" -> target.finish()
+                    "file-cancel" -> throw IOException("Download stopped")
+                }
+            } catch (e: Exception) {
+                target.complete.completeExceptionally(e)
+                pending[target.request]?.completeExceptionally(e)
+                if (frame.value("type") != "file-cancel") fileReply(id, null)
+            }
+        }
+
+        private fun receiveChunk(chunk: TeamFileChunk) {
+            val target = download?.takeIf { it.transfer == chunk.transferId } ?: return callback.onChunk(chunk)
+            try {
+                fileReply(chunk.transferId, target.append(chunk))
+            } catch (e: Exception) {
+                target.complete.completeExceptionally(e)
+                pending[target.request]?.completeExceptionally(e)
+                fileReply(chunk.transferId, null)
+            }
         }
 
         private val uploads = mutableMapOf<String, Mailbox<Long>>()
@@ -425,6 +506,7 @@ class OpenBotConnection internal constructor(
             uploads.clear()
             pending.values.forEach { it.completeExceptionally(ConnectionFailure(reason)) }
             pending.clear()
+            download?.complete?.completeExceptionally(ConnectionFailure(reason))
             events.clear()
         }
 
@@ -598,12 +680,12 @@ class OpenBotConnection internal constructor(
             if (channel == Channel.DESKTOP && bytes.size >= 4 && java.nio.ByteBuffer.wrap(bytes).int == 0x4f424431)
                 return browserBinary(bytes)
             if (channel == Channel.FILES && bytes.firstOrNull()?.toInt() == TeamFraming.VERSION)
-                return callback.onChunk(TeamFraming.decodeChunk(bytes))
+                return receiveChunk(TeamFraming.decodeChunk(bytes))
             val frame = decoders.getValue(channel).accept(bytes) ?: return
             if (frame.binary) {
                 when (channel) {
                     Channel.DESKTOP -> browserBinary(frame.bytes)
-                    Channel.FILES -> callback.onChunk(TeamFraming.decodeChunk(frame.bytes))
+                    Channel.FILES -> receiveChunk(TeamFraming.decodeChunk(frame.bytes))
                     else -> error("Unexpected Team binary frame")
                 }
             } else textFrame(channel, frame.bytes.decodeToString(throwOnInvalidSequence = true))
@@ -644,7 +726,7 @@ class OpenBotConnection internal constructor(
                             "file-ack" -> upload.trySend(frame.getValue("receivedThrough").jsonPrimitive.long)
                             "file-cancel" -> upload.close(IOException("The host rejected the attachment"))
                         }
-                    } else callback.onFile(frame)
+                    } else receiveFile(frame)
                 }
             }
         }

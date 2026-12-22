@@ -41,6 +41,8 @@ import bot.openbot.nativeapp.ui.theme.BotColors
 import bot.openbot.nativeapp.ui.theme.mix
 import bot.openbot.nativeapp.ui.common.rememberHaptic
 import bot.openbot.nativeapp.ui.common.Haptic
+import bot.openbot.nativeapp.platform.DevicePush
+import bot.openbot.nativeapp.platform.widgets
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -191,6 +193,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
         }
     }
     LifecycleResumeEffect(Unit) {
+        DevicePush.revision.value++
         granted = notificationsGranted(context)
         onPauseOrDispose {}
     }
@@ -254,7 +257,25 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
         else remember { bot.openbot.nativeapp.ui.theme.MotionSpecs(true) }
     class Entry(val section: String, val title: String, val detail: String, val icon: ImageVector,
                 val route: String, val keywords: String = "", val tag: String? = null)
+    val pushState by DevicePush.status.collectAsStateWithLifecycle()
+    val changes by DevicePush.revision.collectAsStateWithLifecycle()
+    val server = workspace?.saved?.place?.id.orEmpty()
+    val push = remember(server, changes) { DevicePush.enabled(context, server) }
+    val preview = remember(server, changes) { DevicePush.preview(context, server) }
+    var backHome by remember { mutableStateOf(context.widgets().getBoolean("backHome", false)) }
     val rows = buildList {
+        if (workspace?.isOpenBot == true) {
+            add(Entry("Notifications", "Server notifications", when {
+                !push -> "Off"
+                !DevicePush.configured -> "Live only · Firebase missing from build"
+                else -> pushState[server] ?: "Waiting for push support"
+            }, Icons.Rounded.Notifications, "teamPush"))
+            add(Entry("Notifications", "Notification previews", if (DevicePush.privacyLock) "Hidden by app lock" else if (preview) "When unlocked" else "Hidden", Icons.Rounded.Notifications, "teamPreview"))
+            add(Entry("Appearance", "Chat Back button", if (backHome) "Go to Bots" else "Previous screen", Icons.Rounded.Tune, "backHome"))
+            if (Build.VERSION.SDK_INT >= 29 && context.getSystemService(android.app.role.RoleManager::class.java)
+                    .isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT))
+                add(Entry("Bots & AI", "Default assistant", "Choose OpenBot in Android", Icons.Rounded.Tune, "assistant"))
+        }
         add(Entry("Account & places", profile?.name ?: profile?.email ?: if (workspace?.isOpenBot == true) "OpenBot account" else "Sign in to dusk",
             listOfNotNull(profile?.email, account.server).joinToString(" · ").ifBlank { "Account and server access" }, Icons.Rounded.AccountCircle, Routes.ACCOUNT, "profile email sign in"))
         add(Entry("Account & places", "Workspaces", workspace?.saved?.shown?.let { "Using $it · ${places?.places?.size ?: 0} paired" } ?: "Pair a workspace", Icons.Rounded.Computer, Routes.PLACES, "instabox wake"))
@@ -349,6 +370,16 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
                         SettingRow(row.title, row.detail, row.icon, badge = badge,
                             modifier = row.tag?.let { modifier.testTag(it) } ?: modifier, onClick = {
                             when (row.route) {
+                                "teamPush" -> DevicePush.toggle(context, server, "push", !push)
+                                "teamPreview" -> if (!DevicePush.privacyLock) DevicePush.toggle(context, server, "preview", !preview)
+                                "backHome" -> {
+                                    backHome = !backHome
+                                    context.widgets().edit().putBoolean("backHome", backHome).apply()
+                                }
+                                "assistant" -> if (Build.VERSION.SDK_INT >= 29) {
+                                    val roles = context.getSystemService(android.app.role.RoleManager::class.java)
+                                    context.startActivity(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_ASSISTANT))
+                                }
                                 "permission" -> notificationSettings()
                                 "share", "models" -> picker = row.route
                                 else -> open(row.route)

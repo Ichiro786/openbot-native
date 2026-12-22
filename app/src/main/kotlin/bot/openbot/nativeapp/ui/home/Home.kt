@@ -100,6 +100,7 @@ import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.data.Preset
 import bot.openbot.nativeapp.data.WorkspaceState
 import bot.openbot.nativeapp.protocol.Bot
+import bot.openbot.nativeapp.protocol.bool
 import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.protocol.HomeLayout
 import bot.openbot.nativeapp.protocol.FolderMoves
@@ -276,7 +277,8 @@ fun HomeScreen(
             ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot, title,
         )
     }
-    CompositionLocalProvider(LocalHome provides home, LocalHaze provides haze) {
+    val team by ws.integrations.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalHome provides home, LocalHaze provides haze, bot.openbot.nativeapp.ui.common.LocalTeam provides team) {
     Box(Modifier.fillMaxSize().background(ground).testTag("home")) {
         PullToRefreshBox(
             isRefreshing = refreshing,
@@ -340,6 +342,17 @@ fun HomeScreen(
                     Spacer(Modifier.width(10.dp))
                     Text("Pick a bot to send what you shared", Modifier.weight(1f), color = MaterialTheme.colorScheme.onTertiaryContainer)
                     TextButton(onClick = { model.takeShared() }) { Text("Cancel") }
+                }
+            }
+            if (ws.isOpenBot && state.link is Link.Online && group == null && !home.selecting && shared == null) {
+                val needs = state.bots.filter { !it.hidden && it.raw.bool("needsApproval") == true }
+                if (needs.isNotEmpty()) item(key = "team.approvals") {
+                    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (bot in needs) item(key = bot.id) {
+                            androidx.compose.material3.FilledTonalButton({ open(bot) }) { Text("Review · ${bot.name}") }
+                        }
+                    }
                 }
             }
             val warning = state.syncWarning

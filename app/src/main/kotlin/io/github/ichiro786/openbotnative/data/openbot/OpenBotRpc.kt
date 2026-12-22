@@ -69,6 +69,9 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
         }
     }
 
+    internal suspend fun download(path: String, limit: Int) =
+        connection?.download(path, limit) ?: throw RpcFailure.Unsupported()
+
     internal suspend fun avatarTransfer(bytes: ByteArray): String {
         require(bytes.size in 1..524288)
         val peer = connection ?: throw RpcFailure.Unsupported()

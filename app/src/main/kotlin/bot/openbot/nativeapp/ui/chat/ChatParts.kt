@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import bot.openbot.nativeapp.ui.avatar.RoomAvatar
 import bot.openbot.nativeapp.ui.common.MenuAction
+import bot.openbot.nativeapp.ui.common.TeamFace
 import bot.openbot.nativeapp.ui.common.GlassDropdown
 import bot.openbot.nativeapp.data.Preset
 import bot.openbot.nativeapp.ui.theme.Surface
@@ -297,8 +298,8 @@ fun ChatBar(
     ) {
         IconButton(onClick = onBack, modifier = Modifier.testTag("back")) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
         if (bot != null) Box(
-            Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile).testTag("chat.header"),
-        ) { RoundFace(bot, state, listening) }
+            Modifier.clip(if (openBot) RoundedCornerShape(12.dp) else CircleShape).clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile).testTag("chat.header"),
+        ) { RoundFace(bot, state, listening, openBot) }
         else Box(Modifier.clip(RoundedCornerShape(15.dp)).clickable(role = Role.Button, onClickLabel = "Room settings", onClick = openProfile).testTag("chat.header")) {
             RoomAvatar(members, 44.dp)
         }
@@ -350,7 +351,10 @@ fun ChatBar(
             if (live) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(8.dp).background(Color(0xFF34C759), CircleShape))
         }
         if (bot != null) Box {
-            IconButton(onClick = { menu = true }, modifier = Modifier.testTag("chat.more")) { Icon(Icons.Rounded.MoreVert, "More") }
+            if (openBot) androidx.compose.material3.FilledTonalIconButton(
+                onClick = { menu = true }, modifier = Modifier.testTag("chat.more")
+            ) { Icon(Icons.Rounded.MoreVert, "Bot commands") }
+            else IconButton(onClick = { menu = true }, modifier = Modifier.testTag("chat.more")) { Icon(Icons.Rounded.MoreVert, "More") }
             GlassDropdown(menu, { menu = false }, tag = "chat.menu") {
                 listOfNotNull(
                     if (openBot) null else MenuAction("New conversation", Icons.Rounded.Add, "chat.new") { newTask() },
@@ -365,13 +369,15 @@ fun ChatBar(
 }
 
 @Composable
-private fun RoundFace(bot: Bot, state: WorkspaceState, listening: () -> Boolean) {
+private fun RoundFace(bot: Bot, state: WorkspaceState, listening: () -> Boolean, morph: Boolean) {
     val tint = BotColors.of(bot.tint)
     val ground = if (LocalDusk.current.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
-    Box(Modifier.size(44.dp).background(ground, CircleShape), contentAlignment = Alignment.Center) {
-        val typing by remember(listening) { derivedStateOf(listening) }
+    val typing by remember(listening) { derivedStateOf(listening) }
+    val radius by animateFloatAsState(if (morph && (typing || bot.busy)) 12f else 22f,
+        motion.spatialFast(), label = "Bot header")
+    Box(Modifier.size(44.dp).background(ground, RoundedCornerShape(radius.coerceIn(0f, 22f).dp)), contentAlignment = Alignment.Center) {
         val mood = bot.mood(state).let { if (it == Mood.Idle && typing) Mood.Listening else it }
-        PixelSprite(bot.body, tint, Modifier.size(26.dp), mood)
+        TeamFace(bot, Modifier.size(44.dp)) { PixelSprite(bot.body, tint, Modifier.size(26.dp), mood) }
     }
 }
 

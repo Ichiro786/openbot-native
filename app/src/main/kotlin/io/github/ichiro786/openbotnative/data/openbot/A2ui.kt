@@ -3,12 +3,13 @@ package io.github.ichiro786.openbotnative.data.openbot
 import kotlinx.serialization.json.*
 
 private val surfaceIdPattern = Regex("[A-Za-z0-9_.:-]{1,128}")
-private val catalog = setOf("Card", "Column", "Row", "Text", "Badge", "Button", "Form", "Progress", "Chart")
+private val catalog = setOf("Card", "Column", "Row", "Text", "Badge", "Button", "Form", "Credential", "Payment", "Approval", "Choice", "Progress", "Chart")
 private val operations = setOf("createSurface", "updateComponents", "updateDataModel")
 
 internal fun JsonObject.surfaceEvents(): JsonElement? {
     val spec = (get("uiBlock") as? JsonObject)?.get("spec") as? JsonObject
-    val custom = get("customEvent") as? JsonObject
+    val custom = (get("customEvent") as? JsonObject) ?: (get("event") as? JsonObject)
+        ?.takeIf { it.text("type") == "CUSTOM" }
     val payload = spec?.get("a2ui") ?: spec?.takeIf { it.text("type") == "a2ui" }
         ?: custom?.takeIf { it.text("name") == "a2ui" }?.get("value") ?: return null
     return (payload as? JsonObject)?.get("messages") ?: payload
@@ -72,6 +73,16 @@ internal fun a2ui(payload: JsonElement): JsonObject? = try {
         return buildJsonObject {
             put("component", kind)
             when (kind) {
+                "Credential", "Payment", "Approval", "Choice" -> {
+                    require(id == "root")
+                    // Untrusted templates may describe an intent, never supply fields, callbacks or payment data.
+                    put("text", when (kind) {
+                        "Credential" -> "Credential request · Review on the host"
+                        "Payment" -> "Payment request · Review on the host"
+                        "Approval" -> "Approval · Use the verified server request"
+                        else -> "Choice · Use the server options"
+                    })
+                }
                 "Text", "Badge" -> put("text", label(node.getValue("text")))
                 "Progress" -> put("value", fraction(node.getValue("value")))
                 "Chart" -> {
@@ -101,3 +112,42 @@ internal fun a2ui(payload: JsonElement): JsonObject? = try {
   catch (_: NoSuchElementException) { null }
   catch (_: IllegalStateException) { null }
   catch (_: RpcFailure.Malformed) { null }
+
+// Rebuilt in log order per chat. Keep incomplete creates until their components arrive.
+internal class SurfaceStream {
+    private val histories = linkedMapOf<String, List<JsonElement>>()
+
+    var changed: String? = null
+        private set
+
+    fun apply(payload: JsonElement): JsonObject? {
+        changed = null
+        val events = payload as? JsonArray ?: listOf(payload)
+        if (events.size !in 1..64 || payload.toString().length > 65536) return null
+        var surface: String? = null
+        var history = emptyList<JsonElement>()
+        for (event in events) {
+            val envelope = event as? JsonObject ?: return null
+            val op = envelope.keys.singleOrNull { it in operations || it == "deleteSurface" } ?: return null
+            val id = (envelope[op] as? JsonObject)?.text("surfaceId")?.takeIf(surfaceIdPattern::matches) ?: return null
+            if (surface == null) {
+                surface = id
+                history = histories[id].orEmpty()
+            }
+            if (surface != id) return null
+            history = when (op) {
+                "deleteSurface" -> emptyList()
+                "createSurface" -> listOf(event)
+                else -> if (history.isEmpty()) return null else history + event
+            }
+        }
+        val id = surface ?: return null
+        changed = id
+        histories.remove(id)
+        if (history.isEmpty() || history.size > 64 || JsonArray(history).toString().length > 65536) return null
+        if (histories.size >= 16) histories.remove(histories.keys.first())
+        val rendered = a2ui(JsonArray(history))
+        if (rendered?.text("component") !in setOf("Credential", "Payment")) histories[id] = history
+        return rendered
+    }
+}

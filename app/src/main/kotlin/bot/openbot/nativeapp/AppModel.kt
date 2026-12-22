@@ -76,6 +76,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
@@ -182,13 +183,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun opened() { _open.resetReplayCache() }
 
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+    private val joined = mutableMapOf<String, Workspace>()
     private val network = object : ConnectivityManager.NetworkCallback() {
         private var current: Network? = null
 
         override fun onAvailable(network: Network) {
             val changed = current != null && current != network
             current = network
-            _workspace.value?.nudge(networkChanged = changed)
+            viewModelScope.launch { nudgeAll(changed) }
         }
 
         override fun onLost(network: Network) {
@@ -200,7 +202,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         override fun onStart(owner: LifecycleOwner) {
             inFront = true
             DevicePush.away.value = false
-            _workspace.value?.nudge(networkChanged = false)
+            nudgeAll(false)
             _workspace.value?.resumePresence()
         }
 
@@ -298,43 +300,70 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         DevicePush.token.value = null
     }
 
-    private fun activate(saved: SavedPlace) {
-        pushRegistration?.cancel()
-        _workspace.value?.stop()
-        wakeSetting?.cancel()
+
+    private fun nudgeAll(changed: Boolean) {
+        joined.values.forEach { it.nudge(changed) }
+        _workspace.value?.takeUnless { it.isOpenBot }?.nudge(changed)
+    }
+
+    private fun join(saved: SavedPlace): Workspace {
         val id = saved.place.id
-        accountPhoto?.cancel()
-        mobileAccount.value = null
-        if (saved.place.transport == "openbot" || openBotActive) {
-            Push.activeId = null
-            val ws = Workspace(viewModelScope, saved) {}
-            _workspace.value = ws
-            val encoded = _vault.value?.sessions?.get(id)
-            wakeSetting = viewModelScope.launch {
-                var record = try {
-                    withContext(Dispatchers.Default) { restoreSession(id, checkNotNull(encoded)) }
-                } catch (_: Exception) {
-                    if (_workspace.value === ws) {
-                        ws.unreadable()
-                        _problems.tryEmit("Unable to restore OpenBot. Forget this server and pair again.")
-                    }
-                    return@launch
-                }
-                if (_workspace.value !== ws) return@launch
+        joined[id]?.let { return it }
+        val ws = Workspace(viewModelScope, saved) {}
+        joined[id] = ws
+        val encoded = _vault.value?.sessions?.get(id)
+        viewModelScope.launch {
+            try {
+                var record = withContext(Dispatchers.Default) { restoreSession(id, checkNotNull(encoded)) }
+                if (joined[id] !== ws) return@launch
                 if (record.needsPushKey && DevicePush.configured) {
                     val upgraded = record.withPushKey()
                     val updated = withContext(Dispatchers.Default) { upgraded.encode() }
                     val next = save { v ->
                         if (v.sessions[id] == encoded) v.copy(sessions = v.sessions + (id to updated)) else v
                     }
-                    if (_workspace.value !== ws) return@launch
                     if (next?.sessions?.get(id) == updated) record = upgraded
                 }
-                showMobileAccount(ws, record.account)
-                ws.startOpenBot(getApplication(),record) {
-                    if (_workspace.value === ws) forget(id)
+                if (joined[id] === ws) {
+                    ws.startOpenBot(getApplication(), record) { if (joined[id] === ws) forget(id) }
+                    ws.selectMobile(_workspace.value === ws)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) {
+                if (joined[id] === ws) {
+                    ws.unreadable()
+                    _problems.tryEmit("Unable to restore OpenBot. Forget this server and pair again.")
+                }
+            }
+        }
+        return ws
+    }
+
+    private fun activate(saved: SavedPlace) {
+        pushRegistration?.cancel()
+        _workspace.value?.let { old ->
+            if (old.isOpenBot) {
+                old.present(null)
+                old.selectMobile(false)
+            } else old.stop()
+        }
+        wakeSetting?.cancel()
+        val id = saved.place.id
+        accountPhoto?.cancel()
+        mobileAccount.value = null
+        if (saved.place.transport == "openbot" || openBotActive) {
+            Push.activeId = null
+            val ws = join(saved)
+            _workspace.value = ws
+            ws.selectMobile(true)
+            _vault.value?.places?.filter { it.place.transport == "openbot" }?.forEach { join(it) }
+            wakeSetting = viewModelScope.launch {
                 if (_vault.value?.active != id) save { it.copy(active = id) }
+                val encoded = _vault.value?.sessions?.get(id)
+                val account = withContext(Dispatchers.Default) {
+                    runCatching { restoreSession(id, checkNotNull(encoded)).account }.getOrNull()
+                }
+                if (account != null && _workspace.value === ws) showMobileAccount(ws, account)
             }
             return
         }
@@ -496,6 +525,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         if (saved?.places?.none { it.place.id == placeId } != false) return false
         _workspace.value?.takeIf { it.saved.place.id == placeId }?.relink(link)
         return true
+    }
+
+    fun assist() {
+        viewModelScope.launch {
+            val ws = kotlinx.coroutines.withTimeoutOrNull(15_000) { workspace.filterNotNull().first() } ?: return@launch
+            val id = ws.saved.place.id
+            val chief = getApplication<Application>().widgets().getString("chief:$id", null)
+            if (chief != null && kotlinx.coroutines.withTimeoutOrNull(15_000) { ws.state.first { it.loaded }.bots.any { it.id == chief && !it.hidden } } == true &&
+                workspace.value === ws) _open.tryEmit(OpenTarget(botId = chief, environmentId = id))
+        }
     }
 
     fun switchTo(placeId: String) {
@@ -762,10 +801,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                             check(v.places.all { it.place.transport == "openbot" } && v.account == null)
                             check(v.sessions[id] == previous)
                             v.copy(places = v.places.filterNot { it.place.id == id } + saved, active = id,
-                                sessions = v.sessions + (id to record.encode()), pendingSignIn = null)
+                                sessions = v.sessions + (id to record.encode()), autofill = v.autofill.filterKeys { !it.startsWith("$id:") }, pendingSignIn = null)
                         }
                         if (result != null) {
                             uncommitted = null
+                            joined.remove(id)?.stop()
                             activate(saved)
                         }
                         result != null
@@ -820,22 +860,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             val saved = _vault.value?.places?.find { it.place.id == placeId } ?: return@launch
             if (saved.place.transport == "openbot") {
                 val expected = _vault.value?.sessions?.get(placeId)
-                val next = save { v ->
+                save { v ->
                     check(v.sessions[placeId] == expected)
-                    v.copy(sessions = v.sessions.revoke(placeId), places = v.places.filterNot { it.place.id == placeId },
+                    v.copy(sessions = v.sessions.revoke(placeId), autofill = v.autofill.filterKeys { !it.startsWith("$placeId:") }, places = v.places.filterNot { it.place.id == placeId },
                         active = v.active?.takeUnless { it == placeId })
                 } ?: return@launch
                 val context = getApplication<Application>()
                 context.clearNotices(placeId)
-                context.widgets().edit().remove("seen:$placeId").apply()
-                current?.takeIf { it.saved.place.id == placeId }?.unregisterMobile()
-                if (_workspace.value?.saved?.place?.id == placeId) {
+                context.widgets().edit().remove("seen:$placeId").remove("preview:$placeId").remove("push:$placeId").remove("chief:$placeId").apply()
+                val removed = joined.remove(placeId)
+                if (removed != null) {
+                    try { removed.unregisterMobile() } finally { removed.stop() }
+                }
+                if (removed != null && _workspace.value === removed) {
                     wakeSetting?.cancel()
-                    _workspace.value?.stop()
                     _workspace.value = null
                     mobileAccount.value = null
-                    next.places.firstOrNull()?.let(::activate)
-                    if (next.sessions.isEmpty()) applicationContextCleanup()
+                    _vault.value?.places?.firstOrNull()?.let(::activate)
+                    if (_vault.value?.sessions.isNullOrEmpty()) applicationContextCleanup()
                 }
                 runCatching { SealedPlaceStore(context, placeId).clear() }
                 runCatching { settings.forgetPlace(placeId) }
@@ -865,6 +907,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         Push.activeId = null
         runCatching { connectivity?.unregisterNetworkCallback(network) }
         ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)
-        _workspace.value?.stop()
+        joined.values.forEach { it.stop() }
+        joined.clear()
+        _workspace.value?.takeUnless { it.isOpenBot }?.stop()
     }
 }

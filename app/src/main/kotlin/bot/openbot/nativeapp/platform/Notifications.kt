@@ -26,6 +26,16 @@ internal object DevicePush {
         listOf(BuildConfig.FCM_APP_ID, BuildConfig.FCM_API_KEY, BuildConfig.FCM_PROJECT_ID,
             BuildConfig.FCM_SENDER_ID).all { it.isNotBlank() }
     }
+    val status = MutableStateFlow<Map<String, String>>(emptyMap())
+    val revision = MutableStateFlow(0)
+    @Volatile var privacyLock = true
+    fun enabled(context: Context, id: String) = context.widgets().getBoolean("push:$id", true)
+    fun preview(context: Context, id: String) = context.widgets().getBoolean("preview:$id", false)
+    fun toggle(context: Context, id: String, key: String, value: Boolean) {
+        context.widgets().edit().putBoolean("$key:$id", value).apply()
+        context.clearNotices(id)
+        revision.update { it + 1 }
+    }
     val away = MutableStateFlow(true)
     val token = MutableStateFlow<String?>(null)
 
@@ -42,14 +52,17 @@ internal object DevicePush {
         }
     }
 
-    suspend fun register(context: Context, session: StoredSession, rpc: OpenBotRpc, state: Registration) {
+    suspend fun register(context: Context, session: StoredSession, rpc: OpenBotRpc, state: Registration, selected: StateFlow<Boolean>) {
         state.prepare(configured && !session.needsPushKey)
         if (state.phase == Phase.UNCONFIGURED) return
+        val changes = combine(token, away, selected, revision) { t, a, foreground, version ->
+            Triple(t, a || !foreground, version)
+        }
         var removed = false
         while (currentCoroutineContext().isActive) {
-            val before = token.value to away.value
+            val before = changes.first()
             try {
-                if (!context.allowed()) {
+                if (!context.allowed() || !enabled(context, session.id)) {
                     if (!removed) rpc.push(session, null, true, "")
                     removed = true
                     state.prepare(true)
@@ -57,8 +70,9 @@ internal object DevicePush {
                     removed = false
                     if (token.value == null) token.compareAndSet(null, withTimeoutOrNull(15000) { fetch(context) })
                     val value = checkNotNull(token.value)
-                    if (state.start(value, before.second)) {
-                        rpc.push(session, value, before.second, Locale.getDefault().toLanguageTag())
+                    val preview = !privacyLock && preview(context, session.id)
+                    if (state.start(value, before.second, preview)) {
+                        rpc.push(session, value, before.second, Locale.getDefault().toLanguageTag(), preview)
                         state.complete(true)
                     }
                 }
@@ -67,8 +81,14 @@ internal object DevicePush {
             } catch (_: Exception) {
                 state.complete(false)
             }
+            status.update { it + (session.id to when {
+                state.phase == Phase.FAILED_RETRY -> "Registration failed · retrying"
+                removed -> "Off"
+                state.phase == Phase.REGISTERED -> "Registered · sealed notifications"
+                else -> "Waiting for Firebase"
+            }) }
             val wait = if (state.phase == Phase.FAILED_RETRY) 30_000L else 300_000L
-            withTimeoutOrNull(wait) { token.combine(away) { t, a -> t to a }.first { it != before } }
+            withTimeoutOrNull(wait) { changes.first { it != before } }
         }
     }
 }
@@ -87,7 +107,7 @@ internal fun Context.clearNotices(scope: String, turnsOnly: Boolean = false) {
 @SuppressLint("MissingPermission") // allowed() checks runtime permission before posting.
 internal fun Context.notice(scope: String, thread: String, title: String, text: String?, turn: Turn? = null,
                             silent: Boolean = false) {
-    if (!allowed()) return
+    if (!allowed() || !DevicePush.enabled(this, scope)) return
     val manager = getSystemService(NotificationManager::class.java)
     val channel = when {
         turn != null -> "openbot.turn"
@@ -100,7 +120,9 @@ internal fun Context.notice(scope: String, thread: String, title: String, text: 
     val tap = tap(scope, targetId(scope, thread))
     fun base() = Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_notification)
     val ongoing = turn != null && turn != Turn.DONE
-    val card = base().setContentTitle(title.take(160)).setContentText(text)
+    val redact = DevicePush.privacyLock || !DevicePush.preview(this, scope) || getSystemService(KeyguardManager::class.java).isDeviceLocked
+    val card = base().setContentTitle(if (redact) getString(R.string.app_name) else title.take(160))
+        .setContentText(if (redact && turn == null) null else text)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
         .setPublicVersion(base().setContentTitle(getString(R.string.app_name)).build())
         .setLargeIcon(Avatars.renderBitmap(resources, null, null)).setContentIntent(tap)
@@ -140,8 +162,7 @@ class OpenBotMessagingService : FirebaseMessagingService() {
                         val seen = widgets().getString(key, "").orEmpty().split(',').takeLast(32)
                         val digest = targetId(scope, opened.thread + "/" + (opened.messageId ?: wire))
                         if (digest in seen || vault.read().sessions[scope] != encoded) break
-                        notice(scope, opened.thread, opened.title,
-                            opened.preview(getSystemService(KeyguardManager::class.java).isDeviceLocked),
+                        notice(scope, opened.thread, opened.title, opened.preview(DevicePush.privacyLock),
                             silent = message.data["sound"] == null)
                         widgets().edit().putString(key, (seen + digest).joinToString(",")).apply()
                         if (vault.read().sessions[scope] != encoded) clearNotices(scope)

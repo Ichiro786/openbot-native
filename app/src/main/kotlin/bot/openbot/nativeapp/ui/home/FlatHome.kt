@@ -86,6 +86,7 @@ import bot.openbot.nativeapp.protocol.Room
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.avatar.Mood
 import bot.openbot.nativeapp.ui.avatar.PixelSprite
+import bot.openbot.nativeapp.ui.common.TeamFace
 import bot.openbot.nativeapp.ui.avatar.RoomAvatar
 import bot.openbot.nativeapp.ui.chat.TypingDots
 import bot.openbot.nativeapp.ui.chat.preview
@@ -297,7 +298,9 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
             .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); run { menuPoint = point; menu = true } })
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.${bot.name}"),
     ) {
-        PixelSprite(bot.body, tint, avatarModifier.size(PinnedBotFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
+        TeamFace(bot, avatarModifier.size(PinnedBotFace).align(Alignment.TopStart)) {
+            PixelSprite(bot.body, tint, avatarModifier.size(PinnedBotFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
+        }
         if (bot.mood(state) == Mood.Working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = ink, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
             Text(bot.name, style = MaterialTheme.typography.headlineMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -394,7 +397,9 @@ private fun BareTile(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(PinnedBotFace + 8.dp), contentAlignment = Alignment.Center) {
-            PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(PinnedBotFace), bot.mood(state))
+            TeamFace(bot, Modifier.size(PinnedBotFace)) {
+                PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(PinnedBotFace), bot.mood(state))
+            }
             when {
                 bot.mood(state) == Mood.Working -> CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
                 unread -> Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(11.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape))
@@ -463,10 +468,12 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
 
 @Composable
 private fun Face(bot: Bot, state: WorkspaceState, style: FlatStyle) {
-    if (style == FlatStyle.Pixel) BotAvatar(bot.name, bot.body, bot.tint, RowBotFace, mood = bot.mood(state))
-    else Box(Modifier.size(RowBotFace), contentAlignment = Alignment.Center) {
-        PixelSprite(bot.body, BotColors.of(bot.tint),
-            Modifier.size(if (bot.body?.startsWith("bloub:") == true) RowBotFace else 44.dp), bot.mood(state))
+    TeamFace(bot, Modifier.size(RowBotFace)) {
+        if (style == FlatStyle.Pixel) BotAvatar(bot.name, bot.body, bot.tint, RowBotFace, mood = bot.mood(state))
+        else Box(Modifier.size(RowBotFace), contentAlignment = Alignment.Center) {
+            PixelSprite(bot.body, BotColors.of(bot.tint),
+                Modifier.size(if (bot.body?.startsWith("bloub:") == true) RowBotFace else 44.dp), bot.mood(state))
+        }
     }
 }
 

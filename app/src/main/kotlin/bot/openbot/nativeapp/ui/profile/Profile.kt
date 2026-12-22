@@ -119,6 +119,11 @@ import bot.openbot.nativeapp.protocol.Bot
 import bot.openbot.nativeapp.ui.LocalSnackbar
 import bot.openbot.nativeapp.ui.avatar.Avatars
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
+import bot.openbot.nativeapp.platform.widgets
+import bot.openbot.nativeapp.ui.common.LocalTeam
+import bot.openbot.nativeapp.ui.common.TeamFace
+import bot.openbot.nativeapp.ui.common.SaveDocument
+import bot.openbot.nativeapp.ui.common.SettingRow
 import bot.openbot.nativeapp.ui.avatar.PixelSprite
 import bot.openbot.nativeapp.ui.common.Empty
 import bot.openbot.nativeapp.ui.common.GlassIconButton
@@ -186,7 +191,12 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(176.dp).clip(Cookie9).background(if (dark) mix(tint, scheme.background, 0.40f) else mix(tint, Color.White, 0.34f)), contentAlignment = Alignment.Center) {
-                PixelSprite(bot.body, tint, Modifier.size(104.dp), bot.mood(state), eyes = Color.White)
+                val team by ws.integrations.collectAsStateWithLifecycle()
+                androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides team) {
+                    TeamFace(bot, Modifier.size(176.dp)) {
+                        PixelSprite(bot.body, tint, Modifier.size(104.dp), bot.mood(state), eyes = Color.White)
+                    }
+                }
             }
             Spacer(Modifier.height(18.dp))
             Text(bot.name, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
@@ -471,6 +481,28 @@ private fun OpenBotProfile(
         }
     }
 
+    val prefs = LocalContext.current.widgets()
+    val key = "chief:${ws.saved.place.id}"
+    var chief by remember(key, bot.id) { mutableStateOf(prefs.getString(key, null) == bot.id) }
+    SettingRow(if (chief) "Remove phone Chief of Staff" else "Make phone Chief of Staff",
+        "Open this bot from Android Assistant on this server. No server permissions change.", onClick = {
+            chief = !chief
+            prefs.edit().putString(key, bot.id.takeIf { chief }).apply()
+        })
+    val version = remember(bot.avatarUrl) {
+        runCatching { bot.avatarUrl?.let { android.net.Uri.parse(it).getQueryParameter("v") } }.getOrNull()
+    }
+    val current = peer
+    if (online && version != null && current != null)
+        SaveDocument("${bot.name}-avatar", "Download photo") { current.download(bot.id, version) }
+    SaveDocument("${bot.name}.json", "Export profile preset") {
+        buildJsonObject {
+            put("name", bot.name)
+            put("title", bot.title)
+            put("description", bot.description)
+            put("color", bot.color)
+        }.toString().toByteArray()
+    }
     SectionLabel("Profile")
     if (android.os.Build.VERSION.SDK_INT >= 28) {
         val context = LocalContext.current
