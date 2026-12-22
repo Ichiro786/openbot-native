@@ -107,8 +107,12 @@ internal fun Context.clearNotices(scope: String, turnsOnly: Boolean = false) {
 @SuppressLint("MissingPermission") // allowed() checks runtime permission before posting.
 internal fun Context.notice(scope: String, thread: String, title: String, text: String?, turn: Turn? = null,
                             silent: Boolean = false) {
-    if (!allowed() || !DevicePush.enabled(this, scope)) return
     val manager = getSystemService(NotificationManager::class.java)
+    if (turn == Turn.DONE) {
+        manager.cancel("ob:$scope:$thread", 2)
+        return
+    }
+    if (!allowed() || !DevicePush.enabled(this, scope)) return
     val channel = when {
         turn != null -> "openbot.turn"
         silent -> "openbot.silent"
@@ -119,7 +123,7 @@ internal fun Context.notice(scope: String, thread: String, title: String, text: 
         if (turn != null || silent) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_DEFAULT))
     val tap = tap(scope, targetId(scope, thread))
     fun base() = Notification.Builder(this, channel).setSmallIcon(R.drawable.ic_notification)
-    val ongoing = turn != null && turn != Turn.DONE
+    val ongoing = turn != null
     val redact = DevicePush.privacyLock || !DevicePush.preview(this, scope) || getSystemService(KeyguardManager::class.java).isDeviceLocked
     val card = base().setContentTitle(if (redact) getString(R.string.app_name) else title.take(160))
         .setContentText(if (redact && turn == null) null else text)
@@ -129,7 +133,7 @@ internal fun Context.notice(scope: String, thread: String, title: String, text: 
         .setLocalOnly(false).setOngoing(ongoing).setAutoCancel(!ongoing).setOnlyAlertOnce(turn != null)
         .addAction(Notification.Action.Builder(null, getString(R.string.platform_open), tap).build())
     if (turn == Turn.WORKING) card.setProgress(0, 0, true)
-    if (turn != null) card.setTimeoutAfter(if (ongoing) 600_000 else 6000)
+    if (ongoing) card.setTimeoutAfter(600_000)
     manager.notify("ob:$scope:$thread", if (turn == null) 1 else 2, card.build())
 }
 

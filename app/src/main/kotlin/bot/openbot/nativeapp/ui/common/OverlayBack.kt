@@ -5,6 +5,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -91,4 +98,36 @@ internal fun Modifier.behindDetail(covered: Boolean): Modifier {
     val detail = LocalDetailMotion.current ?: return hidden
     if (LocalDusk.current.reducedMotion) return hidden
     return hidden.previousLayer { detail.progress.value?.invoke() ?: 0f }
+}
+
+internal fun Modifier.dismissMenuOutside(close: () -> Unit) = pointerInput(close) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        close()
+    }
+}
+
+// Android normally dispatches Back to the IME before the activity. Only intercept
+// while the menu covers the editor, leaving the editor and its selection intact.
+@Composable
+internal fun MenuBack(progress: Animatable<Float, AnimationVector1D>, closing: Boolean,
+    enabled: Boolean = true, close: () -> Unit) {
+    if (!enabled) return
+    OverlayBack(progress, closing, onCommit = close)
+    BeforeKeyboardBack(close)
+}
+
+@Composable
+internal fun BeforeKeyboardBack(close: () -> Unit) {
+    if (android.os.Build.VERSION.SDK_INT >= 33 && WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
+        val view = LocalView.current
+        val latest = rememberUpdatedState(close)
+        DisposableEffect(view) {
+            val dispatcher = view.findOnBackInvokedDispatcher()
+            val callback = android.window.OnBackInvokedCallback { latest.value() }
+            dispatcher?.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+            onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
+        }
+    }
 }

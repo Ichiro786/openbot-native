@@ -56,11 +56,25 @@ internal class TeamPrompt private constructor(
     data class Field(
         val id: String, val title: String, val body: String, val detail: String?, val options: List<String>,
         val secret: Boolean, val multiple: Boolean, val newlineChoices: Boolean, val required: Boolean,
-        val allowText: Boolean,
-    )
+        val allowText: Boolean, val kind: String = "text", val min: Int? = null, val max: Int? = null,
+    ) {
+        fun valid(value: String) = when (kind) {
+            "date" -> runCatching { java.time.LocalDate.parse(value) }.isSuccess
+            "toggle", "checkbox", "boolean" -> value == "true" || value == "false"
+            "slider" -> if (min != null && max != null) value.toIntOrNull()?.let { it in min..max } == true else value.toDoubleOrNull()?.isFinite() == true
+            "number" -> value.toDoubleOrNull()?.isFinite() == true
+            else -> true
+        }
+    }
+
+    // An empty answer skips the host prompt. A separate vault save is never a prompt answer.
+    fun skipVault(): JsonObject? = if (vaultKind == null || !canAnswer) null else buildJsonObject {
+        put("requestId", requestId)
+        put("answers", emptyBody)
+    }
 
     fun answer(input: Map<String, List<String>>): JsonObject? {
-        if (!canAnswer || fields.any { it.secret } || input.isEmpty() ||
+        if (!canAnswer || vaultKind != null || fields.any { it.secret } || input.isEmpty() ||
             input.keys.any { key -> key != "_preview" && fields.none { it.id == key } }) return null
         val edited = input["_preview"]
         if (edited != null && (preview == null || editLabel == null || edited.size != 1 ||
@@ -71,7 +85,7 @@ internal class TeamPrompt private constructor(
                 val values = input[field.id].orEmpty()
                 if (values.isEmpty() && !field.required) continue
                 if (values.isEmpty() || values.size > (if (field.multiple) 32 else 1) ||
-                    values.any { it.isBlank() || !field.allowText && it !in field.options } ||
+                    values.any { it.isBlank() || !field.valid(it) || !field.allowText && it !in field.options } ||
                     values.distinct().size != values.size) return null
                 put(field.id, JsonArray((if (field.newlineChoices) listOf(values.joinToString("\n")) else values).map(::JsonPrimitive)))
             }
@@ -92,13 +106,15 @@ internal class TeamPrompt private constructor(
             val spec = block?.get("spec") as? JsonObject
             val type = spec?.text("type")
             val questions = prompt.objects("questions")
-            return type in setOf("credential", "payment", "apiKey", "vault") ||
+            // Contact questions are all nonsecret on the wire, even if the vault marker was stripped.
+            return questions.map { it.text("id") }.containsAll(VaultForm.CONTACT.fields) ||
+                type in setOf("credential", "payment", "apiKey", "vault") ||
                 listOf("vault", "apiKey", "location", "health").any { block?.containsKey(it) == true } ||
                 questions.any {
                     it["isSecret"] != null && it["isSecret"] != JsonPrimitive(false) ||
-                        it.text("id")?.lowercase() in setOf("password", "apikey", "api_key", "securitycode", "cvv", "cardnumber", "secret", "token")
+                        it.text("id")?.lowercase() in setOf("otp", "pin", "aadhaar", "password", "apikey", "api_key", "securitycode", "cvv", "cardnumber", "secret", "token")
                 } ||
-                spec.objects("fields").any { it["secret"] == JsonPrimitive(true) || it.text("kind") in setOf("password", "secret") }
+                spec.objects("fields").any { it["secret"] == JsonPrimitive(true) || it.text("kind") in setOf("password", "secret", "otp", "credential", "apiKey", "payment", "aadhaar", "identity") }
         }
 
         fun project(prompt: JsonObject, block: JsonObject?, active: Boolean, surface: JsonObject? = null): JsonObject? {
@@ -130,6 +146,8 @@ internal class TeamPrompt private constructor(
                 val form = vaultForm(block, questions)
                 val saved = (block?.get("vault") as? JsonObject)?.get("saved") is JsonObject
                 put("title", when {
+                    form == VaultForm.CONTACT -> "Vault contact"
+                    form == VaultForm.APIKEY -> "Vault API key"
                     form == VaultForm.CARD || type == "payment" -> "Protected payment card"
                     form == VaultForm.LOGIN || type == "credential" -> "Protected login"
                     else -> "Protected request"
@@ -141,12 +159,14 @@ internal class TeamPrompt private constructor(
                 form?.let { put("vaultKind", it.name.lowercase()) }
                 putJsonArray("fields") {
                     if (form != null && !saved) {
-                        val labels = mapOf("website" to "Website", "username" to "Username", "password" to "Password",
+                        val labels = mapOf("fullName" to "Full name", "address2" to "Address line 2",
+                            "postalCode" to "Postal code", "country" to "Country code", "key" to "API key",
+                            "name" to "Key name", "website" to "Website", "username" to "Username", "password" to "Password",
                             "label" to "Label", "nameOnCard" to "Name on card", "number" to "Card number", "expiry" to "Expiry (MM/YY)")
                         for (id in form.fields) addJsonObject {
-                            put("id", id); put("title", labels[id] ?: id); put("body", "")
+                            put("id", id); put("title", labels[id] ?: id.replaceFirstChar { it.uppercase() }); put("body", "")
                             put("secret", id == form.secret); put("multiple", false)
-                            put("newlineChoices", false); put("required", id == form.secret || id == "website" || id == "expiry")
+                            put("newlineChoices", false); put("required", id == form.secret || id == "name" || id == "website" || id == "expiry")
                             put("allowText", true); put("options", JsonArray(emptyList()))
                         }
                     } else addJsonObject {
@@ -209,7 +229,11 @@ internal class TeamPrompt private constructor(
                         val secret = question["isSecret"] == JsonPrimitive(true) || field?.get("secret") == JsonPrimitive(true)
                         addJsonObject {
                             put("id", id)
-                            put("title", question.text("header")?.take(120).orEmpty())
+                            put("title", (field?.text("label") ?: question.text("header") ?: id).take(120))
+                            put("fieldKind", field?.text("kind") ?: "text")
+                            for (bound in listOf("min", "max")) {
+                                (field?.get(bound) as? JsonPrimitive)?.intOrNull?.let { put(bound, it) }
+                            }
                             put("body", body)
                             put("detail", question.text("detail")?.take(2_000))
                             put("secret", secret)
@@ -236,7 +260,8 @@ internal class TeamPrompt private constructor(
                 Field(field.text("id") ?: return@mapNotNull null, field.text("title").orEmpty(), field.text("body").orEmpty(),
                     field.text("detail"), (field["options"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
                     field["secret"] == JsonPrimitive(true), field["multiple"] == JsonPrimitive(true),
-                    field["newlineChoices"] == JsonPrimitive(true), field["required"] == JsonPrimitive(true), field["allowText"] == JsonPrimitive(true))
+                    field["newlineChoices"] == JsonPrimitive(true), field["required"] == JsonPrimitive(true), field["allowText"] == JsonPrimitive(true), field.text("fieldKind") ?: "text",
+                    (field["min"] as? JsonPrimitive)?.intOrNull, (field["max"] as? JsonPrimitive)?.intOrNull)
             }
             if (fields.isEmpty()) return null
             fun labels(key: String) = (card[key] as? JsonArray).orEmpty()

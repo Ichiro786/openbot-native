@@ -131,39 +131,16 @@ fun ModelChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     instances: List<Instance>? = null,
-    compact: Boolean = false,
 ) {
     val haptic = rememberHaptic()
     val scheme = MaterialTheme.colorScheme
     val label = remember(selection, instances) { modelLabel(selection, instances) }
-    val activeInstance = remember(selection, instances) {
-        selection?.instanceId?.let { id -> instances?.firstOrNull { it.id == id } }
-    }
-    val icon = remember(activeInstance) {
-        if (activeInstance != null) providerIconFor(activeInstance.kind, activeInstance.providerId) else Icons.Rounded.AutoAwesome
-    }
-    val chipBg = if (compact) scheme.surfaceContainerHighest.copy(alpha = if (LocalDusk.current.dark) 0.55f else 0.8f) else Color.Transparent
-    Row(
-        modifier
-            .clip(CircleShape)
-            .let { if (compact) it.background(chipBg) else it.glass(CircleShape, elevated = false, style = LocalDusk.current.chat) }
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Change model") { haptic(Haptic.TAP); onClick() }
-            .padding(start = 10.dp, end = 6.dp, top = if (compact) 7.dp else 6.dp, bottom = if (compact) 7.dp else 6.dp)
-            .testTag("composer.model"),
-        verticalAlignment = Alignment.CenterVertically,
+    androidx.compose.material3.IconButton(
+        onClick = { haptic(Haptic.TAP); onClick() },
+        enabled = enabled,
+        modifier = modifier.size(48.dp).testTag("composer.model"),
     ) {
-        Icon(icon, null, Modifier.size(15.dp), tint = scheme.primary)
-        Spacer(Modifier.width(6.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = if (compact) 185.dp else 220.dp),
-        )
-        Spacer(Modifier.width(2.dp))
-        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
+        Icon(Icons.Rounded.Psychology, "Change model, $label", tint = if (enabled) scheme.primary else scheme.onSurfaceVariant)
     }
 }
 
@@ -826,27 +803,34 @@ internal fun OpenBotModelSheet(session: IntegrationSession?, revision: Long, id:
     onManageProviders: (() -> Unit)?) {
     var reload by remember { mutableIntStateOf(0) }
     var search by remember { mutableStateOf("") }
-    var options by remember(revision, reload) { mutableStateOf<List<ModelChoice>?>(null) }
-    var current by remember(revision, reload) { mutableStateOf<ModelChoice?>(null) }
-    var queued by remember(revision, reload) { mutableStateOf(false) }
-    var selected by remember(revision, reload) { mutableStateOf<ModelChoice?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("model-favourites", 0) }
+    var favourites by remember { mutableStateOf(prefs.getStringSet("models", emptySet()).orEmpty().toSet()) }
+    var fast by remember { mutableStateOf<Boolean?>(null) }
+    var options by remember { mutableStateOf<List<ModelChoice>?>(null) }
+    var current by remember { mutableStateOf<ModelChoice?>(null) }
+    var queued by remember { mutableStateOf(false) }
+    var selected by remember(reload) { mutableStateOf<ModelChoice?>(null) }
     var error by remember(revision, reload) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(revision, reload) {
-        if (session == null) return@LaunchedEffect
+    LaunchedEffect(revision, reload, saving) {
+        if (saving || session == null) return@LaunchedEffect
         try {
             val api = session.editors()
             val models = kotlinx.coroutines.coroutineScope {
                 val choices = async { api.models() }
                 val agent = api.agents().single { it.text("id") == id }
+                fast = null
                 val pending = agent["pendingRuntime"] as? JsonObject
                 val runtime = pending ?: agent
-                current = ModelChoice(runtime.text("provider").orEmpty(), runtime.text("model").orEmpty())
+                current = ModelChoice(runtime.text("provider").orEmpty(), runtime.text("model").orEmpty(),
+                    runtime.text("providerAccountId"), runtime.text("reasoningEffort"))
                 queued = pending != null
                 choices.await()
             }
             options = models
+            if (!queued) fast = current?.let { api.fastMode(id, it) }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = integrationError(e) }
     }
@@ -869,16 +853,78 @@ internal fun OpenBotModelSheet(session: IntegrationSession?, revision: Long, id:
                 val filtered = remember(all, search) {
                     all.filter { it.provider.contains(search.trim(), true) || it.model.contains(search.trim(), true) }
                 }
-                current?.let { SettingRow(if (queued) "Queued model" else "Current model", "${it.provider} · ${it.model}") }
+                val active = current
+                val model = all.find { it.provider == active?.provider && it.model == active.model }
+                val levels = model?.levels.orEmpty()
+                val speed = fast
+                current?.let {
+                    SettingRow(if (queued) "Queued model" else "Current model", "${it.provider} · ${it.model}",
+                        Icons.Rounded.Psychology)
+                }
+                if (active != null && (levels.size > 1 || speed != null)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (levels.size > 1) {
+                            var step by remember(active, levels) {
+                                mutableIntStateOf(levels.indexOf(active.effort ?: model?.effort).coerceAtLeast(0))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("Reasoning · ${levels[step]}", style = MaterialTheme.typography.labelLarge)
+                                androidx.compose.material3.Slider(step.toFloat(), { step = kotlin.math.round(it).toInt() },
+                                    enabled = !saving, steps = levels.size - 2, valueRange = 0f..levels.lastIndex.toFloat(),
+                                    onValueChangeFinished = {
+                                        val next = active.copy(effort = levels[step], levels = levels)
+                                        saving = true
+                                        current = next
+                                        scope.launch {
+                                            try { session.editors().setModel(id, next) }
+                                            catch (e: CancellationException) { throw e }
+                                            catch (e: Exception) { current = active; error = integrationError(e) }
+                                            finally { saving = false }
+                                        }
+                                    })
+                            }
+                        }
+                        if (speed != null) {
+                            Icon(Icons.Rounded.Bolt, "Fast mode", Modifier.padding(start = 12.dp))
+                            androidx.compose.material3.Switch(speed, { next ->
+                                saving = true
+                                fast = next
+                                scope.launch {
+                                    try { session.editors().setFastMode(id, next) }
+                                    catch (e: CancellationException) { throw e }
+                                    catch (e: Exception) { fast = speed; error = integrationError(e) }
+                                    finally { saving = false }
+                                }
+                            }, enabled = !saving)
+                        }
+                    }
+                }
                 SearchField(search, { search = it }, LocalDusk.current.dark, Modifier.padding(horizontal = 18.dp))
-                if (saving) LoadingIndicator()
                 if (filtered.isEmpty()) SettingRow("No matching models")
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp).imePadding()) {
-                    items(filtered) { choice ->
-                        val active = choice.provider == current?.provider && choice.model == current?.model
-                        SettingRow(choice.model, choice.provider, providerIconFor(choice.provider, null),
-                            if (active || saving) null else ({ selected = choice }), Modifier.testTag("model.pick.${choice.model}")) {
-                            if (active) Icon(Icons.Rounded.Check, "Selected")
+                val groups = remember(filtered, favourites) {
+                    filtered.groupBy { if ("${it.provider}/${it.model}" in favourites) "Favourites" else it.provider }
+                        .toSortedMap(compareBy<String> { it != "Favourites" }.thenBy { it })
+                }
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).imePadding()) {
+                    groups.forEach { (group, models) ->
+                        item { Text(group.replaceFirstChar { it.uppercase() }, Modifier.padding(20.dp, 12.dp),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
+                        items(models, key = { "${it.provider}/${it.model}" }) { choice ->
+                            val key = "${choice.provider}/${choice.model}"
+                            val starred = key in favourites
+                            val chosen = choice == model
+                            SettingRow(choice.model, if (starred) choice.provider else null,
+                                if (chosen) Icons.Rounded.Check else providerIconFor(choice.provider, null),
+                                if (chosen || saving) null else ({ selected = choice }),
+                                Modifier.then(if (LocalDusk.current.reducedMotion) Modifier else Modifier.animateItem()).testTag("model.pick.${choice.model}")) {
+                                androidx.compose.material3.IconButton({
+                                    favourites = if (starred) favourites - key else favourites + key
+                                    prefs.edit().putStringSet("models", favourites).apply()
+                                }) {
+                                    Icon(if (starred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        if (starred) "Remove ${choice.model} from favourites" else "Favourite ${choice.model}")
+                                }
+                            }
                         }
                     }
                 }
@@ -891,10 +937,11 @@ internal fun OpenBotModelSheet(session: IntegrationSession?, revision: Long, id:
                             error = null
                             scope.launch {
                                 try {
+                                    current = choice
                                     session.editors().setModel(id, choice)
                                     sheet.close {}
                                 } catch (e: CancellationException) { throw e }
-                                catch (e: Exception) { error = integrationError(e); saving = false }
+                                catch (e: Exception) { current = active; error = integrationError(e); saving = false }
                             }
                         }, dismiss = DialogAction("Cancel") { selected = null })
                 }

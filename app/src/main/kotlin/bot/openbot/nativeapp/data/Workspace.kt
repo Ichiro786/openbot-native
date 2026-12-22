@@ -1517,18 +1517,24 @@ class Workspace(
         mobile?.answerPrompt(bot, message, input, done) ?: done(false)
     }
 
-    /** Protected vault card: saves straight to the host vault; secrets never enter chat or prompt answers. */
-    internal fun saveVaultItem(kind: String, values: Map<String, String>, done: (Boolean) -> Unit) {
+    internal fun saveVaultItem(bot: String, message: Message, kind: String, values: Map<String, String>, done: (Boolean) -> Unit) {
         val session = integrations.value
         val form = io.github.ichiro786.openbotnative.data.openbot.VaultForm.entries
             .singleOrNull { it.name.lowercase() == kind }
-        if (session == null || form == null) return done(false)
+        if (session == null || form == null || session.offline ||
+            state.value.bots.singleOrNull { it.id == bot }?.messages?.singleOrNull { it.id == message.id }?.raw != message.raw)
+            return done(false)
         scope.launch {
             val ok = try {
-                session.savePrivateItem(form, values); true
+                session.savePrivateItem(form, values)
+                true
             } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
             done(ok)
         }
+    }
+
+    internal fun skipVaultRequest(bot: String, message: Message, done: (Boolean) -> Unit) {
+        mobile?.answerPrompt(bot, message, emptyMap(), done, skipVault = true) ?: done(false)
     }
 
     internal fun setAgentHidden(botId: String, hidden: Boolean) { mobile?.setArchived(botId, hidden) }

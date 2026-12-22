@@ -67,12 +67,29 @@ private suspend fun IntegrationSession.tabs(bot: String): List<BrowserTab> =
         .map { BrowserTab(segment(it.string("id")), it.string("title"), it.string("url")) }
 
 @Composable
+internal fun requestedTakeover(session: IntegrationSession?, bot: String?): JsonObject? {
+    val requests = session?.browserRequests?.collectAsStateWithLifecycle()?.value.orEmpty()
+    if (bot == null || requests.isEmpty() || session?.offline != false) return null
+    var now by remember(requests) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(requests, now) {
+        val next = requests.map { it.text("expiresAt").millis() }.filter { it > now }.minOrNull()
+        if (next != null) {
+            kotlinx.coroutines.delay((next - System.currentTimeMillis()).coerceAtLeast(1))
+            now = System.currentTimeMillis()
+        }
+    }
+    return requests.firstOrNull { it.takeoverTab(bot, now) != null }
+}
+
+@Composable
 internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId: String?, startUrl: String?, takeControl: Boolean, back: () -> Unit) {
     val session by ws.integrations.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val focus = LocalFocusManager.current
-    val requests = session?.browserRequests?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val requested = requests.firstOrNull { it.browserOwner() == botId }?.text("tabId")
+    val request = requestedTakeover(session, botId)
+    val requested = request?.text("tabId")
+    val requestId = request?.get("requestId") as? JsonPrimitive
+    var owner by remember(session, botId) { mutableStateOf<JsonPrimitive?>(null) }
     var tabs by remember(ws, botId, session) { mutableStateOf<List<BrowserTab>?>(null) }
     var selected by remember(ws, botId) { mutableStateOf<String?>(null) }
     var autoTake by remember(ws, botId) { mutableStateOf(takeControl) }
@@ -87,11 +104,11 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
     var previewOnly by remember(session, tab?.id, refresh) { mutableStateOf(false) }
     var held by remember(session, botId) { mutableStateOf<String?>(null) }
     val holds = session?.browserHolds?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val controlling = held != null && held == tab?.id && held in holds
+    val controlling = held != null && held == tab?.id && held in holds && owner == requestId && held == requested
     val inUse = !controlling && tab?.id in holds
     LaunchedEffect(holds) { if (held !in holds) held = null }
     val ready = session != null && !busy && tabs != null && listError == null
-    val canTake = ready && !inUse && input != null && preview != null && session?.absent?.contains("browser-user-control") == false
+    val canTake = requested != null && requested == tab?.id && ready && !inUse && input != null && preview != null && session?.absent?.contains("browser-user-control") == false
     var typing by remember(session, tab?.id, controlling) { mutableStateOf(false) }
     val showKeyboard = typing && controlling && input != null
     var text by remember(tab?.id, showKeyboard) { mutableStateOf("") }
@@ -103,7 +120,13 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
         scope.launch {
             try {
                 queue.withLock {
-                    if (input === live && held == tab?.id && held in session?.browserHolds?.value.orEmpty()) values.forEach { live(it) }
+                    val peer = session ?: return@withLock
+                    val id = held ?: return@withLock
+                    for (value in values) {
+                        if (input !== live || id != tab?.id || id !in peer.browserHolds.value ||
+                            requestId == null || peer.takeover(botId, id, requestId) == null) break
+                        live(value)
+                    }
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { issue = "Browser input could not reach the server." }
@@ -131,10 +154,16 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
 
     fun take() {
         val id = tab?.id ?: return
-        if (!canTake) return
+        if (!canTake || requestId == null) return
         autoTake = false
         runCommand {
+            if (takeover(botId, id, requestId) == null) return@runCommand
             browserControl(id, true)
+            if (takeover(botId, id, requestId) == null) {
+                browserControl(id, false)
+                return@runCommand
+            }
+            owner = requestId
             selected = id
             held = id
         }
@@ -145,13 +174,16 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
         val id = held
         if (id == null) back() else runCommand {
             release()
-            if (complete) completeBrowserRequest(botId, id)
+            if (complete && requestId != null) completeBrowserRequest(botId, id, requestId)
             back()
         }
     }
     BackHandler(held != null || busy) { leave(false) }
+    LaunchedEffect(held, requestId, requested, busy) {
+        if (!busy && held != null && (owner != requestId || held != requested)) runCommand { release() }
+    }
     LaunchedEffect(canTake, tab?.id, requested) {
-        if (autoTake && canTake && (requested == null || requested == tab?.id)) take()
+        if (autoTake && canTake && requested == tab?.id) take()
     }
     LaunchedEffect(session, held) {
         val peer = session ?: return@LaunchedEffect
@@ -358,7 +390,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
                 }
             }
         }
-        if (tab != null) Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+        if (tab != null && (controlling || requested == tab.id)) Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
             Button(onClick = { if (controlling) leave(true) else take() },
                 enabled = if (controlling) !busy else canTake,
                 modifier = Modifier.heightIn(min = 52.dp).testTag("browser.control"), shape = CircleShape) {

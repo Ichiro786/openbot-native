@@ -163,22 +163,26 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
             connectorLabels.getValue(id).contains(query.trim(),true)
     }
     Column(Modifier.fillMaxSize().testTag("plugins")) {
-        OutlinedTextField(query,{ query = it },Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("plugins.search"),
-            placeholder = { Text("Search apps and MCP", maxLines = 1) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }), leadingIcon = { Icon(Icons.Rounded.Search,null) },
-            singleLine = true, shape = MaterialTheme.shapes.extraLarge)
-        LazyRow(state = filters, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
-            items(categories) { cat ->
-                FilterChip(category == cat, { focus.clearFocus(); category = cat }, { Text(when (cat) {
-                    "all","connected" -> categoryLabel(cat)
-                    "data-analytics" -> "Data & Analytics"
-                    else -> cat.replaceFirstChar { it.uppercase() }
-                }) },Modifier.testTag("plugins.cat.$cat"))
+        val scrolling = searchHeader(list, query) {
+            Column {
+                OutlinedTextField(query,{ query = it },Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("plugins.search"),
+                    placeholder = { Text("Search apps and MCP", maxLines = 1) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }), leadingIcon = { Icon(Icons.Rounded.Search,null) },
+                    singleLine = true, shape = MaterialTheme.shapes.extraLarge)
+                LazyRow(state = filters, horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+                    items(categories) { cat ->
+                        FilterChip(category == cat, { focus.clearFocus(); category = cat }, { Text(when (cat) {
+                            "all","connected" -> categoryLabel(cat)
+                            "data-analytics" -> "Data & Analytics"
+                            else -> cat.replaceFirstChar { it.uppercase() }
+                        }) },Modifier.testTag("plugins.cat.$cat"))
+                    }
+                }
             }
         }
         LazyColumn(
-            Modifier.weight(1f).clipToBounds().testTag("plugins.list"), state = list,
+            scrolling.weight(1f).clipToBounds().testTag("plugins.list"), state = list,
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
             if (query.isBlank() && category == "all") {
@@ -344,11 +348,7 @@ private fun CustomServer(page: AppPage, close: () -> Unit) {
 // The v1 relay uses a pasted loopback return. Keep the callback and its state in this composition only.
 @Composable
 private fun RelayButton(page: AppPage, config: JsonObject) {
-    val browser = LocalUriHandler.current
     var flow by remember { mutableStateOf<String?>(null) }
-    var authorize by remember { mutableStateOf<String?>(null) }
-    var address by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
     val id = flow
     if (id == null) {
         Button({ page.run {
@@ -356,17 +356,29 @@ private fun RelayButton(page: AppPage, config: JsonObject) {
         } },enabled = !page.busy) { Text("Sign in and install") }
         return
     }
+    RelayReturn(page.peer, id, page.busy, page::run, { flow = null }, { page.notice = it }) {
+        page.peer.installMcp(config, signedIn = true)
+    }
+}
+
+@Composable
+internal fun RelayReturn(peer: IntegrationSession, id: String, busy: Boolean, run: (suspend () -> Unit) -> Unit,
+    close: () -> Unit, issue: (String) -> Unit, success: suspend () -> Unit) {
+    val browser = LocalUriHandler.current
+    var authorize by remember(id) { mutableStateOf<String?>(null) }
+    var address by remember(id) { mutableStateOf("") }
+    var error by remember(id) { mutableStateOf<String?>(null) }
     val body = buildJsonObject { put("flowId",id) }
     LaunchedEffect(id) {
         var done = false
         try {
             while (isActive) {
-                val status = page.peer.mcpRelay("status",body)
+                val status = peer.mcpRelay("status",body)
                 val result = status["result"] as? JsonObject
                 if (result != null) {
                     done = true
                     if (result["error"] != JsonNull) throw McpTestFailure()
-                    page.peer.installMcp(config,signedIn = true)
+                    success()
                     break
                 }
                 status.text("authorizeUrl")?.let {
@@ -377,34 +389,34 @@ private fun RelayButton(page: AppPage, config: JsonObject) {
                 delay(1500)
             }
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { page.notice = if (e is McpTestFailure) "Sign-in failed." else integrationError(e) }
+        catch (e: Exception) { issue(if (e is McpTestFailure) "Sign-in failed." else integrationError(e)) }
         finally {
-            flow = null
+            close()
             authorize = null
             address = ""
             error = null
             if (!done) withContext(NonCancellable) {
-                withTimeoutOrNull(5000) { runCatching { page.peer.mcpRelay("cancel",body) } }
+                withTimeoutOrNull(5000) { runCatching { peer.mcpRelay("cancel",body) } }
             }
         }
     }
     Text("Waiting for sign-in…")
     authorize?.let { link ->
         val url = link.toHttpUrlOrNull() ?: return@let
-        Button({ page.run { browser.openUri(link) } }) { Text("Open ${url.host}") }
+        Button({ run { browser.openUri(link) } }) { Text("Open ${url.host}") }
         val state = url.queryParameter("state")
         if (!state.isNullOrBlank()) {
             SecretField(address,{ address = it; error = null },"Paste the localhost return address")
             TextButton({
                 val query = relayQuery(address,state)
                 if (query == null) error = "The return address does not match this sign-in."
-                else page.run {
-                    page.peer.mcpRelay("complete",JsonObject(body + ("query" to JsonPrimitive(query))))
+                else run {
+                    peer.mcpRelay("complete",JsonObject(body + ("query" to JsonPrimitive(query))))
                     address = ""
                 }
-            },enabled = !page.busy) { Text("Complete sign-in") }
+            },enabled = !busy) { Text("Complete sign-in") }
             error?.let { Text(it,color = MaterialTheme.colorScheme.error) }
         }
     }
-    TextButton({ flow = null }) { Text("Cancel sign-in") }
+    TextButton({ close() }) { Text("Cancel sign-in") }
 }

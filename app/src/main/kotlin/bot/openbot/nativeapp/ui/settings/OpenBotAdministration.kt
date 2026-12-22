@@ -181,7 +181,7 @@ internal fun OpenBotVault(ws: Workspace, back: () -> Unit) {
                 }
                 SectionLabel("Add to the server vault")
                 key(ws, session) {
-                    for (form in VaultForm.entries) key(form) { PrivateForm(ws, form) }
+                    for (form in listOf(VaultForm.LOGIN, VaultForm.CARD)) key(form) { PrivateForm(ws, form) }
                 }
                 SettingRow("Existing items", "View or edit individual credentials on the host.", Icons.Rounded.Info)
             }

@@ -78,13 +78,18 @@ internal fun OpenBotConnectors(page: AppPage, openPhone: () -> Unit, openChat: (
             (connectorLabels.getValue(id).contains(query.trim(), ignoreCase = true) || brand.category.contains(query.trim(), ignoreCase = true))
     }.sortedByDescending { (id, _) -> summaries[id]?.installed == true }
     Column(Modifier.fillMaxSize().testTag("connectors")) {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            label = { Text("Search connectors") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            singleLine = true, shape = MaterialTheme.shapes.large)
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(categories) { name -> FilterChip(category == name, { category = name }, { Text(name) }) }
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        val scrolling = searchHeader(list, query) {
+            Column {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    label = { Text("Search connectors") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    singleLine = true, shape = MaterialTheme.shapes.large)
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(categories) { name -> FilterChip(category == name, { category = name }, { Text(name) }) }
+                }
+            }
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        LazyColumn(scrolling.weight(1f), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)) {
             items(rows, key = { it.key }) { (id, brand) ->
                 val enabled = page.peer.hasConnector(id)

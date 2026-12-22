@@ -13,7 +13,7 @@ private const val CUSTOM_MODELS = "custom-provider-model-settings-v1"
 private const val CUSTOM_HARNESS = "custom-provider-harness-choice-v1"
 private val baseline = setOf(AGENT_COLORS, CUSTOM_HARNESS,
     "agent-memories-v1", "agent-builtin-memory-v1", "context-reset-v1", "mcp-access-v1",
-    "agent-create-model", "agent-create-operation-v1", "agent-pending-runtime-v1", "agent-instructions-v1",
+    "agent-fast-mode-v1", "agent-create-model", "agent-create-operation-v1", "agent-pending-runtime-v1", "agent-instructions-v1",
     "agent-backup-models-v1", "agent-publish-v1", "agent-install-v1", "channel-chats-v1", "channel-delete-v1",
     "agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1",
     "agent-analytics", "host-analytics", "storage-v1", "library-folders-v1", "shared-tables-v1",
@@ -50,13 +50,21 @@ internal data class Identity(val name: String, val title: String, val instructio
     }
 }
 
+internal fun modelChoice(row: JsonObject): ModelChoice {
+    val levels = (row["supportedReasoningEfforts"] as? JsonArray).orEmpty()
+        .mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content }
+        .filter { it.length in 1..32 }.distinct()
+    val default = row.text("defaultReasoningEffort")?.takeIf { levels.isEmpty() || it in levels }
+    return ModelChoice(row.string("provider"), row.string("id"), effort = default, levels = levels).apply { validate() }
+}
+
 internal data class ModelChoice(val provider: String, val model: String, val account: String? = null,
-    val effort: String? = null) {
+    val effort: String? = null, val levels: List<String> = emptyList()) {
     fun validate() {
         require(provider.matches(Regex("[a-z][a-z0-9-]{0,63}")))
         require(model.matches(Regex("""[A-Za-z0-9][A-Za-z0-9._:/\[\],=-]{0,159}""")))
         require(account == null || account.matches(Regex("default|a[0-9a-f]{16}")))
-        require(effort == null || effort.length <= 32)
+        require(effort == null || effort.length <= 32 && (levels.isEmpty() || effort in levels))
     }
 
     fun fields() = buildJsonObject {
@@ -126,8 +134,23 @@ internal class Editors private constructor(
         val kept = if (has(KEPT)) post(KEPT, "model-visibility/kept").obj().rows("models")
             .map { it.string("provider") to it.string("id") }.toSet() else emptySet()
         return models.filterNot { it.text("listing") == "kept" || (it.string("provider") to it.string("id")) in kept }
-            .map { ModelChoice(it.string("provider"), it.string("id"), effort = it.text("defaultReasoningEffort"))
-                .apply { validate() } }.distinct()
+            .map(::modelChoice).distinctBy { it.provider to it.model }
+    }
+
+    suspend fun fastMode(id: String, choice: ModelChoice): Boolean? {
+        if (!has("agent-fast-mode-v1")) return null
+        val rows = post("agent-fast-mode-v1", "agent-fast-mode/models").obj().rows("models")
+        if (rows.none { it.text("provider") == choice.provider && it.text("id") == choice.model }) return null
+        val settings = post("agent-fast-mode-v1", "agent-fast-mode", ref("agentId", id)).obj()
+        return if (settings["fastMode"] == JsonNull) false else settings.flag("fastMode")
+    }
+
+    suspend fun setFastMode(id: String, enabled: Boolean) {
+        val saved = post("agent-fast-mode-v1", "agent-fast-mode/update", buildJsonObject {
+            put("agentId", id)
+            put("fastMode", enabled)
+        }, true).obj()
+        if (saved.flag("fastMode") != enabled) malformed()
     }
 
     // agent-runtime-fields.tsx groups custom endpoints for display, retaining the real harness on the wire.

@@ -70,9 +70,10 @@ class BrowserTest {
         assertTrue(runCatching { session.browserControl("t", true) }.isFailure)
         val request = Json.parseToJsonElement("""{"agentId":"a","tabId":"t","requestId":17}""").jsonObject
         session.browserRequests.value = listOf(request)
-        session.completeBrowserRequest("a", "other")
+        session.completeBrowserRequest("a", "other", JsonPrimitive(17))
+        session.completeBrowserRequest("a", "t", JsonPrimitive(18))
         assertEquals(6, calls.size)
-        session.completeBrowserRequest("a", "t")
+        session.completeBrowserRequest("a", "t", JsonPrimitive(17))
         assertEquals("/v1/browser-takeovers/respond", calls.last().text("path"))
         assertEquals(Json.parseToJsonElement("""{"requestId":17,"decision":"complete"}"""), calls.last()["body"])
         assertTrue(session.browserRequests.value.isEmpty())

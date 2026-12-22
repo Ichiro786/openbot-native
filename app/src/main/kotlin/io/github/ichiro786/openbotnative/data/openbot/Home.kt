@@ -32,6 +32,28 @@ internal val ChatKey.thread get() = "${kind.name}:$id"
 internal fun ServerState.metadata(key: ChatKey) =
     chats[key]?.meta ?: collections[key.metaName]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject
 
+internal fun turnWorking(status: String?, waiting: Boolean) = !waiting &&
+    status !in setOf("completed", "cancelled", "canceled", "failed", "stopped", "expired", "finished", "done", "error")
+
+internal fun ServerState.working(id: String): Boolean {
+    val turn = turn(id) ?: return false
+    fun matches(row: JsonObject) = (row.text("agentId") ?: row.text("botId")) == id && row.text("turnId") == turn
+    if (runtime.objects("failedTurns").any(::matches) ||
+        runtime.objects("work").any { matches(it) && it.text("status") == "failed" }) return false
+    val chat = ChatKey(TargetKind.AGENT, id)
+    val finished = chats[chat]?.rows?.values?.any { row ->
+        val message = row.value as? JsonObject ?: return@any false
+        message.text("turnId") == turn && message.text("author") in setOf("assistant", "agent") &&
+            message.text("itemType") == "final_answer"
+    } == true
+    if (finished) return false
+    val active = runtime.objects("activeTurns").firstOrNull(::matches)
+    val waiting = listOf("pendingPrompts", "pendingApprovals", "pendingBrowserTakeovers").any { key ->
+        runtime.objects(key).any(::matches)
+    }
+    return turnWorking(active?.text("status"), waiting)
+}
+
 internal fun ServerState.turn(id: String): String? {
     // The runtime snapshot is authoritative when present: conversation meta can lag
     // behind at turn end, which left chats and live notifications stuck on Working.
@@ -109,7 +131,7 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
             if (id in seenPrompts || active == null || request.text("turnId") != active) continue
             val prompt = JsonObject(request + ("resolution" to JsonNull))
             // Runtime snapshots omit the UI block's action constraints and full preview.
-            TeamPrompt.project(prompt, null, true)?.let {
+            TeamPrompt.project(prompt, null, false)?.let {
                 add(promptRow("prompt:${request.text("turnId")}:${id.content}", request.text("turnId"), 0, it))
             }
         }

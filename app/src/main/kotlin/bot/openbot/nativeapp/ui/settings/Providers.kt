@@ -254,8 +254,12 @@ private class Note(val text: String, val ok: Boolean)
 fun ProviderScreen(model: AppModel, id: String, onBack: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
-    if (ws.isOpenBot) return IntegrationPage(ws, "Provider", onBack, showCache = true) { session, revision ->
-        OpenBotProviders(session, revision, ws.saved.shown, onBack, id) {}
+    if (ws.isOpenBot) {
+        val place = ws.saved.place.id
+        val pending = androidx.compose.runtime.saveable.rememberSaveable(place, id) { mutableStateOf<String?>(null) }
+        return IntegrationPage(ws, "Provider", onBack, showCache = true) { session, revision ->
+            OpenBotProviders(session, revision, ws.saved.shown, onBack, id, place, pending) {}
+        }
     }
     var reload by remember { mutableIntStateOf(0) }
     val client = ws.signInClient()

@@ -163,7 +163,7 @@ import bot.openbot.nativeapp.ui.LocalSnackbar
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.common.GlassSheet
 import bot.openbot.nativeapp.ui.common.SettingRow
-import io.github.ichiro786.openbotnative.data.openbot.browserOwner
+import bot.openbot.nativeapp.ui.computer.requestedTakeover
 import io.github.ichiro786.openbotnative.data.openbot.MessagePin
 import io.github.ichiro786.openbotnative.data.openbot.messagePins
 import io.github.ichiro786.openbotnative.data.openbot.integrationError
@@ -329,7 +329,7 @@ private fun Conversation(
     val list = rememberLazyListState()
     TrackScrolling(list)
     val online = state.link is Link.Online
-    val working = threadId in state.working || bot?.busy == true
+    val working = threadId in state.working || (!ws.isOpenBot && bot?.busy == true)
     val hasLiveText by remember(ws, threadId) { ws.streaming.map { threadId in it }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember(ws, threadId) { threadId in ws.streaming.value })
     val clean = LocalDusk.current.hideTools
     val hideFooter = LocalDusk.current.hideMessageFooter
@@ -822,8 +822,8 @@ private fun Conversation(
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
-            val requests = peer?.browserRequests?.collectAsStateWithLifecycle()?.value.orEmpty()
-            if (ws.isOpenBot && bot != null && (working || requests.any { it.browserOwner() == bot.id })) {
+            val requested = requestedTakeover(peer, bot?.id)
+            if (ws.isOpenBot && bot != null && online && requested != null) {
                 Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
                     androidx.compose.material3.Button(onClick = { haptic(Haptic.CONFIRM); openBrowser(threadId, null, true) },
                         Modifier.height(48.dp).testTag("chat.takeControl"), shape = CircleShape,

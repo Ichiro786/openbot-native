@@ -7,12 +7,24 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 // Team UI vault requests save an item on the host. No purchases, security codes or arbitrary form keys.
 internal enum class VaultForm(val fields: List<String>, val secret: String) {
     LOGIN(listOf("website", "username", "password"), "password"),
+    CONTACT(listOf("label", "fullName", "address", "address2", "city", "region", "postalCode", "country", "phone", "email"), ""),
+    APIKEY(listOf("name", "key"), "key"),
     CARD(listOf("label", "nameOnCard", "number", "expiry"), "number");
 
     fun error(values: Map<String, String>): String? {
-        if (values.any { it.key !in fields || it.value.length > (if (it.key == secret) 1024 else 512) || it.value.any(Char::isISOControl) })
+        if (values.any { it.key !in fields || it.value.length > (if (it.key == secret && this == APIKEY) 8192 else if (it.key == secret) 1024 else 512) || it.value.any(Char::isISOControl) })
             return "Check the fields and their lengths."
-        if (this == LOGIN) {
+        if (this == CONTACT) {
+            if (listOf("fullName", "address", "phone", "email").all { values[it].isNullOrBlank() })
+                return "Enter a name, address, phone number or email."
+            if (!values["country"].isNullOrBlank() && !values.getValue("country").matches(Regex("[a-zA-Z]{2}")))
+                return "Use a two-letter country code."
+            if (!values["email"].isNullOrBlank() && !values.getValue("email").matches(Regex("[^ @]+@[^ @]+")))
+                return "Check the email address."
+        } else if (this == APIKEY) {
+            if (!values["name"].orEmpty().matches(Regex("[A-Z][A-Z0-9_]{0,63}"))) return "Use an uppercase key name, such as SERVICE_KEY."
+            if (values["key"].isNullOrBlank()) return "Enter the API key."
+        } else if (this == LOGIN) {
             val url = values["website"]?.toHttpUrlOrNull()
             if (url == null || !url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
                 url.query != null || url.fragment != null || url.encodedPath != "/") return "Use an HTTPS site without a path."
@@ -35,13 +47,21 @@ internal enum class VaultForm(val fields: List<String>, val secret: String) {
 internal fun vaultForm(block: JsonObject?, questions: List<JsonObject>): VaultForm? {
     if (block == null || block["version"] != JsonPrimitive(1) || block.text("blockId").isNullOrBlank() ||
         (block["state"] as? JsonObject)?.text("status") != "pending" ||
-        listOf("apiKey", "location", "health", "confirmed").any { it in block }) return null
-    val vault = block["vault"] as? JsonObject ?: return null
-    if (vault.keys != setOf("kind")) return null
-    val form = VaultForm.entries.singleOrNull { it.name.lowercase() == vault.text("kind") } ?: return null
+        listOf("location", "health", "confirmed").any { it in block }) return null
     val spec = block["spec"] as? JsonObject ?: return null
     if (spec.text("type") != "form" || "actions" in spec || "danger" in spec || "confirmHold" in spec) return null
     val fields = spec.objects("fields")
+    if ("apiKey" in block) {
+        val ids = fields.map { it.text("id") }
+        if (block["apiKey"] != JsonPrimitive(true) || "vault" in block ||
+            ids != listOf("key") && ids != listOf("key", "scope") || ids != questions.map { it.text("id") } ||
+            fields.first()["secret"] != JsonPrimitive(true) || fields.first().text("kind") != "text" ||
+            "value" in fields.first() || questions.first()["isSecret"] != JsonPrimitive(true)) return null
+        return VaultForm.APIKEY
+    }
+    val vault = block["vault"] as? JsonObject ?: return null
+    if (vault.keys != setOf("kind")) return null
+    val form = VaultForm.entries.singleOrNull { it != VaultForm.APIKEY && it.name.lowercase() == vault.text("kind") } ?: return null
     val keys = if (form == VaultForm.CARD) form.fields + "securityCode" else form.fields
     if (fields.map { it.text("id") } != keys || questions.map { it.text("id") } != keys) return null
     for ((i, field) in fields.withIndex()) {
@@ -54,12 +74,17 @@ internal fun vaultForm(block: JsonObject?, questions: List<JsonObject>): VaultFo
 
 // This dedicated admin operation cannot fall through to the generic prompt responder.
 internal suspend fun IntegrationSession.savePrivateItem(form: VaultForm, values: Map<String, String>) {
-    require("vault-v1" !in absent && form.error(values) == null)
+    val apiKey = form == VaultForm.APIKEY
+    require((if (apiKey) "vault-v2" else "vault-v1") !in absent && form.error(values) == null)
     val body = buildJsonObject {
         put("id", JsonNull)
-        put("kind", form.name.lowercase())
+        put("kind", if (apiKey) "apiKey" else form.name.lowercase())
         for ((key, value) in values) if (key != "expiry") put(key, value)
-        if (form == VaultForm.LOGIN) {
+        if (form == VaultForm.CONTACT) {
+            for (key in form.fields) put(key, values[key].orEmpty().trim())
+        } else if (apiKey) {
+            put("notes", "")
+        } else if (form == VaultForm.LOGIN) {
             put("username", values["username"].orEmpty())
             put("notes", "")
         } else {
@@ -73,9 +98,14 @@ internal suspend fun IntegrationSession.savePrivateItem(form: VaultForm, values:
             putJsonArray("fillSites") {}
         }
     }
-    val result = call(Route("POST", "/v1/admin/vault/save"), body, write = true, admin = true).obj()
+    val path = if (apiKey) "/v1/admin/vault/v2/save" else "/v1/admin/vault/save"
+    val result = call(Route("POST", path), body, write = true, admin = true).obj()
     if (result.text("status") != "ready" || result.rows("items").none { item ->
             when (form) {
+                VaultForm.CONTACT -> item.text("kind") == "contact" && form.fields.all { key ->
+                    item.text(key) == body.text(key)?.let { if (key == "country") it.uppercase() else it }
+                }
+                VaultForm.APIKEY -> item.text("kind") == "apiKey" && item.text("name") == values["name"] && item["hasKey"] == JsonPrimitive(true)
                 VaultForm.LOGIN -> item.text("kind") == "login" && item["hasPassword"] == JsonPrimitive(true) &&
                     item.text("username") == values["username"].orEmpty() &&
                     item.text("website")?.toHttpUrlOrNull() == values["website"]?.toHttpUrlOrNull()

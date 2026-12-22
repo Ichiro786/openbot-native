@@ -13,15 +13,16 @@ internal const val REQUEST_SCOPE = "approval-request-scope-v1"
 private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
 internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, "pending-approval-v1", "file-request-id-v1", CALENDAR, ANDROID_PUSH,
     "agent-memories-v1", "agent-builtin-memory-v1", "context-reset-v1",
-    "vault-v1", "openbot-credits-events-v1", "usage-limit-event-v1",
+    "vault-v1", "vault-v2", "agent-fast-mode-v1", "openbot-credits-events-v1", "usage-limit-event-v1",
     "message-pins-v1", "message-delete-v1", "agent-tasks-v1", "channel-chats-v1",
     "sidebar-pins-v1", "agent-hidden-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",
+    "provider-account-code-v1", "antigravity-account-code-sign-in-v1", "provider-account-pool-v1",
     "provider-account-keys-v1", "provider-account-api-keys-v1", "provider-many-accounts-v1", "provider-many-accounts-v2",
     "browser-view", "browser-user-control", "browser-navigation", "installed-skills", "github-skills-v1", "password-managers-v1",
     "antigravity-code-sign-in-v1", "providers-v1", "providers-v3", "providers-v4", "mistral-code-sign-in-v1", "providers-v5", "providers-v8", "claude-api-key-v1", "codex-api-key-v1",
     "custom-provider-edit-v1", "custom-provider-harness-v1", "provider-default-v1", "model-visibility-v1",
     "model-visibility-kept-v1", "provider-use-v1", "provider-accounts-v1", "provider-accounts-events-v1",
-    "mcp-access-v1", "whatsapp-agent-connector-v1", "mcp-servers-v1", "mcp-member-access-v1", "mcp-many-servers-v1", "mcp-sign-in-v1", "sign-in-relay-v1",
+    "mcp-access-v1", "whatsapp-agent-connector-v1", "mcp-servers-v1", "mcp-member-access-v1", "mcp-many-servers-v1", "mcp-sign-in-v1", "sign-in-relay-v1", "provider-sign-in-relay-v2",
     "plugin-catalog-v1", "connectors-v1", "github-accounts-v1", "whatsapp-connector-v1",
     "onepassword-connector-v1", "bitwarden-connector-v1", "agent-install-v1", "agent-update-v1",
     "ui-block-vault-v1", "ui-block-location-v1", "ui-block-health-v1",
@@ -90,6 +91,10 @@ internal class LiveSync(private val key: ServerKey) {
     }
 
     fun colors(colors: Map<String, String>) = session.colors(colors)
+
+    fun reconcileTurns() {
+        if (ready && !state.awaitingHome) write(Control(SnapshotRequest))
+    }
 
     fun refresh(): Boolean {
         if (!ready || state.awaitingHome) return false
