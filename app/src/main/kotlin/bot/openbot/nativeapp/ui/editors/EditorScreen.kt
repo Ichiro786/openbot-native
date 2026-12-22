@@ -62,7 +62,7 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
                 }
             }
         }
-        FilledTonalButton(onClick = {
+        Button(onClick = {
             if (warning == null) submit() else confirm = warning to submit
         },enabled = enabled && !busy, modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp)) { Text(label, maxLines = 1) }
