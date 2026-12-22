@@ -1,6 +1,5 @@
 package bot.openbot.nativeapp.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -553,7 +552,7 @@ internal fun EmojiPicker(
                         onDismissRequest = { toneEntry = null },
                         properties = PopupProperties(focusable = true),
                     ) {
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             visibleState = popupState,
                             enter = fadeIn(m.effectsFast()) + scaleIn(m.spatialFast(), initialScale = 0.86f),
                             exit = fadeOut(m.effectsFast()) + scaleOut(m.spatialFast(), targetScale = 0.86f),

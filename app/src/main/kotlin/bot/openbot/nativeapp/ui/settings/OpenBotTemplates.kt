@@ -96,7 +96,7 @@ internal fun OpenBotTemplates(
 }
 
 @Composable
-private fun ExploreTemplates(
+private fun ColumnScope.ExploreTemplates(
     session: IntegrationSession,
     market: Marketplace,
     agents: List<MarketAgent>,
