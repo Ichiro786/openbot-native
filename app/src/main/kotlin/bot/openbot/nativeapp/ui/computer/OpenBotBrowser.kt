@@ -253,9 +253,9 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
             if (controlling) Button(onClick = { controlling = false; typing = false; back() },
-                Modifier.fillMaxWidth(0.72f).height(56.dp), shape = CircleShape) { Text("Hand back to $name") }
+                modifier = Modifier.fillMaxWidth(0.72f).height(56.dp), shape = CircleShape) { Text("Hand back to $name") }
             else Button(onClick = { controlling = true }, enabled = tab != null,
-                Modifier.fillMaxWidth(0.72f).height(56.dp), shape = CircleShape) { Text(if (tab == null) "Open a tab to take control" else "Take control") }
+                modifier = Modifier.fillMaxWidth(0.72f).height(56.dp), shape = CircleShape) { Text(if (tab == null) "Open a tab to take control" else "Take control") }
         }
         if (false) {
             var text by remember { mutableStateOf("") }
