@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -79,6 +80,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -278,7 +280,10 @@ fun HomeScreen(
         )
     }
     val team by ws.integrations.collectAsStateWithLifecycle()
+    val cache by ws.cachedIntegrations.collectAsStateWithLifecycle()
+    val sections = remember(ws, (team ?: cache)?.apiUrl) { mutableStateMapOf<String, List<BrowseItem>>() }
     CompositionLocalProvider(LocalHome provides home, LocalHaze provides haze, bot.openbot.nativeapp.ui.common.LocalTeam provides team) {
+    HomeLayers(pages) {
     Box(Modifier.fillMaxSize().background(ground).testTag("home")) {
         PullToRefreshBox(
             isRefreshing = refreshing,
@@ -415,10 +420,13 @@ fun HomeScreen(
         }
         }
         if (pages.position > 0f || pages.page != 0) {
-            BrowseHome(ws, state, pages, header, browse, openBot)
+            androidx.compose.runtime.key(ws) {
+                BrowseHome(ws, state, pages, preset, sections, team, cache, header, browse, openBot)
+            }
         }
         if (home.selecting) SelectionBar(ws, state, home, Modifier.align(Alignment.BottomCenter))
-        else if (pages.page == 0) SearchBar(preset, openSearch, Modifier.align(Alignment.BottomCenter))
+        else if (pages.page == 0) HomeSearchBar(preset, Modifier.align(Alignment.BottomCenter), openSearch)
+    }
     }
     home.moving?.let { bots ->
         MoveToFolderDialog(ws, state, bots, allFolders) { home.moving = null }
@@ -513,7 +521,8 @@ fun RoomMenu(room: Room, expanded: Boolean, point: androidx.compose.ui.geometry.
  * taller tinted pill with its icon in a tonal well, Quiet Ink's slimmer outlined one.
  */
 @Composable
-private fun SearchBar(style: Preset, onClick: () -> Unit, modifier: Modifier) {
+internal fun HomeSearchBar(style: Preset, modifier: Modifier, onClick: (() -> Unit)? = null,
+    field: (@Composable RowScope.() -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val press = remember { MutableInteractionSource() }
     val height = when (style) { Preset.Tonal -> 64.dp; Preset.Ink -> 52.dp; Preset.Amoled -> 60.dp }
@@ -521,8 +530,8 @@ private fun SearchBar(style: Preset, onClick: () -> Unit, modifier: Modifier) {
     Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
         Row(
             Modifier.fillMaxWidth().height(height).pressScale(press, 0.98f).glass(shape, elevated = style != Preset.Ink, style = style)
-                .clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick)
-                .padding(start = if (style == Preset.Tonal) 10.dp else 20.dp, end = 20.dp)
+                .then(if (onClick == null) Modifier else Modifier.clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick))
+                .padding(start = if (style == Preset.Tonal) 10.dp else 20.dp, end = if (field == null) 20.dp else 8.dp)
                 .testTag("home.search"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -530,7 +539,7 @@ private fun SearchBar(style: Preset, onClick: () -> Unit, modifier: Modifier) {
                 Icon(Icons.Rounded.Search, null, tint = scheme.onSecondaryContainer)
             } else Icon(Icons.Rounded.Search, null, Modifier.size(if (style == Preset.Ink) 20.dp else 24.dp), tint = scheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            Text(
+            if (field != null) field() else Text(
                 if (style == Preset.Ink) "Search" else "Search chats and messages",
                 style = if (style == Preset.Ink) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                 color = scheme.onSurfaceVariant, maxLines = 1,
