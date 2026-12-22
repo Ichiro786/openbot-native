@@ -163,6 +163,8 @@ internal class Bloub private constructor(art: BloubArt, avatar: AgentAvatar, tin
     private val eyes = (if (avatar.flat) art.flat else art.plush).getValue(avatar.shape to avatar.expression)
     private val canvasBounds = RectF(-158f, -158f, 158f, 158f)
     private val ink = path?.let { RectF().also { bounds -> it.computeBounds(bounds, true) } } ?: art.silhouette(avatar.shape)
+    private val motion = Matrix()
+    private val posedInk = RectF()
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = tintColor.toArgb() }
     private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         if (avatar.flat) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
@@ -170,6 +172,19 @@ internal class Bloub private constructor(art: BloubArt, avatar: AgentAvatar, tin
 
     fun draw(canvas: Canvas, side: Float, face: PlushFace, pose: Pose, grid: Int, tint: Color, preference: Float) = canvas.withSave {
         val (scale, x, y) = avatarPlacement(ink.left, ink.top, ink.right, ink.bottom, side, preference)
+        if (pose.dx != 0f || pose.dy != 0f || pose.tilt != 0f || pose.squash != 1f) {
+            // Fit the moving silhouette inside the same slot, including the top of a jump.
+            val footX = side / 2
+            motion.setScale(1f / pose.squash, pose.squash, footX, side)
+            motion.postRotate(pose.tilt, footX, side)
+            motion.postTranslate(pose.dx * side / grid, pose.dy * side / grid)
+            posedInk.set(ink.left * scale + x, ink.top * scale + y, ink.right * scale + x, ink.bottom * scale + y)
+            motion.mapRect(posedInk)
+            val (fit, dx, dy) = fitAvatarPose(posedInk.left, posedInk.top, posedInk.right, posedInk.bottom, side)
+            translate(dx, dy)
+            scale(fit, fit)
+            concat(motion)
+        }
         translate(x, y)
         scale(scale, scale)
         if (bitmap == null) saveLayer(ink, null)
