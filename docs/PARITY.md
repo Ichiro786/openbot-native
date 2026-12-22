@@ -9,6 +9,17 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc9
+
+Bugfix release from rc8 device screenshots (Dusky test approval card, stuck Working). Version code is 10104 plus the CI run number.
+
+- Chat header shelf removed: no more "Working · Latest" pill row and no raw "Save <file>" text above the transcript. OpenBot file attachments render in the conversation as M3E artifact cards (icon, clean name, type/file name, Open and Save actions via the existing authenticated download/document-picker paths). Approval cards remain in the transcript.
+- Confirm prompt cards with an `edit_preview` action (the normal draft-approval shape), danger-styled actions, per-action confirm flags and confirm-hold are now supported instead of rendering unanswerable: markdown body renders as markdown, select fields (e.g. Flavour) show selectable chips and are optional, and Approve/Edit/Decline render as action buttons. Edit opens a preview editor and submits the edited text as `_preview`. A prompt the host still lists in pendingPrompts is live/actionable even if its turnId differs from the message row or the persisted block state lags as expired; genuinely answered/expired prompts still settle.
+- Send is optimistic and dispatched immediately: the bubble and Working state show at once, delivery flushes before outbox persistence/restore, and optimistic Working clears on the real turn, a newer bot reply, delivery failure, Stop, or a 120 s safety timeout. Runtime activeTurns is authoritative over lagging conversation meta, so chats and live Working notifications clear at turn end; ongoing turn notifications time out after 10 minutes as a safety net, and Stop clears them immediately.
+- Pinned bot card avatars are larger (wide pinned cards 84 dp, pinned tiles/cookies 72 dp) and centred/aligned; list-row and chat avatars are unchanged. Sliding pinned carousel, predictive-back shrink and marketplace rails/blur-peek are preserved.
+
+**Verification pending.** No rc9 device recording yet. Verify on device: test approval card buttons/flavour/edit, artifact card Open/Save, send immediacy, Working/notification clearing after answer and Stop, pinned avatar size/alignment.
+
 ## 1.3.0-rc8
 
 This section supersedes rc7 for Home and Marketplace. The default version code is 10103 plus the CI run number.

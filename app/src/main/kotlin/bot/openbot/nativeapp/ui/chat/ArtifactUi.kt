@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -469,6 +470,90 @@ fun ArtifactWebScreen(
                     }
                 },
             )
+        }
+    }
+}
+
+/** Clean display model for a file/artifact attachment shown in chat. */
+internal data class ArtifactFileModel(val displayName: String, val fileName: String, val typeLabel: String)
+
+internal fun artifactFileModel(rawName: String?, mime: String? = null): ArtifactFileModel {
+    val fileName = rawName?.trim()?.takeIf { it.isNotBlank() } ?: "Attachment"
+    val clean = fileName.removePrefix("Save ").trim()
+    val ext = clean.substringAfterLast('.', "").lowercase()
+    val base = clean.substringBeforeLast('.', clean).replace('-', ' ').replace('_', ' ').trim()
+    val display = base.ifBlank { clean }
+    val type = when {
+        ext == "html" || ext == "htm" || mime == "text/html" -> "HTML artifact"
+        ext == "pdf" || mime == "application/pdf" -> "PDF document"
+        ext in setOf("png", "jpg", "jpeg", "gif", "webp") || mime?.startsWith("image/") == true -> "Image"
+        ext in setOf("md", "txt") || mime?.startsWith("text/") == true -> "Text document"
+        ext in setOf("json", "csv", "xml") -> "${ext.uppercase()} file"
+        ext.isNotBlank() -> "${ext.uppercase()} file"
+        else -> "File"
+    }
+    return ArtifactFileModel(display, clean, type)
+}
+
+/**
+ * M3E artifact/file card for an OpenBot attachment in the transcript.
+ * Replaces the old header shelf row that rendered raw "Save <name>" text.
+ */
+@Composable
+fun OpenBotFileCard(attachment: bot.openbot.nativeapp.protocol.Attachment) {
+    val scheme = MaterialTheme.colorScheme
+    val peer = bot.openbot.nativeapp.ui.common.LocalTeam.current
+    val model = remember(attachment.name, attachment.mime) { artifactFileModel(attachment.name, attachment.mime) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+    var opening by remember { mutableStateOf(false) }
+    Column(
+        Modifier.padding(vertical = 4.dp).widthIn(max = 340.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp)).background(scheme.surfaceContainerHigh)
+            .padding(16.dp).testTag("card.artifactFile"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(scheme.primaryContainer),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.WebAsset, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(model.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                Text(listOf(model.typeLabel, model.fileName).distinct().joinToString(" · "),
+                    style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (peer != null && !peer.offline) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(enabled = !opening, onClick = {
+                    opening = true
+                    scope.launch {
+                        try {
+                            val bytes = peer.download(attachment.path)
+                            val dir = java.io.File(context.cacheDir, "shared").apply { mkdirs() }
+                            val file = java.io.File(dir, model.fileName.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { file.writeBytes(bytes) }
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                context, "${context.packageName}.files", file)
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, attachment.mime.ifBlank { "*/*" })
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Open ${model.displayName}"))
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { snackbar.showSnackbar("Couldn't open ${model.displayName}") }
+                        finally { opening = false }
+                    }
+                }, modifier = Modifier.height(42.dp).testTag("card.artifactFile.open")) {
+                    Text(if (opening) "Opening…" else "Open")
+                }
+                bot.openbot.nativeapp.ui.common.SaveDocument(model.fileName, "Save") { peer.download(attachment.path) }
+            }
         }
     }
 }

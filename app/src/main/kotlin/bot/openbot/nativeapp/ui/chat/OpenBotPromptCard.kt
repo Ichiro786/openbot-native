@@ -1,11 +1,16 @@
 package bot.openbot.nativeapp.ui.chat
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import kotlinx.serialization.json.JsonObject
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -17,7 +22,7 @@ import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.protocol.Message
 import io.github.ichiro786.openbotnative.data.openbot.TeamPrompt
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: Workspace, bot: String?) {
     val state by workspace.state.collectAsStateWithLifecycle()
@@ -25,29 +30,61 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
     var pending by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
     var sent by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
     var failed by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
-    var confirm by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
-    var undo by remember(workspace, bot, message.id, message.card) { mutableStateOf<Map<String, List<String>>?>(null) }
+    var confirmAction by remember(workspace, bot, message.id, message.card) { mutableStateOf<String?>(null) }
+    var editing by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
+    var editedPreview by remember(workspace, bot, message.id, message.card) { mutableStateOf<String?>(null) }
     val online = state.link is Link.Online
     val canEdit = bot != null && prompt.canAnswer && online && !pending && !sent
-    val canSubmit = canEdit && prompt.answer(inputs) != null
-    fun submit() {
-        if (!canSubmit) return
+    val actionField = prompt.fields.firstOrNull { it.id == "action" && it.options.isNotEmpty() }
+    val otherFields = prompt.fields.filter { it !== actionField }
+    fun answersWith(action: String?): Map<String, List<String>> {
+        val map = inputs.toMutableMap()
+        if (action != null && actionField != null) map[actionField.id] = listOf(action)
+        editedPreview?.takeIf { it.isNotBlank() && it != prompt.preview }?.let { map["_preview"] = listOf(it) }
+        return map
+    }
+    fun canSubmit(action: String?) = canEdit && prompt.answer(answersWith(action)) != null
+    fun submit(action: String? = null) {
+        if (!canSubmit(action)) return
         pending = true
         failed = false
-        workspace.answerOpenBotPrompt(checkNotNull(bot), message, inputs.toMap()) { accepted ->
+        workspace.answerOpenBotPrompt(checkNotNull(bot), message, answersWith(action)) { accepted ->
             pending = false
             sent = accepted
             failed = !accepted
-            if (accepted) { inputs.clear(); undo = null }
+            if (accepted) inputs.clear()
         }
     }
-    if (confirm && canEdit) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text("Confirm response") },
-        text = { Text(inputs["action"]?.firstOrNull().orEmpty()) },
-        confirmButton = { TextButton({ confirm = false; submit() }) { Text("Confirm") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
-    )
+    fun choose(action: String) {
+        when {
+            action == prompt.editLabel && prompt.preview != null -> editing = true
+            action in prompt.confirmLabels -> confirmAction = action
+            else -> submit(action)
+        }
+    }
+    confirmAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { confirmAction = null },
+            title = { Text("Confirm response") },
+            text = { Text(action) },
+            confirmButton = { TextButton({ confirmAction = null; submit(action) }) { Text("Confirm") } },
+            dismissButton = { TextButton({ confirmAction = null }) { Text("Cancel") } },
+        )
+    }
+    if (editing && prompt.preview != null) {
+        var draft by remember(message.id) { mutableStateOf(editedPreview ?: prompt.preview) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text(prompt.editLabel ?: "Edit") },
+            text = {
+                OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp), maxLines = 12)
+            },
+            confirmButton = {
+                TextButton({ editedPreview = draft; editing = false }, enabled = draft.isNotBlank()) { Text("Use edited text") }
+            },
+            dismissButton = { TextButton({ editing = false }) { Text("Cancel") } },
+        )
+    }
 
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("chat.openbot.prompt"),
@@ -56,17 +93,25 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(prompt.title.ifBlank { "Input requested" }, style = MaterialTheme.typography.titleMedium)
             val surface = message.card?.get("surface") as? JsonObject
-            if (surface != null) A2uiCard(surface, canSubmit) { if (prompt.confirm) confirm = true else submit() }
-            for (field in prompt.fields) key(field.id) {
-                if (field.title.isNotBlank() && field.title != prompt.title) {
+            if (surface != null) A2uiCard(surface, canSubmit(null)) { submit() }
+            // Body/detail first (markdown), then choice fields, then action buttons.
+            for (field in listOfNotNull(actionField) + otherFields) key(field.id) {
+                if (field !== actionField && field.title.isNotBlank() && field.title != prompt.title) {
                     Text(field.title, style = MaterialTheme.typography.labelLarge)
                 }
-                if (field.body.isNotBlank() && field.body != field.title && field.body != prompt.title) Text(field.body)
-                field.detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (field.body.isNotBlank() && field.body != field.title && field.body != prompt.title) {
+                    MarkdownText(field.body, MaterialTheme.colorScheme.onSurface)
+                }
+                field.detail?.takeIf { it.isNotBlank() }?.let {
+                    MarkdownText(it, MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (editedPreview != null && editedPreview != prompt.preview) {
+                Text("Edited draft ready", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+            for (field in otherFields) key("input:${field.id}") {
                 if (prompt.canAnswer && !sent) {
                     val selected = inputs[field.id].orEmpty()
-                    if (field.required && selected.isEmpty() && inputs.isNotEmpty())
-                        Text("Required", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                     if (field.options.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (option in field.options) FilterChip(
                             selected = option in selected,
@@ -100,13 +145,33 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                 !online -> Text("Reconnect to respond")
                 !prompt.canAnswer || bot == null -> Text("This request needs an active turn and supported controls")
                 else -> {
-                    if (inputs.isNotEmpty()) TextButton({ undo = inputs.toMap(); inputs.clear(); failed = false }) { Text("Clear answers") }
-                    else undo?.let { previous ->
-                        TextButton({ inputs.putAll(previous); undo = null }) { Text("Undo clear") }
-                    }
                     if (failed) Text("Couldn’t send your response. Try again.", color = MaterialTheme.colorScheme.error)
-                    Button({ if (prompt.confirm) confirm = true else submit() }, enabled = canSubmit,
-                        modifier = Modifier.testTag("chat.openbot.prompt.submit")) { Text("Send response") }
+                    if (actionField != null) {
+                        if (prompt.holdMs > 0) Text("Press and hold the first action to confirm",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        actionField.options.forEachIndexed { index, option ->
+                            val enabled = canSubmit(option) || option == prompt.editLabel && canEdit
+                            val hold = prompt.holdMs > 0 && index == 0
+                            val click: () -> Unit = { if (!hold) choose(option) }
+                            val modifier = Modifier.fillMaxWidth().height(52.dp)
+                                .testTag("chat.openbot.prompt.action")
+                                .let {
+                                    if (hold && enabled) it.clip(RoundedCornerShape(26.dp))
+                                        .combinedClickable(onClick = {}, onLongClick = { choose(option) })
+                                    else it
+                                }
+                            when {
+                                option in prompt.dangerLabels -> OutlinedButton(click, modifier, enabled = enabled,
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(option) }
+                                index == 0 -> Button(click, modifier, enabled = enabled) { Text(option) }
+                                option == prompt.editLabel -> FilledTonalButton(click, modifier, enabled = enabled) { Text(option) }
+                                else -> FilledTonalButton(click, modifier, enabled = enabled) { Text(option) }
+                            }
+                        }
+                    } else {
+                        Button({ submit() }, enabled = canSubmit(null),
+                            modifier = Modifier.testTag("chat.openbot.prompt.submit")) { Text("Send response") }
+                    }
                 }
             }
         }

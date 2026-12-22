@@ -24,7 +24,8 @@ class Rc5HomeTest {
     }
 
     @Test fun homeFacesFitTheirContainersAtReferenceSizes() {
-        assertEquals(64, PinnedBotFace.value.toInt())
+        assertEquals(72, PinnedBotFace.value.toInt())
+        assertEquals(84, PinnedCardFace.value.toInt())
         assertEquals(56, RowBotFace.value.toInt())
     }
 }

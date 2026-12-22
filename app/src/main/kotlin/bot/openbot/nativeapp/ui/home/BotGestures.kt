@@ -24,7 +24,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import bot.openbot.nativeapp.protocol.Bot
 
-internal val PinnedBotFace = 64.dp
+internal val PinnedBotFace = 72.dp
+internal val PinnedCardFace = 84.dp
 internal val RowBotFace = 56.dp
 
 internal enum class BotSwipe { Archive, Delete }

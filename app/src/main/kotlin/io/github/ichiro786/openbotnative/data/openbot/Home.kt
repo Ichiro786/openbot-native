@@ -33,9 +33,12 @@ internal fun ServerState.metadata(key: ChatKey) =
     chats[key]?.meta ?: collections[key.metaName]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject
 
 internal fun ServerState.turn(id: String): String? {
+    // The runtime snapshot is authoritative when present: conversation meta can lag
+    // behind at turn end, which left chats and live notifications stuck on Working.
+    if (runtime != null) return runtime.objects("activeTurns")
+        .find { (it.text("agentId") ?: it.text("botId")) == id }?.text("turnId")
     val meta = metadata(ChatKey(TargetKind.AGENT, id))
-    if (meta != null && "activeTurnId" in meta) return meta.text("activeTurnId")
-    return runtime.objects("activeTurns").find { (it.text("agentId") ?: it.text("botId")) == id }?.text("turnId")
+    return if (meta != null && "activeTurnId" in meta) meta.text("activeTurnId") else null
 }
 
 private val internalItems = setOf("commentary", "reasoning", "reasoning_text", "plan", "subagents",
@@ -89,8 +92,10 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
                 }
                 if (prompt != null) {
                     val id = (prompt["requestId"] as? JsonPrimitive)?.also(seenPrompts::add)
-                    val isActive = turn != null && (turn == active ||
-                        pending.any { it["requestId"] == id && it.text("turnId") == turn })
+                    // Host pendingPrompts is the live set; its turnId may not match the
+                    // message row's turnId, so do not require both to agree.
+                    val isActive = (turn != null && turn == active) ||
+                        pending.any { it["requestId"] == id }
                     TeamPrompt.project(prompt, block, isActive, surface)?.let { card ->
                         add(promptRow(row.key, turn, outer.text("createdAt").millis(), card))
                     }
@@ -104,7 +109,7 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
             if (id in seenPrompts || active == null || request.text("turnId") != active) continue
             val prompt = JsonObject(request + ("resolution" to JsonNull))
             // Runtime snapshots omit the UI block's action constraints and full preview.
-            TeamPrompt.project(prompt, null, false)?.let {
+            TeamPrompt.project(prompt, null, true)?.let {
                 add(promptRow("prompt:${request.text("turnId")}:${id.content}", request.text("turnId"), 0, it))
             }
         }
