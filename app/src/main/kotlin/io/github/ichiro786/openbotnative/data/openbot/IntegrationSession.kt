@@ -49,6 +49,15 @@ internal class IntegrationSession(
         return rpc.summary(page, me.string("role"), absent).also { checkActive() }
     }
 
+    suspend fun download(id: String, avatarVersion: String? = null): ByteArray {
+        checkActive()
+        val path = if (avatarVersion == null) "/v1/attachments/${segment(id)}" else {
+            require(avatarVersion.length in 1..256)
+            "/v1/agents/${segment(id)}/avatar?v=" + java.net.URLEncoder.encode(avatarVersion, "UTF-8")
+        }
+        return rpc.download(path, if (avatarVersion != null) 524288 else 10 * 1024 * 1024).also { checkActive() }
+    }
+
     suspend fun editors() = Editors.open(rpc, offered, absent, changed) { active }
 
     internal suspend fun browserView(tab: String, ready: (suspend (JsonObject) -> Unit) -> Unit,

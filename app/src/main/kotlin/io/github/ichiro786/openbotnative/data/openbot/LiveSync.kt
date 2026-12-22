@@ -11,7 +11,8 @@ private const val CHANNELS = "channel-chats-v1"
 private const val PINS = "sidebar-pins-v1"
 internal const val REQUEST_SCOPE = "approval-request-scope-v1"
 private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
-internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, CALENDAR, ANDROID_PUSH,
+internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, "pending-approval-v1", "file-request-id-v1", CALENDAR, ANDROID_PUSH,
+    "agent-memories-v1", "agent-builtin-memory-v1", "context-reset-v1",
     "vault-v1", "openbot-credits-events-v1", "usage-limit-event-v1",
     "message-pins-v1", "message-delete-v1", "agent-tasks-v1", "channel-chats-v1",
     "sidebar-pins-v1", "agent-hidden-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",

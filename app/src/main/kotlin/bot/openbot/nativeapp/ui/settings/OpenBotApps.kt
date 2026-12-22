@@ -107,7 +107,7 @@ internal fun <T : Any> AppData(page: AppPage, load: suspend IntegrationSession.(
     }
 }
 
-private suspend fun IntegrationSession.plugins() = withContext(Dispatchers.Default) {
+internal suspend fun IntegrationSession.plugins() = withContext(Dispatchers.Default) {
     pluginCatalog(catalog("/v1/plugins/catalog"), "plugin-catalog-v1" in offered)
 }
 

@@ -70,6 +70,7 @@ import bot.openbot.nativeapp.protocol.HomeLayout
 import bot.openbot.nativeapp.protocol.Room
 import bot.openbot.nativeapp.ui.avatar.Mood
 import bot.openbot.nativeapp.ui.avatar.PixelSprite
+import bot.openbot.nativeapp.ui.common.TeamFace
 import bot.openbot.nativeapp.ui.chat.TypingDots
 import bot.openbot.nativeapp.ui.chat.preview
 import bot.openbot.nativeapp.ui.common.Haptic
@@ -139,10 +140,11 @@ fun TonalHeader(
     addPlace: () -> Unit,
     openSettings: () -> Unit,
     createBot: () -> Unit,
+    title: (@Composable () -> Unit)? = null,
 ) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
         HomeTopRow(HeaderLook.Tonal, label, link, places, active, photo, Icons.Rounded.Settings, switchTo, addPlace, openSettings, createBot)
-        Text("Chats", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp))
+        if (title != null) title() else Text("Chats", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp))
     }
 }
 
@@ -216,7 +218,9 @@ private fun PinnedCookie(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
     ) {
         Box(Modifier.size(78.dp)) {
             Box(Modifier.size(78.dp).clip(Cookie9).background(ground), contentAlignment = Alignment.Center) {
-                PixelSprite(bot.body, tint, Modifier.size(PinnedBotFace), bot.mood(state), eyes = Color.White)
+                TeamFace(bot, Modifier.size(PinnedBotFace)) {
+                    PixelSprite(bot.body, tint, Modifier.size(PinnedBotFace), bot.mood(state), eyes = Color.White)
+                }
             }
             val ring = scheme.surfaceContainer
             when {
@@ -358,7 +362,9 @@ private fun androidx.compose.foundation.layout.RowScope.BotRowBody(bot: Bot, sta
     val scheme = MaterialTheme.colorScheme
     val mood = bot.mood(state)
     val unread = bot.unreadChats()
-    RoundSprite(bot.body, bot.tint, RowBotFace, mood)
+    TeamFace(bot, Modifier.size(RowBotFace)) {
+        RoundSprite(bot.body, bot.tint, RowBotFace, mood)
+    }
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

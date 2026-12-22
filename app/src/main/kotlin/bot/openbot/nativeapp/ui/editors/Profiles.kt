@@ -1,6 +1,9 @@
 package bot.openbot.nativeapp.ui.editors
 
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import bot.openbot.nativeapp.data.AgentAvatar
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,8 +22,22 @@ internal fun Panel.directory() {
     for (page in listOf("usage","dashboard","library","tables","calendar","workflows","local-servers")) {
         SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() },onClick = { open(page) })
     }
+    if (api.has("email-v1")) {
+        SectionLabel("Email · Experimental")
+        load({ post("email-v1", "email/overview").obj().rows("folders") }) { folders ->
+            if (folders.isEmpty()) Text("No mail folders")
+            records(folders) { folder ->
+                SettingRow(folder.string("name"), "${folder.count("unread")} unread · ${folder.count("total")} messages")
+            }
+        }
+    }
     SectionLabel("Agents")
     load({ agents() to colors() }) { (agents, colors) ->
+        if (api.has("context-reset-v1") && agents.isNotEmpty()) {
+            action("Clear all working contexts", warning = "Reset context for ${agents.size} bots? History stays on the server. If a reset fails, earlier resets remain in effect.") {
+                for (agent in agents) clearContext(agent.string("id"))
+            }
+        }
         records(agents) { agent ->
             val name = agent.string("name")
             val look = agent.avatar(colors[agent.string("id")])
@@ -275,12 +292,78 @@ internal fun Panel.channelRecords(id: String, page: String) {
 
 @Composable
 internal fun Panel.agentMemory(id: String) {
+    if (api.has("agent-builtin-memory-v1")) load({
+        post("agent-builtin-memory-v1", "admin/agents/builtin-memory", ref("agentId", id)).obj().flag("memory")
+    }) { enabled ->
+        action(if (enabled) "Disable built-in memory" else "Enable built-in memory") {
+            post("agent-builtin-memory-v1", "admin/agents/builtin-memory/update", buildJsonObject {
+                put("agentId", segment(id)); put("memory", !enabled)
+            }, write = true)
+        }
+    }
+    var policy by remember { mutableStateOf<Map<String, JsonObject>>(emptyMap()) }
+    if (api.has("agent-memories-v1")) load({ selections(id) }) { rows -> SideEffect { policy = rows } }
     load({ agentMemories(id) }) { rows ->
         var draft by remember { mutableStateOf("") }
         field("New memory", draft, 500, multi = true) { draft = it }
         action("Save memory", draft.isNotBlank()) { addAgentMemory(id, draft.trim()); draft = "" }
-        records(rows) { memory ->
-            SettingRow(memory.string("text"))
+        var filter by remember(id) { mutableStateOf<String?>(null) }
+        fun matches(memory: JsonObject, category: String?): Boolean {
+            val selection = policy[memory.string("id")]
+            return when (category) {
+                null -> true
+                "automatic" -> selection?.get("userControlled") == JsonPrimitive(false)
+                else -> selection?.text("inclusion") == category
+            }
+        }
+        if (rows.isNotEmpty() && policy.isNotEmpty()) {
+            SectionLabel("Memory constellation")
+            val colors = MaterialTheme.colorScheme
+            val groups = listOf("Essential", "Searchable", "Automatic")
+            val counts = groups.map { group -> rows.count { matches(it, group.lowercase()) } }
+            val tones = listOf(colors.primary, colors.secondary, colors.tertiary)
+            Canvas(Modifier.fillMaxWidth().height(104.dp)) {
+                for ((index, count) in counts.withIndex()) {
+                    val center = Offset(size.width * (index + .5f) / 3, size.height / 2)
+                    val tone = tones[index].copy(alpha = if (filter == null || filter == groups[index].lowercase()) 1f else .25f)
+                    val radius = minOf(size.width / 7, size.height * .42f)
+                    for (n in 0 until minOf(24, count)) {
+                        val angle = n * 2.4
+                        val distance = radius * kotlin.math.sqrt(n / 24f)
+                        val point = center + Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat()) * distance
+                        drawLine(tone.copy(alpha = .18f), center, point, 1.dp.toPx())
+                        drawCircle(tone, if (n == 0) 5.dp.toPx() else 2.5.dp.toPx(), point)
+                    }
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(filter == null, { filter = null }, { Text("All · ${rows.size}") })
+                for ((index, group) in groups.withIndex()) {
+                    val category = group.lowercase()
+                    FilterChip(filter == category, { filter = category }, { Text("$group · ${counts[index]}") })
+                }
+            }
+        }
+        records(rows.filter { matches(it, filter) }) { memory ->
+            val memoryId = memory.string("id")
+            val original = memory.string("text")
+            var edit by remember(memoryId, original) { mutableStateOf(original) }
+            field("Memory", edit, 500, multi = true) { edit = it }
+            action("Update memory", edit.isNotBlank() && edit.trim() != original) {
+                editMemory(id, memoryId, edit.trim())
+            }
+            policy[memoryId]?.let { selection ->
+                val essential = selection.string("inclusion") == "essential"
+                val revision = selection.count("revision")
+                SettingRow(if (essential) "Always included" else "Searchable",
+                    if (selection.flag("userControlled")) "Manual" else "Automatic")
+                action(if (essential) "Make searchable" else "Always include") {
+                    inclusion(id, memoryId, revision, if (essential) "searchable" else "essential")
+                }
+                if (selection.flag("userControlled")) action("Use automatic inclusion") {
+                    inclusion(id, memoryId, revision, "automatic")
+                }
+            }
             action("Delete memory", warning = "Delete this memory from the bot?") {
                 removeAgentMemory(id, memory.string("id"))
             }
@@ -315,16 +398,54 @@ internal fun Panel.agentVoicePage(id: String) {
 }
 
 @Composable
-internal fun Panel.agentPermissions(id: String) {
+internal fun Panel.agentPermissions(id: String, peer: IntegrationSession) {
     if (api.has("agent-admin-v1")) load({ agentAccess(id) }) { value ->
         SettingRow("Access", if (value.string("access") == "full") "Full access" else "Workspace only")
+        val full = value.string("access") == "full"
+        action(if (full) "Limit to workspace" else "Allow full access",
+            warning = if (full) null else "Allow this bot to work outside its workspace?") {
+            agentSetting(id, "access", JsonPrimitive(if (full) "workspace" else "full"))
+        }
+        val auto = value.flag("autoApprove")
+        if (value["autoApproveLocked"] == JsonPrimitive(false)) {
+            action(if (auto) "Require review" else "Enable automatic approvals",
+                warning = if (auto) null else "Let the server approve this bot’s requests without review?") {
+                agentSetting(id, "autoApprove", JsonPrimitive(!auto))
+            }
+        }
         SettingRow("Approvals", if (value.flag("autoApprove")) "Server auto-approves" else "Review required")
     }
     if (api.has("agent-host-settings-v1")) load({ computerAccess(id) }) { value ->
-        SettingRow("Computer use", if (value.flag("computerUse")) "Allowed" else "Off")
-        SettingRow("Automation", if (value.flag("allowAutomation")) "Allowed" else "Off")
+        for ((key, name) in listOf("computerUse" to "computer use", "allowAutomation" to "automation")) {
+            val enabled = value.flag(key)
+            action(if (enabled) "Disable $name" else "Allow $name",
+                warning = if (enabled) null else "Allow $name for this bot?") {
+                agentSetting(id, key, JsonPrimitive(!enabled))
+            }
+        }
         SettingRow("Messages during a turn", value.text("busyMessageMode") ?: value.string("defaultBusyMessageMode"))
     }
     if (!api.has("agent-admin-v1") && !api.has("agent-host-settings-v1"))
         Text("This server does not expose per-bot permissions.")
+    if (api.has("context-reset-v1")) action("Clear working context",
+        warning = "Reset this bot’s working context? This does not delete chat history.") { clearContext(id) }
+    if (api.has("mcp-access-v1") && "mcp-servers-v1" !in peer.absent) load({
+        val snapshot = post("mcp-access-v1", "mcp-access").obj()
+        snapshot.count("revision")
+        snapshot to peer.mcpServers()
+    }) { (snapshot, servers) ->
+        SectionLabel("MCP access")
+        val rules = snapshot["servers"] as? JsonObject
+        for (server in servers) {
+            val access = rules?.get(server.id) as? JsonObject
+            val bots = access?.get("agents") as? JsonArray
+            if (bots != null) {
+                val granted = JsonPrimitive(id) in bots
+                action(if (granted) "Revoke · ${server.name}" else "Grant · ${server.name}",
+                    warning = "Change this bot’s access to ${server.name}?") {
+                    grant(server.id, snapshot.count("revision"), access, id, !granted)
+                }
+            } else SettingRow(server.name, if (rules == null) "Access unavailable" else "All bots")
+        }
+    }
 }

@@ -54,7 +54,7 @@ internal class TeamPrompt private constructor(
     )
 
     fun answer(input: Map<String, List<String>>): JsonObject? {
-        if (!canAnswer || input.isEmpty() || input.keys.any { key -> fields.none { it.id == key } }) return null
+        if (!canAnswer || fields.any { it.secret } || input.isEmpty() || input.keys.any { key -> fields.none { it.id == key } }) return null
         if (input.values.flatten().sumOf { it.length.toLong() } > 100_000L) return null
         val answers = buildJsonObject {
             for (field in fields) {
@@ -77,7 +77,20 @@ internal class TeamPrompt private constructor(
             (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
         }
 
-        fun project(prompt: JsonObject, block: JsonObject?, active: Boolean): JsonObject? {
+        fun isProtected(prompt: JsonObject?, block: JsonObject?): Boolean {
+            val spec = block?.get("spec") as? JsonObject
+            val type = spec?.text("type")
+            val questions = prompt.objects("questions")
+            return type in setOf("credential", "payment", "apiKey", "vault") ||
+                listOf("vault", "apiKey", "location", "health").any { block?.containsKey(it) == true } ||
+                questions.any {
+                    it["isSecret"] != null && it["isSecret"] != JsonPrimitive(false) ||
+                        it.text("id")?.lowercase() in setOf("password", "apikey", "api_key", "securitycode", "cvv", "cardnumber", "secret", "token")
+                } ||
+                spec.objects("fields").any { it["secret"] == JsonPrimitive(true) || it.text("kind") in setOf("password", "secret") }
+        }
+
+        fun project(prompt: JsonObject, block: JsonObject?, active: Boolean, surface: JsonObject? = null): JsonObject? {
             val request = (prompt["requestId"] as? JsonPrimitive)?.takeUnless { it == JsonNull }
                 ?.takeIf {
                     if (it.isString) it.content.length in 1..128
@@ -89,9 +102,7 @@ internal class TeamPrompt private constructor(
                 return null
             val spec = (block?.get("spec") as? JsonObject).takeIf { block?.get("version") == JsonPrimitive(1) }
             val type = spec?.text("type")
-            val protectedField = questions.any {
-                it["isSecret"] == JsonPrimitive(true) && it.text("id") in setOf("key", "health", "location")
-            }
+            val protectedField = isProtected(prompt, block) || surface?.text("component") in setOf("Credential", "Payment")
             val missingConfirm = block == null && questions.any { it.text("id") == "action" }
             val status = when {
                 (prompt["resolution"] as? JsonObject)?.text("status") == "answered" -> "answered"
@@ -99,14 +110,38 @@ internal class TeamPrompt private constructor(
                 prompt["resolution"] != JsonNull -> "closed"
                 else -> (block?.get("state") as? JsonObject)?.text("status")?.takeIf { it in statuses } ?: "pending"
             }
-            val supported = !protectedField && !missingConfirm && (block == null ||
-                type in types && listOf("vault", "apiKey", "location", "health").none { it in block } &&
+            if (protectedField) return buildJsonObject {
+                put("kind", TEAM_PROMPT)
+                put("requestId", request)
+                val form = vaultForm(block, questions)
+                put("title", when {
+                    form == VaultForm.CARD || type == "payment" -> "Protected payment card"
+                    form == VaultForm.LOGIN || type == "credential" -> "Protected login"
+                    else -> "Protected request"
+                })
+                put("status", status)
+                put("canAnswer", false)
+                putJsonArray("fields") {
+                    addJsonObject {
+                        put("id", "protected")
+                        put("secret", true)
+                        put("body", when {
+                            (block?.get("vault") as? JsonObject)?.get("saved") is JsonObject -> "Saved in the host vault"
+                            status != "pending" -> ""
+                            else -> "Open on the host. No verified private submission route is available."
+                        })
+                    }
+                }
+            }
+            val supported = !missingConfirm && surface?.text("component") != "Approval" && (block == null ||
+                (type in types || type == "a2ui" && surface != null && questions.none { it.text("id") == "action" }) &&
                 spec?.containsKey("confirmHold") != true && spec?.get("danger") != JsonPrimitive(true) &&
                 spec.objects("actions").none {
                     it.text("id") == "edit_preview" || it.text("style") == "danger" || it["confirm"] == JsonPrimitive(true)
                 })
             return buildJsonObject {
                 put("kind", TEAM_PROMPT)
+                surface?.let { put("surface", it) }
                 put("requestId", request)
                 put("title", spec?.text("title")?.take(200) ?: questions.first().text("header")?.take(120) ?: "Input requested")
                 put("status", status)
@@ -148,6 +183,7 @@ internal class TeamPrompt private constructor(
                             put("required", if (type == "form") field?.get("required") == JsonPrimitive(true) else true)
                             put("allowText", when {
                                 quickReply -> spec?.get("allowText") == JsonPrimitive(true)
+                                type == "a2ui" && stockOptions.isNotEmpty() -> false
                                 choice || confirmAction || menu != null || field?.text("kind") in setOf("select", "segmented") -> false
                                 else -> true
                             })

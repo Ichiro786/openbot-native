@@ -29,6 +29,26 @@ class EditorsTest {
         if (body != null) assertEquals(json(body), last["body"])
     }
     private val body get() = calls.last().getValue("body").jsonObject
+    @Test fun perAgentUpdatesKeepOtherGrantsAndRevisions() = runBlocking {
+        val editor = open()
+        reply = """{"agentId":"a","id":"m","text":"new"}"""
+        editor.editMemory("a","m","new")
+        checkCall("/v1/agents/a/memories/m", "PATCH", """{"text":"new"}""")
+        reply = "{}"
+        editor.clearContext("a")
+        checkCall("/v1/agent-context/clear", body = """{"agentId":"a"}""")
+        val api = open()
+        reply = """{"access":"full","autoApprove":false,"autoApproveLocked":false}"""
+        api.agentSetting("a", "access", JsonPrimitive("full"))
+        checkCall("/v1/admin/agents/settings/update", body = """{"agentId":"a","access":"full"}""")
+        reply = "{}"
+        api.inclusion("a", "m", 9, "essential")
+        checkCall("/v1/agent-memories/inclusion", body = """{"agentId":"a","changes":[{"memoryId":"m","inclusion":"essential","expectedRevision":9}]}""")
+        val acl = json("""{"agents":["b"],"everyone":"none","roles":{"r":"use"}}""").jsonObject
+        reply = """{"revision":3}"""
+        api.grant("srv", 2, acl, "a", true)
+        checkCall("/v1/mcp-access/set", body = """{"revision":2,"mcpServerId":"srv","access":{"agents":["b","a"],"everyone":"none","roles":{"r":"use"}}}""")
+    }
 
     @Test fun rolesCapabilitiesAndRedaction() = runBlocking {
         for (value in listOf("""{"role":"member","disabled":false}""", """{"role":"owner","disabled":true}""", "{}")) {

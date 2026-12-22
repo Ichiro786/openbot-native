@@ -12,6 +12,19 @@ import org.junit.Test
 class ConversationUiTest {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
+    @Test fun a2uiOnlySubmitsValidatedTeamAnswers() {
+        val row = row("surface", "1", """"turnId":"turn","questionPrompt":{"requestId":"q","resolution":null,
+            "questions":[{"id":"fruit","options":[{"label":"Apple"}]}]},
+            "uiBlock":{"version":1,"spec":{"type":"a2ui","messages":[{"createSurface":{"surfaceId":"s",
+            "components":[{"id":"root","component":"Button","label":"Send","action":{"event":{"name":"submit"}}}]}}]}}""")
+        val message = project(listOf(row), active = true).single()
+        assertNotNull(message.card?.get("surface"))
+        val prompt = checkNotNull(TeamPrompt.from(message.card))
+        assertNull(prompt.answer(mapOf("fruit" to listOf("Pear"))))
+        assertNotNull(prompt.answer(mapOf("fruit" to listOf("Apple"))))
+        assertFalse(checkNotNull(TeamPrompt.from(project(listOf(row)).single().card)).canAnswer)
+    }
+
     @Test fun toolStepsUseOnlyPublicMetadataAndFoldIntoTheTranscript() {
         val log = listOf(
             row("trace", "1", """"itemType":"commentary","text":"hidden thinking","turnId":"turn","trace":{"endedAt":null,"steps":[
@@ -68,6 +81,21 @@ class ConversationUiTest {
         assertNull(card.answer(mapOf("color" to listOf("G"))))
         assertEquals(json("""{"requestId":"request","answers":{"color":["F"]}}"""),
             card.answer(mapOf("color" to listOf("F"))))
+    }
+
+    @Test fun laterUpdatesReplaceCardsAndCannotReadProtectedState() {
+        val create = """"itemType":"custom","customEvent":{"name":"a2ui","value":{"createSurface":{"surfaceId":"s",
+            "dataModel":{"value":"secret-surface-sentinel"},"components":[{"id":"root","component":"Text","text":{"path":"/value"}}]}}}"""
+        val first = row("a", "1", create)
+        val update = row("b", "2", """"itemType":"custom","customEvent":{"name":"a2ui","value":{
+            "updateDataModel":{"surfaceId":"s","path":"/other","value":"changed"}}}""")
+        val delete = row("c", "3", """"itemType":"custom","customEvent":{"name":"a2ui","value":{
+            "deleteSurface":{"surfaceId":"s"}}}""")
+        assertEquals(1, project(listOf(first, update)).size)
+        assertTrue(project(listOf(first, update, delete)).isEmpty())
+        val protected = row("a", "1", create + ""","questionPrompt":{"requestId":"p","resolution":null,
+            "questions":[{"id":"password","isSecret":true}]}""")
+        assertFalse(project(listOf(protected, update)).any { it.raw.toString().contains("secret-surface-sentinel") })
     }
 
     private fun row(id: String, order: String, fields: String) =

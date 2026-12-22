@@ -35,7 +35,7 @@ internal fun ServerState.metadata(key: ChatKey) =
 internal fun ServerState.turn(id: String): String? {
     val meta = metadata(ChatKey(TargetKind.AGENT, id))
     if (meta != null && "activeTurnId" in meta) return meta.text("activeTurnId")
-    return runtime.objects("activeTurns").find { it.text("botId") == id }?.text("turnId")
+    return runtime.objects("activeTurns").find { (it.text("agentId") ?: it.text("botId")) == id }?.text("turnId")
 }
 
 private val internalItems = setOf("commentary", "reasoning", "reasoning_text", "plan", "subagents",
@@ -60,6 +60,9 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
             value["trace"] !is JsonObject) return@mapNotNull null
         (value.text("turnId") ?: row.key) to row.key
     }.toMap()
+    val surfaces = SurfaceStream()
+    val cards = mutableMapOf<String, Int>()
+    val retired = mutableSetOf<Int>()
     val seenPrompts = HashSet<JsonPrimitive>()
     return buildList {
         for (row in ordered) {
@@ -70,11 +73,25 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
                 if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
                 val prompt = (outer["questionPrompt"] as? JsonObject)
                     ?.takeIf { outer.text("author") in setOf("agent", "assistant", "system") }
+                val block = outer["uiBlock"] as? JsonObject
+                val events = outer.surfaceEvents()?.takeIf {
+                    outer.text("author") in setOf("assistant", "agent", "system") &&
+                        (prompt != null || outer.visibleChatMessage() || outer.text("itemType") == "custom") &&
+                        !TeamPrompt.isProtected(prompt, block)
+                }
+                val surface = events?.let(surfaces::apply)
+                val changed = if (events != null) surfaces.changed else null
+                if (changed != null) cards.remove(changed)?.let(retired::add)
+                if (prompt == null && surface != null && changed != null) {
+                    cards[changed] = size
+                    val card = buildJsonObject { put("kind", "a2ui"); put("surface", surface) }
+                    add(promptRow("surface:${row.key}", turn, outer.text("createdAt").millis(), card))
+                }
                 if (prompt != null) {
                     val id = (prompt["requestId"] as? JsonPrimitive)?.also(seenPrompts::add)
                     val isActive = turn != null && (turn == active ||
                         pending.any { it["requestId"] == id && it.text("turnId") == turn })
-                    TeamPrompt.project(prompt, outer["uiBlock"] as? JsonObject, isActive)?.let { card ->
+                    TeamPrompt.project(prompt, block, isActive, surface)?.let { card ->
                         add(promptRow(row.key, turn, outer.text("createdAt").millis(), card))
                     }
                     continue
@@ -91,7 +108,7 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
                 add(promptRow("prompt:${request.text("turnId")}:${id.content}", request.text("turnId"), 0, it))
             }
         }
-    }
+    }.filterIndexed { index, _ -> index !in retired }
 }
 
 private fun promptRow(id: String, turn: String?, time: Long, card: JsonObject) = buildJsonObject {
@@ -151,23 +168,78 @@ private fun LogRow.message(chat: ChatKey): JsonObject? {
     }
 }
 
-private fun approvalCard(request: JsonObject, canApprove: Boolean): JsonObject? {
+internal fun approvalDetails(request: JsonObject): String? {
+    if (request["truncated"] != JsonPrimitive(false)) return null
+    val permissions = request["permissions"]
+    val details = mutableListOf<String>()
+    for ((key, label) in mapOf("command" to "Command", "cwd" to "Directory", "grantRoot" to "Grant root", "reason" to "Reason")) {
+        request.text(key)?.let { details += "$label · $it" }
+    }
+    when (request.text("kind")) {
+        "command" -> if (request.text("command").isNullOrBlank()) return null
+        "file-change" -> if (request["grantRoot"] == JsonNull) details += "Files · Agent workspace"
+            else if (request.text("grantRoot").isNullOrBlank()) return null
+        "permissions" -> if (permissions !is JsonObject && !request.toolRequest()) return null
+        else -> return null
+    }
+    if (permissions != JsonNull) {
+        if (permissions !is JsonObject || permissions.keys != setOf("fileSystem", "network")) return null
+        val fs = permissions["fileSystem"] as? JsonObject ?: return null
+        if (fs.keys != setOf("read", "write")) return null
+        for (mode in listOf("read", "write")) {
+            for (path in fs[mode] as? JsonArray ?: return null) {
+                if (path !is JsonPrimitive || !path.isString || path.content.isBlank()) return null
+                details += "$mode · ${path.content}"
+            }
+        }
+        when (permissions["network"]) {
+            JsonPrimitive(true) -> details += "Network access"
+            JsonPrimitive(false) -> details += "No network access"
+            else -> return null
+        }
+    }
+    return details.joinToString("\n").takeIf { it.length in 1..150000 }
+}
+
+internal const val REQUEST_ALLOW = "Allow tool for this request"
+
+private fun JsonObject.toolRequest(): Boolean {
+    val reason = text("reason") ?: return false
+    return text("kind") == "permissions" && (Regex("Use the .+ app: .+").matches(reason) ||
+        Regex("Run the tool .+ of the MCP server .+[.]").matches(reason))
+}
+
+internal fun approvalAnswer(card: JsonObject, option: String): JsonObject {
+    require(option in setOf("Deny", "Allow once", REQUEST_ALLOW) &&
+        JsonPrimitive(option) in card.getValue("options").jsonArray)
+    return buildJsonObject {
+        put("requestId", card.getValue("requestId"))
+        if (option == REQUEST_ALLOW) put("scope", "request")
+        put("decision", if (option == "Deny") "decline" else "accept")
+    }
+}
+
+internal fun approvalCard(request: JsonObject, canApprove: Boolean): JsonObject? {
     val id = request["requestId"] as? JsonPrimitive ?: return null
-    if (!id.isString && id.longOrNull == null) return null
+    if (id.isString && id.content.length !in 1..128 || !id.isString && id.longOrNull == null) return null
     val kind = request.text("kind") ?: return null
-    val complete = canApprove && request["truncated"] == JsonPrimitive(false) && kind == "command" &&
-        !request.text("command").isNullOrBlank() && request["permissions"] == JsonNull
+    val review = approvalDetails(request)
+    val complete = canApprove && review != null
     return buildJsonObject {
         put("id", "approval:$id")
         put("kind", "card")
         putJsonObject("card") {
             put("requestId", id)
             put("requestType", "permission")
+            if (request["truncated"] == JsonPrimitive(true)) put("partial", true)
+            request.text("turnId")?.let { put("turnId", it) }
+            request.text("threadId")?.let { put("threadId", it) }
             put("title", "Approval requested · $kind")
-            put("subtitle", listOfNotNull(request.text("command"), request.text("cwd"), request.text("reason"),
-                if (complete) null else "Open on the host to review and allow.").joinToString("\n"))
+            put("subtitle", if (complete) review else listOfNotNull(request.text("command"), request.text("cwd"), request.text("reason"),
+                "Open on the host to review and allow.").joinToString("\n"))
             putJsonArray("options") {
                 if (complete) add("Allow once")
+                if (complete && request.toolRequest()) add(REQUEST_ALLOW)
                 add("Deny")
             }
         }
@@ -180,8 +252,8 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
         .map { it.text("kind") to it.text("id") }.toSet()
     val hidden = (collections[SyncNames.HIDDEN]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject)
         .objects("agents").mapNotNull { it.text("agentId") }.toSet()
-    val approvals = runtime.objects("pendingApprovals").groupBy { it.text("botId") }
-    val prompts = runtime.objects("pendingPrompts").groupBy { it.text("botId") }
+    val approvals = runtime.objects("pendingApprovals").groupBy { it.text("agentId") ?: it.text("botId") }
+    val prompts = runtime.objects("pendingPrompts").groupBy { it.text("agentId") ?: it.text("botId") }
     var invalidRows = 0
     fun entries(name: String, kind: TargetKind) = collections[name].orEmpty().values.mapNotNull { row ->
         val item = row.value as? JsonObject
@@ -200,6 +272,8 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
             put("name", label)
             if (agent) {
                 val avatar = item.avatar(colors[id])
+                if (!approvals[id].isNullOrEmpty()) put("needsApproval", true)
+                put("avatarUrl", item.text("avatarUrl"))
                 put("mascotBody", avatar.body)
                 put("color", avatar.hex)
                 item.text("model")?.let { model ->

@@ -14,8 +14,8 @@ internal enum class Phase { UNCONFIGURED, AWAITING_FIREBASE, REGISTERING, REGIST
 internal class Registration {
     var phase = Phase.UNCONFIGURED
         private set
-    private var registered: Pair<String, Boolean>? = null
-    private var pending: Pair<String, Boolean>? = null
+    private var registered: Triple<String, Boolean, Boolean>? = null
+    private var pending: Triple<String, Boolean, Boolean>? = null
 
     fun prepare(enabled: Boolean) {
         registered = null
@@ -23,10 +23,10 @@ internal class Registration {
         phase = if (enabled) Phase.AWAITING_FIREBASE else Phase.UNCONFIGURED
     }
 
-    fun start(token: String, away: Boolean): Boolean {
-        if (phase == Phase.UNCONFIGURED || registered == token to away) return false
+    fun start(token: String, away: Boolean, preview: Boolean = false): Boolean {
+        if (phase == Phase.UNCONFIGURED || registered == Triple(token, away, preview)) return false
         require(token.matches(Regex("[A-Za-z0-9_:-]{32,4096}")))
-        pending = token to away
+        pending = Triple(token, away, preview)
         phase = if (registered != null && registered?.first != token) Phase.ROTATING else Phase.REGISTERING
         return true
     }
@@ -39,7 +39,7 @@ internal class Registration {
     }
 }
 
-internal suspend fun OpenBotRpc.push(session: StoredSession, token: String?, away: Boolean, locale: String) {
+internal suspend fun OpenBotRpc.push(session: StoredSession, token: String?, away: Boolean, locale: String, preview: Boolean = false) {
     val body = buildJsonObject {
         if (token != null) {
             put("serverId", session.host.id)
@@ -49,7 +49,7 @@ internal suspend fun OpenBotRpc.push(session: StoredSession, token: String?, awa
             put("away", away)
             put("level", "all")
             put("mutedUntil", JsonNull)
-            put("preview", false)
+            put("preview", preview)
             put("sound", "default")
         }
     }

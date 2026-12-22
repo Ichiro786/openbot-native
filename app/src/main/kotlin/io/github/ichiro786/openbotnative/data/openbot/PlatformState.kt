@@ -52,7 +52,7 @@ internal fun project(home: Home, approvals: Set<String>, pins: List<String>, rou
 internal fun ServerState.projection(home: Home, routines: List<Tile>): Projection {
     val pins = (collections[SyncNames.PINS]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject).objects("items")
         .filter { it.text("kind") in setOf("agent", "bot") }.mapNotNull { it.text("id") }
-    val needs = runtime.objects("pendingApprovals").mapNotNull { it.text("botId") }.toSet()
+    val needs = runtime.objects("pendingApprovals").mapNotNull { it.text("agentId") ?: it.text("botId") }.toSet()
     val working = home.bots.filter { turn(it.text("id")!!) != null } +
         home.rooms.filter { it["working"] == JsonPrimitive(true) }
     return project(home, needs, pins, routines, working.mapNotNull { it.text("threadId") }.toSet())

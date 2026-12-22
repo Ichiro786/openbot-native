@@ -13,6 +13,7 @@ import io.github.ichiro786.openbotnative.data.openbot.*
 import io.github.ichiro786.openbotnative.protocol.openbot.SyncNames
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 private const val REFRESH = 9205
 
@@ -29,7 +30,7 @@ internal fun Context.scheduleRefresh(enabled: Boolean) {
 internal data class PanelState(val scope: String, val view: Projection?, val calendar: Boolean = false)
 internal val panels = MutableStateFlow<PanelState?>(null)
 
-/** Owned by one foreground workspace. A reconnect invalidates both registration and calendar work. */
+/** Owned by one joined workspace. Only the selected workspace publishes panels. A reconnect invalidates both registration and calendar work. */
 internal class PlatformSession(private val context: Context, private val session: StoredSession,
                                private val scope: CoroutineScope, private val live: LiveConnection) {
     private val id = session.id
@@ -38,7 +39,15 @@ internal class PlatformSession(private val context: Context, private val session
     private var turns = TurnUpdates()
     private var calendar: List<Tile>? = null
     private var current: Projection? = null
-    private val registration = Registration()
+    private val selected = MutableStateFlow(false)
+
+    fun select(value: Boolean) {
+        selected.value = value
+        if (value) {
+            panels.value = PanelState(id, null)
+            current?.let(::render) ?: context.publishWidgets(id, null, false)
+        } else if (panels.value?.scope == id) panels.value = null
+    }
 
     init {
         context.scheduleRefresh(true)
@@ -51,7 +60,7 @@ internal class PlatformSession(private val context: Context, private val session
             val rpc = live.rpc ?: return
             tasks = scope.launch {
                 supervisorScope {
-                    if (live.sync.canPush) launch { DevicePush.register(context, session, rpc, registration) }
+                    if (live.sync.canPush) launch { DevicePush.register(context, session, rpc, Registration(), selected) }
                     if (live.sync.canCalendar) launch {
                         while (isActive) {
                             val rows = runCatching { withContext(Dispatchers.Default) { rpc.calendar() } }.getOrNull()
@@ -73,7 +82,7 @@ internal class PlatformSession(private val context: Context, private val session
         val rows = calendar.orEmpty().filter { it.thread in all }.sortedBy { it.time }
         val next = view.copy(lists = view.lists + (Panel.ROUTINES to rows))
         val state = PanelState(id, next, calendar != null)
-        if (panels.value != state) {
+        if (selected.value && panels.value != state) {
             panels.value = state
             context.publishWidgets(id, next, state.calendar)
         }
@@ -99,18 +108,20 @@ internal class PlatformSession(private val context: Context, private val session
     fun disconnect() {
         tasks?.cancel()
         tasks = null
-        registration.prepare(false)
+        DevicePush.status.update { it - id }
         calendar = null
         current = null
         turns = TurnUpdates()
         context.clearNotices(id, turnsOnly = true)
-        panels.value = PanelState(id, null)
-        context.publishWidgets(id, null, false)
+        if (selected.value) {
+            panels.value = PanelState(id, null)
+            context.publishWidgets(id, null, false)
+        }
     }
 
     fun close() {
         disconnect()
-        panels.value = null
+        if (panels.value?.scope == id) panels.value = null
     }
 }
 

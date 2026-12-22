@@ -175,7 +175,11 @@ internal fun OpenBotVault(ws: Workspace, back: () -> Unit) {
                 if (rows.isEmpty()) SettingRow("No saved items")
                 rows.forEach { SettingRow(it.title, it.detail) }
             }
-            SettingRow("Read only", "Open the host vault to view or edit individual credentials.")
+            SectionLabel("Add to the server vault")
+            key(ws, session) {
+                for (form in VaultForm.entries) key(form) { PrivateForm(ws, form) }
+            }
+            SettingRow("Existing items", "View or edit individual credentials on the host.")
         }
     }
 }

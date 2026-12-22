@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.PushPin
@@ -99,6 +100,7 @@ import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.data.Preset
 import bot.openbot.nativeapp.data.WorkspaceState
 import bot.openbot.nativeapp.protocol.Bot
+import bot.openbot.nativeapp.protocol.bool
 import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.protocol.HomeLayout
 import bot.openbot.nativeapp.protocol.FolderMoves
@@ -155,6 +157,7 @@ fun HomeScreen(
     addPlace: () -> Unit,
     openProfile: (String) -> Unit = {},
     createChannel: (String) -> Unit = {},
+    browse: (String) -> Unit = {},
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val places by model.places.collectAsStateWithLifecycle()
@@ -264,7 +267,18 @@ fun HomeScreen(
     val tonal = preset == Preset.Tonal
     val ground = if (tonal && !LocalDusk.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
 
-    CompositionLocalProvider(LocalHome provides home, LocalHaze provides haze) {
+    val pages = rememberHomePages(placeId)
+    val header: @Composable (Int) -> Unit = { index ->
+        val title: (@Composable () -> Unit)? = if (ws.isOpenBot && group == null && !home.selecting && shared == null)
+            ({ PageTitle(pages, index) }) else null
+        if (tonal) TonalHeader(ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot, title)
+        else FlatHeader(
+            if (preset == Preset.Ink) FlatStyle.Ink else FlatStyle.Pixel,
+            ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot, title,
+        )
+    }
+    val team by ws.integrations.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalHome provides home, LocalHaze provides haze, bot.openbot.nativeapp.ui.common.LocalTeam provides team) {
     Box(Modifier.fillMaxSize().background(ground).testTag("home")) {
         PullToRefreshBox(
             isRefreshing = refreshing,
@@ -277,7 +291,8 @@ fun HomeScreen(
                 }
             },
             state = pull,
-            modifier = Modifier.fillMaxSize().testTag("home.refresh"),
+            modifier = Modifier.fillMaxSize().testTag("home.refresh").pageMotion(pages, 0)
+                .then(if (pages.page != 0) Modifier.clearAndSetSemantics {} else Modifier),
             indicator = {
                 PullToRefreshDefaults.Indicator(
                     state = pull, isRefreshing = refreshing,
@@ -298,11 +313,7 @@ fun HomeScreen(
             ),
         ) {
             item(key = "header") {
-                if (tonal) TonalHeader(ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot)
-                else FlatHeader(
-                    if (preset == Preset.Ink) FlatStyle.Ink else FlatStyle.Pixel,
-                    ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot,
-                )
+                header(0)
             }
             if (!ws.isOpenBot || !state.loaded) item { ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake) }
             if (!(ws.isOpenBot && state.loaded) && (state.link is Link.Asleep || state.link is Link.Offline || state.link is Link.Limited || state.link is Link.Gone)) item(key = "recovery") {
@@ -331,6 +342,17 @@ fun HomeScreen(
                     Spacer(Modifier.width(10.dp))
                     Text("Pick a bot to send what you shared", Modifier.weight(1f), color = MaterialTheme.colorScheme.onTertiaryContainer)
                     TextButton(onClick = { model.takeShared() }) { Text("Cancel") }
+                }
+            }
+            if (ws.isOpenBot && state.link is Link.Online && group == null && !home.selecting && shared == null) {
+                val needs = state.bots.filter { !it.hidden && it.raw.bool("needsApproval") == true }
+                if (needs.isNotEmpty()) item(key = "team.approvals") {
+                    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (bot in needs) item(key = bot.id) {
+                            androidx.compose.material3.FilledTonalButton({ open(bot) }) { Text("Review · ${bot.name}") }
+                        }
+                    }
                 }
             }
             val warning = state.syncWarning
@@ -392,8 +414,11 @@ fun HomeScreen(
             }
         }
         }
+        if (pages.position > 0f || pages.page != 0) {
+            BrowseHome(ws, state, pages, header, browse, openBot)
+        }
         if (home.selecting) SelectionBar(ws, state, home, Modifier.align(Alignment.BottomCenter))
-        else SearchBar(preset, openSearch, Modifier.align(Alignment.BottomCenter))
+        else if (pages.page == 0) SearchBar(preset, openSearch, Modifier.align(Alignment.BottomCenter))
     }
     home.moving?.let { bots ->
         MoveToFolderDialog(ws, state, bots, allFolders) { home.moving = null }

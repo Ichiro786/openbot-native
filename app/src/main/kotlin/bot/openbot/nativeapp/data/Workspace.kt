@@ -374,6 +374,8 @@ class Workspace(
     internal val cachedIntegrations = integrationHub.cached
     internal val integrationRevision = integrationHub.revision
 
+    internal fun selectMobile(selected: Boolean) = mobile?.select(selected)
+
     internal suspend fun unregisterMobile() = mobile?.unregister()
 
     internal fun unreadable() { _state.value = WorkspaceState(link = Link.Removed) }
@@ -1038,7 +1040,7 @@ class Workspace(
     suspend fun askAndWait(botId: String, text: String, timeoutMs: Long = 180_000): String {
         val start = _state.value.bots.firstOrNull { it.id == botId } ?: throw IllegalStateException("That bot is gone")
         val threadId = start.threadId
-        if (start.messages == null) loadThread(botId, threadId)
+        if (isOpenBot || start.messages == null) loadThread(botId, threadId)
         val sendId = UUID.randomUUID().toString()
         send(botId, null, threadId, text, sendId = sendId)
         val settled = kotlinx.coroutines.withTimeout(timeoutMs) {
@@ -1073,8 +1075,18 @@ class Workspace(
         mobileReport = scope.launch { runCatching { linked.mobilePresence(away, viewedThread) } }
     }
 
-    fun leaveChat(threadId: String) {
-        if (viewedThread == threadId) present()
+    // During navigation the outgoing chat and the incoming call can own the same subscription.
+    private val viewers = mutableMapOf<String, Int>()
+    fun viewChat(threadId: String): () -> Unit {
+        viewers[threadId] = (viewers[threadId] ?: 0) + 1
+        present(threadId)
+        return {
+            val remaining = viewers.getValue(threadId) - 1
+            if (remaining > 0) viewers[threadId] = remaining else {
+                viewers.remove(threadId)
+                if (viewedThread == threadId) present()
+            }
+        }
     }
 
     fun away() = reportPresence(true)
@@ -1241,6 +1253,13 @@ class Workspace(
                 failedSends = s.failedSends - sendId,
             )
         }
+    }
+
+    internal suspend fun fullApproval(bot: String, message: Message) = checkNotNull(mobile).fullApproval(bot, message)
+
+    internal fun answerReviewed(bot: String, message: Message, option: CardReply.Choose,
+        reviewed: kotlinx.serialization.json.JsonObject, done: (Boolean) -> Unit) {
+        mobile?.answer(bot, message, option, done, reviewed) ?: done(false)
     }
 
     fun answer(botId: String?, threadId: String, message: Message, reply: CardReply, done: (Boolean) -> Unit) {

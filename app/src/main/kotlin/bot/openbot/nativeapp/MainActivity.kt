@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         if (model.platformAction(intent)) return
         when (intent.action) {
+            Intent.ACTION_ASSIST -> model.assist()
             Intent.ACTION_VIEW -> {
                 // Keep the legacy parser and QR payloads internal to the copied shell.
                 if (intent.dataString?.let { bot.openbot.nativeapp.ui.settings.receiveMessagingReturn(it) } == true) {

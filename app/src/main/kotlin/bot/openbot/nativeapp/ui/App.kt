@@ -2,6 +2,7 @@ package bot.openbot.nativeapp.ui
 
 import bot.openbot.nativeapp.platform.PanelDialog
 import bot.openbot.nativeapp.platform.panels
+import bot.openbot.nativeapp.platform.widgets
 import io.github.ichiro786.openbotnative.data.openbot.Panel
 import io.github.ichiro786.openbotnative.data.openbot.resolveTarget
 import io.github.ichiro786.openbotnative.data.openbot.route
@@ -513,6 +514,10 @@ private class ScreenNav(private val nav: NavHostController, private val entry: N
             target.roomId != null -> navigate(Routes.room(target.roomId, thread = thread))
         }
     }
+    fun toolbarBack(home: Boolean) {
+        if (front && home && nav.popBackStack(Routes.HOME, false)) return
+        popBackStack()
+    }
     fun popBackStack(): Boolean {
         if (!ScreenMotion.isChat(entry.destination.route)) return front && nav.popBackStack()
         return when (chatBack(front, previousBackStackEntry != null)) {
@@ -635,6 +640,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 openBot = { anchors.target(chatBoundsKey(it, null)); nav.navigate(Routes.chat(it)) },
                 openRoom = { anchors.target(chatBoundsKey(null, it)); nav.navigate(Routes.room(it)) },
                 openSearch = { nav.navigate(Routes.SEARCH) },
+                browse = { nav.navigate(it) },
                 openSettings = { nav.navigate(Routes.SETTINGS) },
                 createBot = { nav.navigate(Routes.CREATE) },
                 addPlace = { nav.navigate(Routes.PAIR) },
@@ -662,10 +668,11 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         screen(Routes.CHAT, arguments = listOf(navArgument("thread") { type = NavType.StringType; nullable = true; defaultValue = null }, navArgument("message") { type = NavType.StringType; nullable = true; defaultValue = null })) { nav, entry ->
             val botId = entry.arguments?.getString("botId") ?: return@screen
             CompositionLocalProvider(LocalScreenScope provides this) {
+            val prefs = androidx.compose.ui.platform.LocalContext.current.widgets()
             ChatScreen(
                 model, botId = botId, roomId = null,
                 thread = entry.arguments?.getString("thread"), focusMessage = entry.arguments?.getString("message"),
-                onBack = { nav.popBackStack() }, openProfile = { nav.navigate(Routes.profile(botId)) },
+                onBack = { nav.toolbarBack(workspace?.isOpenBot == true && prefs.getBoolean("backHome", false)) }, openProfile = { nav.navigate(Routes.profile(botId)) },
                 openBrowser = { thread, url -> nav.navigate(Routes.browser(botId, thread, url)) },
                 openPlugin = { appId -> nav.navigate(Routes.pluginDetail(appId)) },
                 openMcp = { nav.navigate(Routes.MCP_SERVERS) },

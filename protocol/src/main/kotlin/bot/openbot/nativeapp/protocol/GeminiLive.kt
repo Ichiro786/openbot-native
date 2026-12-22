@@ -29,9 +29,10 @@ object GeminiLive {
     const val OUTPUT_RATE = 24_000
     const val ASK_TOOL = "ask_agent"
 
-    fun url(key: String): String =
-        "https://$HOST/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent".toHttpUrl()
-            .newBuilder().addQueryParameter("key", key).build().toString().replaceFirst("https://", "wss://")
+    fun socketRequest(key: String): Request = Request.Builder()
+        .url("wss://$HOST/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
+        .header("x-goog-api-key", key)
+        .build()
 
     /** What the voice layer is told: be [botName]'s voice and pass every real request to the bot. */
     fun instructions(botName: String): String = """
@@ -156,8 +157,7 @@ object GeminiLive {
             val body = http.newCall(request).execute().use { response ->
                 val text = response.body.string()
                 if (!response.isSuccessful) {
-                    val reason = runCatching { WireJson.parseToJsonElement(text).jsonObject.obj("error")?.str("message") }.getOrNull()
-                    throw IOException(reason ?: "Gemini answered ${response.code}")
+                    throw IOException("Gemini answered ${response.code}")
                 }
                 WireJson.parseToJsonElement(text).jsonObject
             }

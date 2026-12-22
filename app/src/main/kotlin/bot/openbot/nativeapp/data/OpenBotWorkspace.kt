@@ -109,6 +109,8 @@ internal class OpenBotWorkspace(
         })
     }
 
+    fun select(selected: Boolean) = platform.select(selected)
+
     suspend fun unregister() = platform.unregister()
 
     fun close() {
@@ -476,18 +478,35 @@ internal class OpenBotWorkspace(
         }
     }
 
-    fun answer(bot: String?, message: Message, reply: CardReply, done: (Boolean) -> Unit) {
+    private fun currentApproval(bot: String?, message: Message): JsonObject {
+        val current = live.sync.state.home(live.sync.canApprove).bots.single { it.text("id") == bot }
+            .objects("messages").single { it.text("id") == message.id }
+        check(current == message.raw && current["card"] == message.card)
+        return current.record("card")
+    }
+
+    suspend fun fullApproval(bot: String, message: Message): JsonObject {
+        val card = currentApproval(bot, message)
+        require(card["partial"] == JsonPrimitive(true) && "pending-approval-v1" !in live.sync.absentCapabilities)
+        val result = remote().http(Route("POST", "/v1/agent-approvals/read"), buildJsonObject {
+            put("agentId", segment(bot))
+            put("requestId", card.getValue("requestId"))
+        }, capabilities).obj().record("approval")
+        check(result.text("agentId") == bot && listOf("requestId", "turnId", "threadId").all {
+            result.getValue(it) == card.getValue(it)
+        })
+        currentApproval(bot, message)
+        return checkNotNull(approvalCard(JsonObject(result + ("truncated" to JsonPrimitive(false))),
+            live.sync.canApprove)).record("card")
+    }
+
+    fun answer(bot: String?, message: Message, reply: CardReply, done: (Boolean) -> Unit, reviewed: JsonObject? = null) {
         scope.launch {
             val accepted = try {
-                val card = checkNotNull(message.card)
-                val option = (reply as? CardReply.Choose)?.option
-                check(state.value.bots.single { it.id == bot }.messages.orEmpty().contains(message))
-                check(option == "Deny" || option == "Allow once" && live.sync.canApprove && JsonPrimitive(option) in card.getValue("options").jsonArray)
-                remote().http(Routes.APPROVAL, buildJsonObject {
-                    put("requestId", card.getValue("requestId"))
-                    if (live.sync.canApprove) put("scope", "request")
-                    put("decision", if (option == "Allow once") "accept" else "decline")
-                }, capabilities)
+                val card = if (reviewed == null) currentApproval(bot, message)
+                    else fullApproval(checkNotNull(bot), message).also { check(it == reviewed) }
+                val option = (reply as CardReply.Choose).option
+                remote().http(Routes.APPROVAL, approvalAnswer(card, option), capabilities)
                 true
             } catch (e: CancellationException) {
                 throw e

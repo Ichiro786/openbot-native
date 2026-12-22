@@ -75,6 +75,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import bot.openbot.nativeapp.ui.common.LocalTeam
+import bot.openbot.nativeapp.ui.common.SaveDocument
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -269,7 +271,8 @@ fun ChatScreen(
     }
     val unread = bot?.unread ?: room?.unread ?: false
     androidx.compose.runtime.DisposableEffect(ws, threadId) {
-        onDispose { ws.leaveChat(threadId) }
+        val leave = ws.viewChat(threadId)
+        onDispose { leave() }
     }
     LaunchedEffect(ws, threadId, online) { ws.present(threadId) }
     val through = if (ws.isOpenBot) messages?.lastOrNull {
@@ -743,16 +746,23 @@ private fun Conversation(
         }
 
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { headerHeight = it.height }) {
-            ChatBar(
-                LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
-                openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = if (ws.isOpenBot && bot != null) ({ openBrowser(threadId, null) }) else openComputer,
-                openBot = ws.isOpenBot,
-                shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },
-                scrolledUnder = { scrolledUnder },
-                activeSpeakers = room?.speakers.orEmpty().distinct().mapNotNull { id -> memberBots.find { it.id == id } },
-                roomWorking = room != null && working && !hasLiveText,
-                listening = { composer.text.text.isNotBlank() },
-            )
+            androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides peer) {
+                ChatBar(
+                    LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
+                    openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = if (ws.isOpenBot && bot != null) ({ openBrowser(threadId, null) }) else openComputer,
+                    openBot = ws.isOpenBot,
+                    shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },
+                    scrolledUnder = { scrolledUnder },
+                    activeSpeakers = room?.speakers.orEmpty().distinct().mapNotNull { id -> memberBots.find { it.id == id } },
+                    roomWorking = room != null && working && !hasLiveText,
+                    listening = { composer.text.text.isNotBlank() },
+                )
+            }
+            if (ws.isOpenBot && bot != null) {
+                TeamShelf(peer, messages.orEmpty(), working, { scope.launch { scrollToLatest() } }) { id ->
+                    focus = id to ((focus?.second ?: 0) + 1)
+                }
+            }
             if (!ws.isOpenBot || !state.loaded) ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = if (still) EnterTransition.None else fadeIn() + expandVertically(), exit = if (still) ExitTransition.None else fadeOut() + shrinkVertically()) {
                 PinnedBar(
@@ -836,7 +846,7 @@ private fun Conversation(
                 model = bot?.model,
                 instances = instances,
                 onModel = if (bot != null) ({ modelOpen = true }) else null,
-                onCall = if (!ws.isOpenBot && bot != null && voiceReady) ({ openCall(threadId) }) else null,
+                onCall = if (bot != null && (ws.isOpenBot || voiceReady)) ({ openCall(threadId) }) else null,
                 messages = messages,
                 referencesOffered = wsConfig.referencesOffered,
                 referencesFiles = wsConfig.referencesFiles,
@@ -1172,6 +1182,35 @@ private fun ImageViewer(ws: Workspace, path: String, onClose: () -> Unit) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable(role = Role.Button, onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Close, "Close", tint = Color.White)
             }
+        }
+    }
+}
+
+@Composable
+private fun TeamShelf(peer: io.github.ichiro786.openbotnative.data.openbot.IntegrationSession?,
+    messages: List<Message>, working: Boolean, latest: () -> Unit, focus: (String) -> Unit) {
+    val approvals = remember(messages) { messages.filter { it.id.startsWith("approval:") && it.card != null } }
+    val files = remember(messages) { messages.asReversed().asSequence().flatMap { it.attachments }.distinctBy { it.path }.take(8).toList() }
+    if (!working && approvals.isEmpty() && files.isEmpty()) return
+    androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        if (working) item {
+            androidx.compose.material3.FilledTonalButton(latest) {
+                TypingDots(MaterialTheme.colorScheme.onSecondaryContainer, dot = 4)
+                Text("Working · Latest", Modifier.padding(start = 8.dp))
+            }
+        }
+        approvals.forEachIndexed { index, message ->
+            item(key = message.id) {
+                androidx.compose.material3.Button({ focus(message.id) }) {
+                    Text("Review ${index + 1} of ${approvals.size}")
+                }
+            }
+        }
+        if (peer != null && !peer.offline) for (file in files) item(key = "file:${file.path}") {
+            val name = file.name ?: "Attachment"
+            Column { SaveDocument(name, "Save ${name.take(32)}") { peer.download(file.path) } }
         }
     }
 }
