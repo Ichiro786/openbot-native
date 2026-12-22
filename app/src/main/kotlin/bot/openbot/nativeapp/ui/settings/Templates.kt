@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -197,31 +198,38 @@ fun TemplatesScreen(
     Column(Modifier.fillMaxSize().navigationBarsPadding().testTag("templates")) {
         GlassTopBar("Bot templates", onBack, subtitle = ws.saved.shown)
         WorkspaceBanner(ws)
-        TemplateTabs(tab) { tab = it }
+        if (tab != 0) TemplateTabs(tab) { tab = it }
 
         when (tab) {
             0 -> {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).testTag("templates.search"),
-                    placeholder = { Text("Search ready bots & teams") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } }) else null,
-                    singleLine = true,
-                    shape = RoundedCornerShape(20.dp),
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(ReadyBots.CATEGORIES, key = { it }) { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(readyCategoryLabel(cat)) },
-                            modifier = Modifier.testTag("templates.cat.$cat"),
+                val list = rememberLazyListState()
+                LaunchedEffect(category) { list.scrollToItem(0) }
+                val scrolling = searchHeader(list, query) {
+                    Column {
+                        TemplateTabs(tab) { tab = it }
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).testTag("templates.search"),
+                            placeholder = { Text("Search ready bots & teams") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                            trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } }) else null,
+                            singleLine = true,
+                            shape = RoundedCornerShape(20.dp),
                         )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(ReadyBots.CATEGORIES, key = { it }) { cat ->
+                                FilterChip(
+                                    selected = category == cat,
+                                    onClick = { category = cat },
+                                    label = { Text(readyCategoryLabel(cat)) },
+                                    modifier = Modifier.testTag("templates.cat.$cat"),
+                                )
+                            }
+                        }
                     }
                 }
                 val filteredBots = remember(query, category) { ReadyBots.filter(query, category) }
@@ -231,7 +239,7 @@ fun TemplatesScreen(
                     else communityTeams.filter { it.name.lowercase().contains(needle) || it.description.lowercase().contains(needle) }
                 }
 
-                LazyColumn(Modifier.weight(1f).testTag("templates.explore")) {
+                LazyColumn(scrolling.weight(1f).testTag("templates.explore"), state = list) {
                     item(key = "hdr_ready") { SectionLabel("Ready bots") }
                     if (filteredBots.isEmpty()) {
                         item(key = "empty_ready") {

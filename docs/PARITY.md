@@ -9,6 +9,36 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc13
+
+Branch `fix/rc13-neon-polish` (versionCode `10108` + CI run number, versionName `1.3.0-rc13`). Builds directly on merged rc12 (PR #28 `00d6b4f`).
+
+### Named fixes implemented
+
+- **Collapsible headers across list screens (reusing rc12 `SearchScroll` / `searchHeader`).** Extended `SearchScroll.kt` with a `LazyGridState` overload, top-reset and query-pinned `LaunchedEffect`s, and M3E `motion.size`/`motion.effectsFast()` animated collapse (instant under reduced motion) while preserving the exact `SearchScroll` class and thresholds (`-32dp` hide / `+48dp` show). Applied to:
+  - Bot templates (`OpenBotTemplates.kt`, `Templates.kt`): segmented Explore/Team/Import tabs, Bots/Skills/Ready bots chips, search field, and category chips collapse smoothly while scrolling Explore/Ready bots lists; community bot rows use M3E inset `surfaceContainerLow` cards.
+  - Marketplace & Artifacts home surfaces (`BrowseHome.kt`): top display title collapses smoothly on scroll for both the Marketplace `LazyColumn` and Artifacts `LazyVerticalGrid` while pinning during active long-press popout (`pinned = pages.popout != null`) so long-press blur popout + peek switching stays untouched.
+  - DuskBot Apps & plugins (`Plugins.kt`) and Artifacts library (`ArtifactsScreen.kt`): search + filter chips now collapse on scroll.
+  - Already covered in rc12: `OpenBotProviders.kt`, `OpenBotConnectors.kt`, `OpenBotApps.kt`, `Settings.kt`.
+  - Audited and confirmed naturally scrolling inside `Column(verticalScroll(...))`: `LibraryPage.kt`, `AutomationPages.kt` (Calendar/Routines/Workflows), `EditorScreen.kt`, `ServerPages.kt`, `Connectors.kt`. `Search.kt` keeps its search input pinned while actively searching.
+- **Emoji picker M3E redesign (`EmojiPicker.kt`).** Rebuilt as an M3E `ModalBottomSheet` with drag handle, circular tonal close `IconButton` (48dp target, replaces plain `"Close"` text), pill search bar with instant filtering and clear action, scrollable icon-labelled category chips (Recent, All, Smileys, People, Nature, Food, Travel, Activities, Objects, Symbols, Flags — short labels so none clip), recent/frequency ordering, full 3,773 Unicode 15.1 emoji set retained. Skin-tone variants (`1,875` entries) no longer flood the browsing grid: `groupEmojiVariants` shows base emojis with a subtle dot indicator and long-press floating M3E skin-tone selector pill (48dp targets); explicit tone searches still search the full set.
+- **Model picker collapsible header & M3E polish (`ModelSheet.kt`).** Removed hardcoded `Color(0xFF141519)` in favour of M3 colour roles. Bound the header block (Current/Queued model card, reasoning/fast-mode controls, search field) to `searchHeader` in both `OpenBotModelSheet` and DuskBot `ModelSheet` so scrolling down collapses it smoothly and scrolling up/top restores it. Favourites remain pinned at the top of the list.
+- **Reasoning slider (`ReasoningSliderCard` in `ModelSheet.kt`).** Isolated from the model list to eliminate full-sheet recomposition on drag. Continuous `Float` drag with spring settle to nearest stop on release (fixes rc12 discrete-step rounding stutter), M3E XS expressive track (`16dp` height, `8dp` corners, stop indicator dots, morphing vertical pill handle), morphing value bubble label, tappable stop labels, and `CLOCK_TICK` haptic per stop crossed.
+- **Fast mode circular flash-icon bubble (`FastModeBubbleButton` in `ModelSheet.kt`).** Removed the straight `Switch` in both `OpenBotModelSheet` and DuskBot `ModelSheet`, replacing it with a circular 48dp flash-icon bubble toggle (dim outlined circle + outlined bolt when off; filled `primary` circle + soft tonal halo + filled bolt when on) with spatial scale bounce, effects color morph, haptic tap, and switch semantics. Wired to the existing rc12 fast-mode endpoints.
+- **Composer model button (`Composer.kt`, `ModelSheet.kt`).** Verified icon-only `Icons.Rounded.Psychology` 48dp button (`composer.model`), no truncated text pill, opens model sheet on tap.
+
+### Audit findings (report only — NOT implemented in rc13)
+
+See [RC13-AUDIT-TOP10.md](RC13-AUDIT-TOP10.md) for the ranked Top 10 additions/improvements awaiting Arshaan's greenlight. Key missing/deferred items proven honestly by the audit:
+
+- **Vault receipt redemption route (host blocker):** in-chat vault saves still cannot atomically mark `/v1/prompts/respond` as saved; requires new host capability (`vault-receipt-v1`).
+- **Agentic step timeline / reasoning waterfall:** partial trace support only; dedicated step durations, error breakdown, and collapsible waterfall remain open.
+- **Proactive routine inbox & inline memory-update receipts:** routines live inside nested editors; no inline chat "Remembered · Edit · Undo" diff chip yet.
+- **Automatic skill suggestions:** no in-chat suggestion banner linking missing capabilities to catalog/GitHub preview + install.
+- **Browser takeover morph & voice-call question read-aloud:** explicit-only takeover works safely; smooth chat-to-browser morph and spoken non-secret question reading remain open.
+- **AG-UI standalone SSE, ZIP template import, billing checkout, Aadhaar/ID vault field, FCM secrets:** unchanged from rc12 (host/configuration blockers).
+- **Device verification:** not device-verified in this environment; scroll feel, haptics, emoji font rendering, blur, pinned carousel, and predictive back remain Arshaan's verdict on device.
+
 ## 1.3.0-rc12
 
 This update supersedes earlier rows for the changed paths. The version code starts at 10107 plus the CI run number. The review used the four supplied screenshots, frames from all three recordings, the adjacent v0.92 checkout and the [pinned v0.94 source](https://github.com/openbot-hub/openbot/tree/f919452356f475f61dc656ddf32f3c266c19e20e). In the Chat recording the keyboard closes under the still-open attachment menu. The five-second clip shows a browser launch only.

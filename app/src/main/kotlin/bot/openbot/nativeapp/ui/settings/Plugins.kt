@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -352,27 +353,33 @@ fun PluginsScreen(
             }
         }
         WorkspaceBanner(ws)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).testTag("plugins.search"),
-            placeholder = { Text("Search apps, connectors, MCP servers") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } }) else null,
-            singleLine = true,
-            shape = RoundedCornerShape(20.dp),
-        )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(Marketplace.CATEGORIES, key = { it }) { cat ->
-                FilterChip(
-                    selected = category == cat,
-                    onClick = { category = cat },
-                    label = { Text(categoryLabel(cat)) },
-                    modifier = Modifier.testTag("plugins.cat.$cat"),
+        val list = rememberLazyListState()
+        LaunchedEffect(category) { list.scrollToItem(0) }
+        val scrolling = searchHeader(list, query) {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).testTag("plugins.search"),
+                    placeholder = { Text("Search apps, connectors, MCP servers") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } }) else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(20.dp),
                 )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(Marketplace.CATEGORIES, key = { it }) { cat ->
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(categoryLabel(cat)) },
+                            modifier = Modifier.testTag("plugins.cat.$cat"),
+                        )
+                    }
+                }
             }
         }
 
@@ -388,7 +395,7 @@ fun PluginsScreen(
                 val availableItems = remember(filtered) { filtered.filter { !it.connected && !it.needsReconnect } }
                 val workspaceMcpCount = snap.servers.count { it.bot == null }
 
-                LazyColumn(Modifier.weight(1f).testTag("plugins.list")) {
+                LazyColumn(scrolling.weight(1f).testTag("plugins.list"), state = list) {
                     if (snap.partial) item(key = "partial") {
                         SettingRow("Some app statuses are unavailable", "Tap to try again", Icons.Rounded.Refresh, onClick = { reload++ })
                     }
