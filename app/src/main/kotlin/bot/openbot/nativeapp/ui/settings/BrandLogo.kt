@@ -60,8 +60,9 @@ internal fun bundledBrandBitmap(id: String): ImageBitmap? {
 
 @Composable
 internal fun BrandLogo(id: String, label: String, size: Dp = 40.dp) {
-    connectorBrands[id.brandKey()]?.let {
-        ConnectorLogo(it, size)
+    val connector = connectorBrands[id.brandKey()]
+    if (connector != null) {
+        ConnectorLogo(connector, size)
         return
     }
     val bitmap = bundledBrandBitmap(id)

@@ -59,31 +59,32 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                 }
                 if (field.body.isNotBlank() && field.body != field.title && field.body != prompt.title) Text(field.body)
                 field.detail?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (!prompt.canAnswer || sent) return@key
-                val selected = inputs[field.id].orEmpty()
-                if (field.options.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (option in field.options) FilterChip(
-                        selected = option in selected,
-                        enabled = canEdit,
-                        onClick = {
-                            val next = when {
-                                option in selected -> selected - option
-                                field.multiple -> selected + option
-                                else -> listOf(option)
-                            }
-                            if (next.isEmpty()) inputs.remove(field.id) else inputs[field.id] = next
-                        },
-                        label = { Text(option) },
+                if (prompt.canAnswer && !sent) {
+                    val selected = inputs[field.id].orEmpty()
+                    if (field.options.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (option in field.options) FilterChip(
+                            selected = option in selected,
+                            enabled = canEdit,
+                            onClick = {
+                                val next = when {
+                                    option in selected -> selected - option
+                                    field.multiple -> selected + option
+                                    else -> listOf(option)
+                                }
+                                if (next.isEmpty()) inputs.remove(field.id) else inputs[field.id] = next
+                            },
+                            label = { Text(option) },
+                        )
+                    }
+                    if (field.allowText) OutlinedTextField(
+                        value = selected.firstOrNull()?.takeUnless { it in field.options }.orEmpty(),
+                        onValueChange = { if (it.isBlank()) inputs.remove(field.id) else inputs[field.id] = listOf(it) },
+                        label = { Text(if (field.options.isEmpty()) "Answer" else "Other answer") },
+                        enabled = canEdit, modifier = Modifier.fillMaxWidth(), maxLines = if (field.secret) 1 else 4,
+                        visualTransformation = if (field.secret) PasswordVisualTransformation() else VisualTransformation.None,
+                        keyboardOptions = if (field.secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
                     )
                 }
-                if (field.allowText) OutlinedTextField(
-                    value = selected.firstOrNull()?.takeUnless { it in field.options }.orEmpty(),
-                    onValueChange = { if (it.isBlank()) inputs.remove(field.id) else inputs[field.id] = listOf(it) },
-                    label = { Text(if (field.options.isEmpty()) "Answer" else "Other answer") },
-                    enabled = canEdit, modifier = Modifier.fillMaxWidth(), maxLines = if (field.secret) 1 else 4,
-                    visualTransformation = if (field.secret) PasswordVisualTransformation() else VisualTransformation.None,
-                    keyboardOptions = if (field.secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
-                )
             }
             when {
                 pending -> LinearProgressIndicator(Modifier.fillMaxWidth())
