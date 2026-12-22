@@ -24,10 +24,33 @@ internal fun Panel.directory() {
     }
     if (api.has("email-v1")) {
         SectionLabel("Email · Experimental")
-        load({ post("email-v1", "email/overview").obj().rows("folders") }) { folders ->
+        load({
+            val folders = post("email-v1", "email/overview").obj().rows("folders")
+            val sent = folders.filter { it.text("role") == "sent" }.flatMap { folder ->
+                runCatching {
+                    post("email-v1", "email/list", buildJsonObject {
+                        put("accountId", folder.string("accountId")); put("folderPath", folder.string("path"))
+                    }).obj().rows("threads")
+                }.getOrDefault(emptyList())
+            }
+            folders to sent
+        }) { (folders, sent) ->
             if (folders.isEmpty()) Text("No mail folders")
             records(folders) { folder ->
                 SettingRow(folder.string("name"), "${folder.count("unread")} unread · ${folder.count("total")} messages")
+            }
+            if (sent.isNotEmpty()) {
+                SectionLabel("Sent")
+                records(sent) { thread ->
+                    val recipients = listOf("to", "recipients", "cc").flatMap { key ->
+                        (thread[key] as? JsonArray).orEmpty().mapNotNull { person ->
+                            (person as? JsonObject)?.let { it.text("name") ?: it.text("address") }
+                                ?: (person as? JsonPrimitive)?.contentOrNull
+                        }
+                    }.distinct()
+                    SettingRow(thread.text("subject")?.ifBlank { "(no subject)" } ?: "(no subject)",
+                        if (recipients.isEmpty()) thread.text("preview") else "To ${recipients.joinToString(", ")}")
+                }
             }
         }
     }
@@ -105,8 +128,9 @@ internal fun Panel.agent(id: String) {
     }) { (agent, original) ->
         val initial = Identity(agent.text("name").orEmpty(), agent.text("title").orEmpty(), agent.text("description").orEmpty())
         val avatar = form.avatar ?: original
+        AgentHero(avatar)
         val draft = identityFields(initial, !creating, false, form)
-        AgentLook(avatar, api.has(AGENT_COLORS)) { form.avatar = it }
+        AgentLook(avatar, api.has(AGENT_COLORS), showPreview = false) { form.avatar = it }
         val valid = runCatching { draft.validate() }.isSuccess
         if (creating) {
             val model = form.model

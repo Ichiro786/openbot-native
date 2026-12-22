@@ -61,7 +61,7 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
                 }
             }
         }
-        FilledTonalButton(onClick = {
+        Button(onClick = {
             if (warning == null) submit() else confirm = warning to submit
         },enabled = enabled && !busy) { Text(label) }
     }
@@ -168,6 +168,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
 @Composable
 internal fun field(label: String, value: String, max: Int, multi: Boolean = false, change: (String) -> Unit) {
     OutlinedTextField(value,change,Modifier.fillMaxWidth(),label = { Text(label) },
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
         isError = value.length > max, singleLine = !multi, maxLines = if (multi) 10 else 1)
 }
 

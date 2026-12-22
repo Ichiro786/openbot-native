@@ -1,6 +1,17 @@
 package bot.openbot.nativeapp.ui.editors
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
@@ -24,53 +35,76 @@ import kotlinx.coroutines.CancellationException
 @Composable
 internal fun AgentLook(avatar: AgentAvatar, exactColors: Boolean, showPreview: Boolean = true, select: (AgentAvatar) -> Unit) {
     var wheel by remember { mutableStateOf(false) }
-    if (showPreview) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        BotAvatar("${avatar.shape}, ${avatar.expression}, ${avatar.hex}", avatar.body, avatar.hex, 112.dp)
+    val scheme = MaterialTheme.colorScheme
+    if (showPreview) AgentHero(avatar)
+    LookCard("Shape") {
+        FaceOptions(AgentAvatar.shapes, avatar.shape, avatar, select) { avatar.withFace(it, avatar.expression) }
     }
-    SectionLabel("Look")
-    FaceOptions("Shape", AgentAvatar.shapes, avatar.shape, avatar, select) { avatar.withFace(it, avatar.expression) }
-    FaceOptions("Eyes", AgentAvatar.expressions, avatar.expression, avatar, select) { avatar.withFace(avatar.shape, it) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (flat in listOf(false, true)) {
-            FilterChip(avatar.flat == flat, { select(avatar.withFace(avatar.shape, avatar.expression, flat)) },
-                label = { Text(if (flat) "Flat" else "Fluffy") })
+    LookCard("Eyes") {
+        FaceOptions(AgentAvatar.expressions, avatar.expression, avatar, select) { avatar.withFace(avatar.shape, it) }
+        Spacer(Modifier.height(12.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf(false, true).forEachIndexed { index, flat ->
+                SegmentedButton(
+                    selected = avatar.flat == flat,
+                    onClick = { select(avatar.withFace(avatar.shape, avatar.expression, flat)) },
+                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                ) { Text(if (flat) "Flat" else "Fluffy") }
+            }
         }
     }
-    SectionLabel("Colour")
-    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((name, hex) in AgentAvatar.swatches) {
-            val hue = AgentAvatar.hues.entries.find { it.value == hex }?.key
-            if (hue != null || exactColors) {
-                val selected = if (hue == null) avatar.color == hex else avatar.color == null && avatar.hue == hue
-                Swatch(BotColors.of(hex), selected, name, 48) {
-                    select(if (hue == null) avatar.custom(hex) else avatar.copy(hue = hue, color = null))
+    LookCard("Colour") {
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for ((name, hex) in AgentAvatar.swatches) {
+                val hue = AgentAvatar.hues.entries.find { it.value == hex }?.key
+                if (hue != null || exactColors) {
+                    val selected = if (hue == null) avatar.color == hex else avatar.color == null && avatar.hue == hue
+                    Swatch(BotColors.of(hex), selected, name, 52) {
+                        // Tapping the chosen colour again returns to hidden automatic.
+                        select(if (selected) avatar.copy(hue = null, color = null)
+                            else if (hue == null) avatar.custom(hex) else avatar.copy(hue = hue, color = null))
+                    }
+                }
+            }
+            if (exactColors) {
+                val custom = avatar.color != null && AgentAvatar.swatches.none { it.second == avatar.color }
+                Box(
+                    Modifier.size(52.dp).clip(CircleShape)
+                        .background(Brush.sweepGradient(listOf(Color(0xFFE8483F), Color(0xFFF0B429), Color(0xFF3ECF8E), Color(0xFF3B93F0), Color(0xFF8B5CF6), Color(0xFFE8483F))))
+                        .border(if (custom) 3.dp else 0.dp, scheme.onSurface, CircleShape)
+                        .clickable(role = Role.Button) { wheel = true }
+                        .semantics { contentDescription = "Custom colour"; selected = custom },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, null, tint = scheme.onSurface)
+                    }
                 }
             }
         }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(avatar.hue == null && avatar.color == null, { select(avatar.copy(hue = null, color = null)) },
-            label = { Text("Automatic") })
-        if (exactColors) OutlinedButton(onClick = { wheel = true }) { Text("Custom colour") }
-    }
-    if (exactColors) {
-        val base = BotColors.of(avatar.hue?.let(AgentAvatar.hues::get) ?: avatar.hex)
-        val shades = listOf(0.25f, 0.50f, 0.70f).flatMap { fraction ->
-            listOf(bot.openbot.nativeapp.ui.theme.mix(base, androidx.compose.ui.graphics.Color.Black, fraction),
-                bot.openbot.nativeapp.ui.theme.mix(base, androidx.compose.ui.graphics.Color.White, fraction))
-        }
-        Text("Tonal palette", style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            shades.forEachIndexed { index, shade ->
-                val hex = "#%06x".format(shade.toArgb() and 0xffffff)
-                Swatch(shade, avatar.color == hex, "Tone ${index + 1}", 40) { select(avatar.custom(hex)) }
+        if (exactColors) {
+            val base = BotColors.of(avatar.hue?.let(AgentAvatar.hues::get) ?: avatar.hex)
+            val shades = listOf(0.25f, 0.50f, 0.70f).flatMap { fraction ->
+                listOf(bot.openbot.nativeapp.ui.theme.mix(base, Color.Black, fraction),
+                    bot.openbot.nativeapp.ui.theme.mix(base, Color.White, fraction))
             }
+            Spacer(Modifier.height(16.dp))
+            Text("Tonal palette", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                shades.forEachIndexed { index, shade ->
+                    val hex = "#%06x".format(shade.toArgb() and 0xffffff)
+                    Swatch(shade, avatar.color == hex, "Tone ${index + 1}", 44) { select(avatar.custom(hex)) }
+                }
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+            Text("This server supports preset hues only.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
     }
-    if (!exactColors) Text("This server supports preset hues only.")
     if (wheel) {
-        fun hex(color: androidx.compose.ui.graphics.Color) = "#%06x".format(color.toArgb() and 0xffffff)
+        fun hex(color: Color) = "#%06x".format(color.toArgb() and 0xffffff)
         CustomColorSheet(BotColors.of(avatar.hex), onDismiss = { wheel = false }, preview = { color ->
             BotAvatar("Colour preview", avatar.body, hex(color), 88.dp)
         }) { select(avatar.custom(hex(it))) }
@@ -78,21 +112,57 @@ internal fun AgentLook(avatar: AgentAvatar, exactColors: Boolean, showPreview: B
 }
 
 @Composable
-private fun FaceOptions(title: String, options: List<String>, current: String, avatar: AgentAvatar,
+internal fun AgentHero(avatar: AgentAvatar) {
+    val scheme = MaterialTheme.colorScheme
+    val tint = BotColors.of(avatar.hex)
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp))
+            .background(Brush.verticalGradient(listOf(
+                bot.openbot.nativeapp.ui.theme.mix(tint, scheme.surfaceContainerHigh, 0.45f),
+                scheme.surfaceContainer)))
+            .padding(vertical = 28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BotAvatar("${avatar.shape}, ${avatar.expression}, ${avatar.hex}", avatar.body, avatar.hex, 156.dp)
+    }
+}
+
+@Composable
+private fun LookCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(Modifier.padding(18.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun FaceOptions(options: List<String>, current: String, avatar: AgentAvatar,
     select: (AgentAvatar) -> Unit, face: (String) -> AgentAvatar) {
-    SectionLabel(title)
-    LazyRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(end = 8.dp)) {
         items(options, key = { it }) { id ->
             val selected = id == current
             val option = remember(avatar.seed, id) { face(id) }.copy(color = avatar.color, hue = avatar.hue)
             Surface(
-                modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = { select(option) }),
+                modifier = Modifier.width(84.dp).selectable(selected, role = Role.RadioButton, onClick = { select(option) }),
                 color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(24.dp),
+                border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             ) {
-                Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    BotAvatar(id, option.body, option.hex, 60.dp, Modifier.clearAndSetSemantics {})
-                    Text(id, style = MaterialTheme.typography.labelLarge)
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    BotAvatar(id, option.body, option.hex, 62.dp, Modifier.clearAndSetSemantics {})
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(id, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
                 }
             }
         }

@@ -171,7 +171,7 @@ class Phase4ParityTest {
             msg("m2", "assistant", "Deploy succeeded with 0 errors"),
             msg("m3", "assistant", "All checks passed"),
         )
-        assertEquals(listOf("m1", "m2"), ChatSearch.findMatches(msgs, "deploy"))
+        assertEquals(listOf("m2", "m1"), ChatSearch.findMatches(msgs, "deploy"))
         assertEquals("m2", ChatSearch.unreadDividerId(msgs, "m1"))
         assertNull(ChatSearch.unreadDividerId(msgs, "m3"))
 

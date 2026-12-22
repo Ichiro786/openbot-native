@@ -1,5 +1,7 @@
 package bot.openbot.nativeapp.data
 
+import io.github.ichiro786.openbotnative.data.openbot.savePrivateItem
+
 import androidx.compose.ui.graphics.ImageBitmap
 import bot.openbot.nativeapp.protocol.handBackComputer
 
@@ -1513,6 +1515,20 @@ class Workspace(
 
     internal fun answerOpenBotPrompt(bot: String, message: Message, input: Map<String, List<String>>, done: (Boolean) -> Unit) {
         mobile?.answerPrompt(bot, message, input, done) ?: done(false)
+    }
+
+    /** Protected vault card: saves straight to the host vault; secrets never enter chat or prompt answers. */
+    internal fun saveVaultItem(kind: String, values: Map<String, String>, done: (Boolean) -> Unit) {
+        val session = integrations.value
+        val form = io.github.ichiro786.openbotnative.data.openbot.VaultForm.entries
+            .singleOrNull { it.name.lowercase() == kind }
+        if (session == null || form == null) return done(false)
+        scope.launch {
+            val ok = try {
+                session.savePrivateItem(form, values); true
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+            done(ok)
+        }
     }
 
     internal fun setAgentHidden(botId: String, hidden: Boolean) { mobile?.setArchived(botId, hidden) }

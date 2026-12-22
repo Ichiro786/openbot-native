@@ -51,6 +51,7 @@ internal class TeamPrompt private constructor(
     val dangerLabels: Set<String> = emptySet(),
     val confirmLabels: Set<String> = emptySet(),
     val holdMs: Long = 0,
+    val vaultKind: String? = null,
 ) {
     data class Field(
         val id: String, val title: String, val body: String, val detail: String?, val options: List<String>,
@@ -127,21 +128,34 @@ internal class TeamPrompt private constructor(
                 put("kind", TEAM_PROMPT)
                 put("requestId", request)
                 val form = vaultForm(block, questions)
+                val saved = (block?.get("vault") as? JsonObject)?.get("saved") is JsonObject
                 put("title", when {
                     form == VaultForm.CARD || type == "payment" -> "Protected payment card"
                     form == VaultForm.LOGIN || type == "credential" -> "Protected login"
                     else -> "Protected request"
                 })
-                put("status", status)
-                put("canAnswer", false)
+                put("status", if (saved) "answered" else status)
+                // Verified private route: strict vault form saves via host admin vault API,
+                // never through chat/prompt answers. Anything else stays honestly host-only.
+                put("canAnswer", form != null && active && status == "pending" && !saved)
+                form?.let { put("vaultKind", it.name.lowercase()) }
                 putJsonArray("fields") {
-                    addJsonObject {
+                    if (form != null && !saved) {
+                        val labels = mapOf("website" to "Website", "username" to "Username", "password" to "Password",
+                            "label" to "Label", "nameOnCard" to "Name on card", "number" to "Card number", "expiry" to "Expiry (MM/YY)")
+                        for (id in form.fields) addJsonObject {
+                            put("id", id); put("title", labels[id] ?: id); put("body", "")
+                            put("secret", id == form.secret); put("multiple", false)
+                            put("newlineChoices", false); put("required", id == form.secret || id == "website" || id == "expiry")
+                            put("allowText", true); put("options", JsonArray(emptyList()))
+                        }
+                    } else addJsonObject {
                         put("id", "protected")
                         put("secret", true)
                         put("body", when {
-                            (block?.get("vault") as? JsonObject)?.get("saved") is JsonObject -> "Saved in the host vault"
+                            saved -> "Saved in the host vault"
                             status != "pending" -> ""
-                            else -> "Open on the host. No verified private submission route is available."
+                            else -> "This protected request can only be completed on the host. It was not sent in chat."
                         })
                     }
                 }
@@ -233,7 +247,7 @@ internal class TeamPrompt private constructor(
                 dangerLabels = labels("dangerLabels") + if (card["specDanger"] == JsonPrimitive(true))
                     fields.firstOrNull { it.id == "action" }?.options?.firstOrNull()?.let(::setOf).orEmpty() else emptySet(),
                 confirmLabels = labels("confirmLabels"),
-                holdMs = (card["holdMs"] as? JsonPrimitive)?.longOrNull ?: 0)
+                holdMs = (card["holdMs"] as? JsonPrimitive)?.longOrNull ?: 0, vaultKind = card.text("vaultKind"))
         }
     }
 }
