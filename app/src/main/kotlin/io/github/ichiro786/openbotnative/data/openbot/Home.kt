@@ -26,7 +26,7 @@ internal fun JsonObject.avatar(custom: String? = null) = AgentAvatar(
 
 internal val identifier = Regex("[A-Za-z0-9_-]{1,128}")
 internal fun JsonObject?.objects(key: String) = (this?.get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-private fun String?.millis() = runCatching { Instant.parse(this).toEpochMilli() }.getOrDefault(0)
+internal fun String?.millis() = runCatching { Instant.parse(this).toEpochMilli() }.getOrDefault(0)
 internal val ChatKey.thread get() = "${kind.name}:$id"
 
 internal fun ServerState.metadata(key: ChatKey) =
@@ -39,8 +39,8 @@ internal fun ServerState.turn(id: String): String? {
 }
 
 private val internalItems = setOf("commentary", "reasoning", "reasoning_text", "plan", "subagents",
-    "tool", "tool_call", "tool_result", "command_execution")
-private val narration = Regex(""":narration:\d+(?::aside)?$""")
+    "tool", "tool_call", "tool_result", "command_execution", "question_prompt")
+private val narration = Regex(""":(?:narration:\d+(?::aside)?|assistant:\d+|text:\d+)$""")
 
 internal fun JsonObject.visibleChatMessage(): Boolean = when (text("author")) {
     "user" -> true
@@ -52,16 +52,66 @@ internal fun JsonObject.visibleChatMessage(): Boolean = when (text("author")) {
     else -> false
 }
 
-private fun LogState.messages(chat: ChatKey): List<JsonObject> = rows.values.sortedBy { it.order }.mapNotNull { row ->
-    val outer = row.value as? JsonObject ?: return@mapNotNull null
-    if (outer.text("id") != row.key) return@mapNotNull null
+private fun LogState.messages(chat: ChatKey, active: String?, pending: List<JsonObject>): List<JsonObject> {
+    val ordered = rows.values.sortedBy { it.order }
+    val traces = ordered.mapNotNull { row ->
+        val value = row.value as? JsonObject ?: return@mapNotNull null
+        if (value.text("id") != row.key || value.text("author") !in setOf("agent", "assistant") ||
+            value["trace"] !is JsonObject) return@mapNotNull null
+        (value.text("turnId") ?: row.key) to row.key
+    }.toMap()
+    val seenPrompts = HashSet<JsonPrimitive>()
+    return buildList {
+        for (row in ordered) {
+            val outer = row.value as? JsonObject ?: continue
+            if (outer.text("id") != row.key) continue
+            if (chat.kind == TargetKind.AGENT) {
+                val turn = outer.text("turnId")
+                if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
+                val prompt = (outer["questionPrompt"] as? JsonObject)
+                    ?.takeIf { outer.text("author") in setOf("agent", "assistant", "system") }
+                if (prompt != null) {
+                    val id = (prompt["requestId"] as? JsonPrimitive)?.also(seenPrompts::add)
+                    val isActive = turn != null && (turn == active ||
+                        pending.any { it["requestId"] == id && it.text("turnId") == turn })
+                    TeamPrompt.project(prompt, outer["uiBlock"] as? JsonObject, isActive)?.let { card ->
+                        add(promptRow(row.key, turn, outer.text("createdAt").millis(), card))
+                    }
+                    continue
+                }
+            }
+            row.message(chat)?.let(::add)
+        }
+        for (request in pending) {
+            val id = request["requestId"] as? JsonPrimitive ?: continue
+            if (id in seenPrompts || active == null || request.text("turnId") != active) continue
+            val prompt = JsonObject(request + ("resolution" to JsonNull))
+            // Runtime snapshots omit the UI block's action constraints and full preview.
+            TeamPrompt.project(prompt, null, false)?.let {
+                add(promptRow("prompt:${request.text("turnId")}:${id.content}", request.text("turnId"), 0, it))
+            }
+        }
+    }
+}
+
+private fun promptRow(id: String, turn: String?, time: Long, card: JsonObject) = buildJsonObject {
+    put("id", id)
+    put("role", "bot")
+    put("turnId", turn)
+    put("at", time)
+    put("card", card)
+}
+
+private fun LogRow.message(chat: ChatKey): JsonObject? {
+    val row = this
+    val outer = row.value as? JsonObject ?: return null
     val channel = chat.kind == TargetKind.CHANNEL
-    if (channel && outer.text("channelId") != chat.id) return@mapNotNull null
+    if (channel && outer.text("channelId") != chat.id) return null
     val author = outer["author"] as? JsonObject
-    val message = if (channel) outer["message"] as? JsonObject ?: return@mapNotNull null else outer
-    if (!message.visibleChatMessage()) return@mapNotNull null
-    val text = message.text("text") ?: return@mapNotNull null
-    buildJsonObject {
+    val message = if (channel) outer["message"] as? JsonObject ?: return null else outer
+    if (!message.visibleChatMessage()) return null
+    val text = message.text("text") ?: return null
+    return buildJsonObject {
         put("id", row.key)
         if (channel) outer["sequence"]?.let { put("sequence", it) }
         put("role", if (message.text("author") == "user") "user" else "bot")
@@ -131,6 +181,7 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
     val hidden = (collections[SyncNames.HIDDEN]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject)
         .objects("agents").mapNotNull { it.text("agentId") }.toSet()
     val approvals = runtime.objects("pendingApprovals").groupBy { it.text("botId") }
+    val prompts = runtime.objects("pendingPrompts").groupBy { it.text("botId") }
     var invalidRows = 0
     fun entries(name: String, kind: TargetKind) = collections[name].orEmpty().values.mapNotNull { row ->
         val item = row.value as? JsonObject
@@ -179,7 +230,8 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
             }
             put("hasMore", log?.olderCursor != null)
             if (log != null) putJsonArray("messages") {
-                log.messages(chat).forEach { add(it) }
+                log.messages(chat, if (agent) turn(id) else null, if (agent) prompts[id].orEmpty() else emptyList())
+                    .forEach { add(it) }
                 if (agent) approvals[id].orEmpty().mapNotNull { approvalCard(it, canApprove) }.forEach { add(it) }
             }
         }

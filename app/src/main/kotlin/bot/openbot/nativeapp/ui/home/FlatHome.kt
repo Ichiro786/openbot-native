@@ -296,7 +296,7 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
             .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); run { menuPoint = point; menu = true } })
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.${bot.name}"),
     ) {
-        PixelSprite(bot.body, tint, avatarModifier.size(PinnedBotFace + 8.dp).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
+        PixelSprite(bot.body, tint, avatarModifier.size(PinnedBotFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
         if (bot.mood(state) == Mood.Working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = ink, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
             Text(bot.name, style = MaterialTheme.typography.headlineMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -334,7 +334,7 @@ private fun PixelRoomTile(room: Room, state: WorkspaceState, modifier: Modifier,
             .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menuPoint = point; menu = true })
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.room.${room.name}"),
     ) {
-        RoomAvatar(members, 64.dp, avatarModifier.align(Alignment.TopStart), working = room.working)
+        RoomAvatar(members, PinnedBotFace, avatarModifier.align(Alignment.TopStart), working = room.working)
         if (working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = scheme.onSurface, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
             Text(room.title(members), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -364,8 +364,8 @@ private fun BareRoomTile(room: Room, state: WorkspaceState, onClick: () -> Unit)
             .padding(vertical = 8.dp).testTag("tile.room.${room.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-            RoomAvatar(members, 52.dp, working = room.working)
+        Box(Modifier.size(PinnedBotFace + 8.dp), contentAlignment = Alignment.Center) {
+            RoomAvatar(members, PinnedBotFace, working = room.working)
             if (room.unread) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(11.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape))
         }
         Spacer(Modifier.height(8.dp))
@@ -392,7 +392,7 @@ private fun BareTile(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
             .padding(vertical = 8.dp).testTag("tile.${bot.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(PinnedBotFace + 8.dp), contentAlignment = Alignment.Center) {
             PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(PinnedBotFace), bot.mood(state))
             when {
                 bot.mood(state) == Mood.Working -> CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
@@ -463,7 +463,10 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
 @Composable
 private fun Face(bot: Bot, state: WorkspaceState, style: FlatStyle) {
     if (style == FlatStyle.Pixel) BotAvatar(bot.name, bot.body, bot.tint, RowBotFace, mood = bot.mood(state))
-    else Box(Modifier.size(RowBotFace), contentAlignment = Alignment.Center) { PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(44.dp), bot.mood(state)) }
+    else Box(Modifier.size(RowBotFace), contentAlignment = Alignment.Center) {
+        PixelSprite(bot.body, BotColors.of(bot.tint),
+            Modifier.size(if (bot.body?.startsWith("bloub:") == true) RowBotFace else 44.dp), bot.mood(state))
+    }
 }
 
 @Composable
@@ -506,7 +509,7 @@ private fun RowScope.BotLine(bot: Bot, state: WorkspaceState, style: FlatStyle) 
 private fun RowScope.RoomLine(room: Room, state: WorkspaceState, style: FlatStyle) {
     val scheme = MaterialTheme.colorScheme
     val members = room.memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
-    RoomAvatar(members, 56.dp, working = room.working)
+    RoomAvatar(members, RowBotFace, working = room.working)
     Spacer(Modifier.width(16.dp))
     Column(Modifier.weight(1f)) {
         val at = room.messages?.lastOrNull { !it.hidden }?.at ?: room.createdAt

@@ -114,10 +114,10 @@ internal fun OpenBotProviders(
             if (choosingKey) GlassDialog("Choose a provider", onDismiss = { choosingKey = false }, scrollBody = true,
                 confirm = DialogAction("Cancel") { choosingKey = false }) {
                 keyed.forEach { provider ->
-                    SettingRow(provider.name, provider.id, Icons.Rounded.Key, {
+                    SettingRow(provider.name, provider.id, onClick = {
                         choosingKey = false
                         open(provider.id)
-                    })
+                    }, leading = { BrandLogo(provider.id, provider.name) })
                 }
             }
             LazyColumn(Modifier.weight(1f), contentPadding = contentPadding) {
@@ -128,12 +128,12 @@ internal fun OpenBotProviders(
                         Icons.Rounded.Key, { choosingKey = true }, Modifier.testTag("providers.key"))
                     if (endpoints != null) SettingRow("Add OpenAI-compatible endpoint", "Base URL, models and optional API key",
                         Icons.Rounded.Add, { adding = true }, Modifier.testTag("providers.endpoint"))
-                    SectionLabel("Providers")
                     if (rows.isEmpty()) SettingRow("No providers reported by the server")
                 }
                 items(rows, key = { it.id }) { row ->
                     val state = if (disabled?.contains(row.id) == true) "Disabled" else row.state.replace('-', ' ')
-                    SettingRow(row.name, state, Icons.Rounded.Hub, { open(row.id) }, Modifier.testTag("provider.${row.id}")) {
+                    SettingRow(row.name, state, onClick = { open(row.id) }, modifier = Modifier.testTag("provider.${row.id}"),
+                        leading = { BrandLogo(row.id, row.name) }) {
                         if (api.acceptsKey(row.id)) Text("API key", style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -174,7 +174,7 @@ internal fun OpenBotProviders(
             val shown = remember(models) { models?.shown.orEmpty().toSet() }
             LazyColumn(Modifier.weight(1f), contentPadding = contentPadding) {
                 item {
-                    SettingRow(row.name, row.state.replace('-', ' '), Icons.Rounded.Hub) {
+                    SettingRow(row.name, row.state.replace('-', ' '), leading = { BrandLogo(row.id, row.name) }) {
                         if (api.usage && off != null && id != "acp") Switch(!off, enabled = !busy,
                             modifier = Modifier.semantics { contentDescription = "Use ${row.name}" }, onCheckedChange = { on ->
                             change(if (on) "Enable ${row.name}?" else "Disable ${row.name} for all bots?", !on) {

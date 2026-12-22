@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.imageResource
@@ -55,31 +56,37 @@ fun PlushMascot(face: PlushFace, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun PlushMascot(face: PlushFace, modifier: Modifier, body: String?, color: Color, grid: Int, eyes: Color, pose: () -> Pose) {
+internal fun PlushMascot(face: PlushFace, modifier: Modifier, body: String?, color: Color, grid: Int, eyes: Color,
+    preference: Float, pose: () -> Pose) {
     val art = plushArt(LocalResources.current)
     val resources = LocalResources.current
     val bloub = remember(body, color, resources) { Bloub.load(resources, body, color) }
     val filter = remember(body, color) { plushFilter(body, color) }
-    Canvas(modifier) { drawPlush(art, face, filter, grid = grid, eyes = eyes, pose = pose(), bloub = bloub) }
+    Canvas(modifier) { drawPlush(art, face, filter, grid = grid, eyes = eyes, pose = pose(), bloub = bloub, preference = preference) }
 }
 
 internal fun DrawScope.drawPlush(
     art: PlushArt, face: PlushFace, filter: ColorFilter?, side: Float = size.minDimension,
-    grid: Int = 16, eyes: Color = Color.White, pose: Pose = Rest, bloub: Bloub? = null,
+    grid: Int = 16, eyes: Color = Color.White, pose: Pose = Rest, bloub: Bloub? = null, preference: Float = 1f,
 ) {
+    if (side <= 0f) return
     val unit = side / grid
     val bounds = IntSize(side.toInt(), side.toInt())
     val foot = Offset(side / 2, side)
     val eyeColor = pose.eyeTint ?: eyes
     val eyeFilter = if (eyeColor == Color.White) null else ColorFilter.tint(eyeColor)
+    val left = (size.width - side) / 2
+    val top = (size.height - side) / 2
+    if (bloub != null) {
+        translate(left, top) { bloub.draw(drawContext.canvas.nativeCanvas, side, face, pose, grid, eyeColor, preference) }
+        if (pose.mark == null) return
+    }
     withTransform({
-        translate((size.width - side) / 2 + pose.dx * unit, (size.height - side) / 2 + pose.dy * unit)
+        translate(left + pose.dx * unit, top + pose.dy * unit)
         rotate(pose.tilt, foot)
         scale(1f / pose.squash, pose.squash, foot)
     }) {
-        if (bloub != null) {
-            bloub.draw(drawContext.canvas.nativeCanvas, side, face, pose, grid, eyeColor)
-        } else {
+        if (bloub == null) {
             drawImage(art.body, dstSize = bounds, alpha = pose.alpha, colorFilter = filter)
             for (i in 0..1) {
                 val wide = if (face == PlushFace.Wide) 1.18f else 1f

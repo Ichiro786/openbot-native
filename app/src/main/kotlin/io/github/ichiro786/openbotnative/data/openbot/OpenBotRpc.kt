@@ -20,6 +20,7 @@ object Routes {
     val DIRECT_CHATS = Route("GET", "/v1/direct/threads")
     val CHANNELS = Route("GET", "/v1/channels")
     val APPROVAL = Route("POST", "/v1/approvals/respond")
+    val PROMPT = Route("POST", "/v1/prompts/respond")
     val ATTACHMENTS = Route("POST", "/v1/attachments")
     val SEARCH = Route("GET", "/v1/messages/search")
 

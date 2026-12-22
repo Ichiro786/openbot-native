@@ -23,6 +23,7 @@ internal val capabilities = required + setOf("large-agent-lists-v1", "long-capab
     "mcp-access-v1", "whatsapp-agent-connector-v1", "mcp-servers-v1", "mcp-member-access-v1", "mcp-many-servers-v1", "mcp-sign-in-v1", "sign-in-relay-v1",
     "plugin-catalog-v1", "connectors-v1", "github-accounts-v1", "whatsapp-connector-v1",
     "onepassword-connector-v1", "bitwarden-connector-v1", "agent-install-v1", "agent-update-v1",
+    "ui-block-vault-v1", "ui-block-location-v1", "ui-block-health-v1",
     "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1")
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content

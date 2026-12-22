@@ -108,9 +108,7 @@ internal fun OpenBotConnectors(page: AppPage, openPhone: () -> Unit, openChat: (
     }
 }
 
-@Composable
-private fun ConnectorLogo(brand: ConnectorBrand) {
-    val mark = when (brand.logo) {
+internal fun connectorMark(logo: String): Int? = when (logo) {
         "github" -> R.drawable.connector_github
         "slack" -> R.drawable.connector_slack
         "discord" -> R.drawable.connector_discord
@@ -119,10 +117,14 @@ private fun ConnectorLogo(brand: ConnectorBrand) {
         "onepassword" -> R.drawable.connector_onepassword
         "bitwarden" -> R.drawable.connector_bitwarden
         "protonpass" -> R.drawable.connector_protonpass
-        else -> error("Unknown connector mark")
-    }
-    Surface(Modifier.size(44.dp), shape = MaterialTheme.shapes.medium, color = Color(brand.color)) {
-        Box(contentAlignment = Alignment.Center) { Image(painterResource(mark), null, Modifier.size(24.dp)) }
+        else -> null
+}
+
+@Composable
+internal fun ConnectorLogo(brand: ConnectorBrand, size: androidx.compose.ui.unit.Dp = 44.dp) {
+    val mark = checkNotNull(connectorMark(brand.logo))
+    Surface(Modifier.size(size), shape = MaterialTheme.shapes.medium, color = Color(brand.color)) {
+        Box(contentAlignment = Alignment.Center) { Image(painterResource(mark), null, Modifier.size(size * (24f / 44))) }
     }
 }
 

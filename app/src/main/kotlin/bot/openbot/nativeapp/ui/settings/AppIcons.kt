@@ -40,6 +40,7 @@ import bot.openbot.nativeapp.protocol.PluginKind
 import bot.openbot.nativeapp.protocol.WorkspaceClient
 import bot.openbot.nativeapp.protocol.siteIconBytes
 import bot.openbot.nativeapp.ui.theme.LocalDusk
+import io.github.ichiro786.openbotnative.data.openbot.connectorBrands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -154,6 +155,10 @@ fun PluginIcon(
     size: Dp = 42.dp,
     modifier: Modifier = Modifier,
 ) {
+    if (slug.brandKey() in connectorBrands || bundledBrandBitmap(slug) != null) {
+        Box(modifier) { BrandLogo(slug, label, size) }
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val dark = LocalDusk.current.dark
     val reducedMotion = LocalDusk.current.reducedMotion

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -124,6 +125,7 @@ fun StepsChip(steps: List<Message>, running: Boolean = false) {
     val m = motion
     val turn by animateFloatAsState(if (open) 180f else 0f, m.spatialFast(), label = "steps")
     val failed = steps.count { it.tool?.bool("ok") == false }
+    val stopped = steps.any { it.tool?.str("status") == "stopped" }
     val seconds = ((steps.last().at - steps.first().at) / 1000).takeIf { steps.size > 1 && it > 0 }
     val title = if (steps.size == 1) stepName(steps.first()) else "${steps.size} steps · ${stepName(steps.last())}"
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -136,8 +138,16 @@ fun StepsChip(steps: List<Message>, running: Boolean = false) {
             Crossfade(running, label = "steps") { busy ->
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp).padding(1.dp).testTag("tool.running"), strokeWidth = 2.dp, trackColor = scheme.outlineVariant)
                 else Icon(
-                    if (failed > 0) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null, Modifier.size(18.dp),
-                    tint = if (failed > 0) scheme.error else scheme.primary,
+                    when {
+                        failed > 0 -> Icons.Rounded.ErrorOutline
+                        stopped -> Icons.Rounded.Cancel
+                        else -> Icons.Rounded.CheckCircle
+                    }, null, Modifier.size(18.dp),
+                    tint = when {
+                        failed > 0 -> scheme.error
+                        stopped -> scheme.onSurfaceVariant
+                        else -> scheme.primary
+                    },
                 )
             }
             Spacer(Modifier.width(8.dp))

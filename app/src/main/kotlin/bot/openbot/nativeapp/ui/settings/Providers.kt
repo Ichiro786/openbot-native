@@ -66,7 +66,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -158,8 +157,6 @@ internal fun providerStatus(p: Provider): String = when (p.need()) {
     Need.Other -> p.reason ?: "Not ready"
 }
 
-private fun Provider.icon(): ImageVector = if (keyed) Icons.Rounded.Key else Icons.Rounded.Terminal
-
 private class Loaded(val list: List<Provider>?, val problem: String?)
 
 @Composable
@@ -217,7 +214,8 @@ fun ProvidersScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit)
                     if (group.isNotEmpty()) {
                         item(key = "h.${need.name}") { SectionLabel(need.heading) }
                         items(group, key = { it.id }) { p ->
-                            SettingRow(p.name, providerStatus(p), p.icon(), onClick = { open(p.id) }, modifier = Modifier.testTag("provider.${p.id}")) {
+                            SettingRow(p.name, providerStatus(p), onClick = { open(p.id) },
+                                modifier = Modifier.testTag("provider.${p.id}"), leading = { BrandLogo(p.id, p.name) }) {
                                 when {
                                     p.ready -> Icon(Icons.Rounded.CheckCircle, "Ready", tint = MaterialTheme.colorScheme.primary)
                                     need.action != null && !p.readOnly -> Text(need.action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -550,9 +548,7 @@ private fun explanation(ws: Workspace, p: Provider, connected: Boolean): String?
 private fun Header(p: Provider) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).background(if (p.ready) scheme.primaryContainer else scheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(p.icon(), null, Modifier.size(34.dp), tint = if (p.ready) scheme.onPrimaryContainer else scheme.onSecondaryContainer)
-        }
+        BrandLogo(p.id, p.name, 72.dp)
         Spacer(Modifier.height(12.dp))
         Text(p.name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
