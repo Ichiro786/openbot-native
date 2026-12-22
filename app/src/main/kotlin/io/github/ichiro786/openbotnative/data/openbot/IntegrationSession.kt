@@ -16,6 +16,8 @@ internal class IntegrationSession(
     private val screens: ScreenReads? = null,
     val offline: Boolean = false,
 ) {
+    val browserHolds = MutableStateFlow<Set<String>>(emptySet())
+    val browserRequests = MutableStateFlow<List<JsonObject>>(emptyList())
     val creditRevision = MutableStateFlow(0L)
     val sidebarRevision = MutableStateFlow(0L)
     val taskRevision = MutableStateFlow(0L)

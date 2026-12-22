@@ -466,11 +466,13 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit, open
                         when (place.transport) { "relay" -> "Through the dusk relay"; "companion" -> "On your network"; else -> place.origin?.removePrefix("https://") },
                         "paired ${whenText(place.addedAt)}",
                     ).joinToString(" · "),
-                    Icons.Rounded.Computer,
-                    onClick = { model.switchTo(place.id) },
+                    if (active) Icons.Rounded.Check else Icons.Rounded.Computer,
+                    onClick = if (active) null else ({ model.switchTo(place.id) }),
                     trailing = {
                         IconButton(onClick = { renaming = place.id }, Modifier.testTag("places.rename.${place.id}")) { Icon(Icons.Rounded.Edit, "Rename ${saved.shown}") }
-                        TextButton(onClick = { forgetting = place.id }) { Text("Forget") }
+                        IconButton(onClick = { forgetting = place.id }) {
+                            Icon(Icons.Rounded.Delete, "Forget ${saved.shown}", tint = MaterialTheme.colorScheme.error)
+                        }
                     },
                 )
             }

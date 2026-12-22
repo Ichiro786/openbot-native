@@ -17,7 +17,7 @@ internal val capabilities = required + setOf("large-agent-lists-v1", "long-capab
     "message-pins-v1", "message-delete-v1", "agent-tasks-v1", "channel-chats-v1",
     "sidebar-pins-v1", "agent-hidden-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",
     "provider-account-keys-v1", "provider-account-api-keys-v1", "provider-many-accounts-v1", "provider-many-accounts-v2",
-    "browser-view", "browser-navigation", "installed-skills", "github-skills-v1", "password-managers-v1",
+    "browser-view", "browser-user-control", "browser-navigation", "installed-skills", "github-skills-v1", "password-managers-v1",
     "antigravity-code-sign-in-v1", "providers-v1", "providers-v3", "providers-v4", "mistral-code-sign-in-v1", "providers-v5", "providers-v8", "claude-api-key-v1", "codex-api-key-v1",
     "custom-provider-edit-v1", "custom-provider-harness-v1", "provider-default-v1", "model-visibility-v1",
     "model-visibility-kept-v1", "provider-use-v1", "provider-accounts-v1", "provider-accounts-events-v1",

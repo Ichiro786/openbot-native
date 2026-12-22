@@ -49,6 +49,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -107,7 +109,7 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
 fun GlassTopBar(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, subtitle: String? = null, actions: @Composable () -> Unit = {}) {
     Row(
         modifier
-            .fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
+            .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -233,6 +235,24 @@ fun Empty(title: String, body: String, modifier: Modifier = Modifier, action: (@
 }
 
 @Composable
+internal fun SettingsSkeleton(count: Int) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        .semantics { contentDescription = "Loading" }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(count) {
+            Row(Modifier.fillMaxWidth().background(scheme.surfaceContainerLow, RoundedCornerShape(24.dp))
+                .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).background(scheme.surfaceContainerHigh, CircleShape))
+                Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth(0.6f).height(12.dp).background(scheme.surfaceContainerHigh, CircleShape))
+                    Box(Modifier.fillMaxWidth(0.4f).height(8.dp).background(scheme.surfaceContainerHigh, CircleShape))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun SettingRow(title: String, subtitle: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null, modifier: Modifier = Modifier,
     badge: Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color>? = null,
     leading: (@Composable () -> Unit)? = null,
@@ -242,7 +262,7 @@ fun SettingRow(title: String, subtitle: String? = null, icon: ImageVector? = nul
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)
             .let { if (onClick != null) it.pressScale(press).clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else it }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

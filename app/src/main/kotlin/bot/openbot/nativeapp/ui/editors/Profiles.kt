@@ -2,7 +2,16 @@ package bot.openbot.nativeapp.ui.editors
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import bot.openbot.nativeapp.protocol.Bot
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -18,15 +27,16 @@ import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.serialization.json.*
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun Panel.directory() {
-    SettingRow("New agent",onClick = { open("new-agent") })
-    SettingRow("New channel",onClick = { open("new-channel") })
+    SettingRow("New bot",icon = Icons.Rounded.PersonAdd, onClick = { open("new-agent") })
+    SettingRow("New channel",icon = Icons.Rounded.GroupAdd, onClick = { open("new-channel") })
     SectionLabel("Server")
-    for (page in listOf("usage","dashboard","library","tables","calendar","workflows","local-servers")) {
-        SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() },onClick = { open(page) })
+    for ((page, icon) in listOf("usage" to Icons.Rounded.BarChart, "dashboard" to Icons.Rounded.Dashboard,
+        "library" to Icons.Rounded.Folder, "tables" to Icons.Rounded.TableChart, "calendar" to Icons.Rounded.CalendarMonth,
+        "workflows" to Icons.Rounded.AccountTree, "local-servers" to Icons.Rounded.Dns)) {
+        SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() }, icon = icon, onClick = { open(page) })
     }
     if (api.has("email-v1")) {
         SectionLabel("Email · Experimental")
@@ -41,7 +51,7 @@ internal fun Panel.directory() {
             }
             folders to sent
         }) { (folders, sent) ->
-            if (folders.isEmpty()) Text("No mail folders")
+            if (folders.isEmpty()) SettingRow("No mail folders", icon = Icons.Rounded.Mail) else
             records(folders) { folder ->
                 SettingRow(folder.string("name"), "${folder.count("unread")} unread · ${folder.count("total")} messages")
             }
@@ -77,7 +87,7 @@ internal fun Panel.directory() {
     SectionLabel("Channels")
     load({ channels() }) { channels ->
         records(channels) { channel ->
-            SettingRow(channel.string("name"),if (channel["archived"] == JsonPrimitive(true)) "Archived" else channel.text("title"),
+            SettingRow(channel.string("name"),if (channel["archived"] == JsonPrimitive(true)) "Archived" else channel.text("title"), Icons.Rounded.Groups,
                 onClick = { open("channel",channel.string("id")) })
         }
     }
@@ -115,6 +125,29 @@ internal class AgentForm {
 }
 
 @Composable
+internal fun newAgent(form: AgentForm, panel: Panel?, bots: List<Bot>) {
+    val avatar = form.avatar ?: form.initial
+    AgentHero(avatar)
+    val draft = identityFields(Identity("", "", ""), false, false, form)
+    val colors = panel?.api?.has(AGENT_COLORS) != false
+    AgentLook(avatar, colors, showPreview = false) { form.avatar = it }
+    val customModel = panel?.api?.has("agent-create-model") != false
+    val model = form.model.takeIf { customModel }
+    val available = if (customModel) providerPicker(panel, model, bots) { form.model = it } else {
+        Text("This host chooses the initial model.")
+        true
+    }
+    if (panel == null) {
+        Button({}, enabled = false, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Create bot") }
+    } else {
+        val valid = available && runCatching { draft.validate() }.isSuccess
+        panel.action("Create bot", valid, close = true) {
+            create(draft, model, avatar.seed, avatar.hue, form.operation(draft, avatar, model), avatar.color.takeIf { colors })
+        }
+    }
+}
+
+@Composable
 internal fun Panel.agent(id: String) {
     val saved = form.partial
     if (saved != null) {
@@ -122,41 +155,28 @@ internal fun Panel.agent(id: String) {
         action("Retry colour", close = true) { saveColor(saved.agentId, saved.color) }
         return
     }
-    val creating = id.isEmpty()
     load({
-        if (creating) emptyBody to form.initial
-        else {
-            val agent = agents().single { it.text("id") == id }
-            agent.string("description")
-            agent.string("title")
-            agent to agent.avatar(colors()[id])
-        }
+        val agent = agents().single { it.text("id") == id }
+        agent.string("description")
+        agent.string("title")
+        agent to agent.avatar(colors()[id])
     }) { (agent, original) ->
         val initial = Identity(agent.text("name").orEmpty(), agent.text("title").orEmpty(), agent.text("description").orEmpty())
         val avatar = form.avatar ?: original
         AgentHero(avatar)
-        val draft = identityFields(initial, !creating, false, form)
+        val draft = identityFields(initial, true, false, form)
         AgentLook(avatar, api.has(AGENT_COLORS), showPreview = false) { form.avatar = it }
         val valid = runCatching { draft.validate() }.isSuccess
-        if (creating) {
-            val model = form.model
-            if (api.has("agent-create-model")) providerPicker(model) { form.model = it }
-            else Text("This host chooses the initial model.")
-            action("Create bot", valid, close = true) {
-                create(draft, model, avatar.seed, avatar.hue, form.operation(draft, avatar, model), avatar.color)
-            }
-        } else {
-            action("Save profile", valid && (draft != initial || avatar != original), close = true) {
-                edit(id, draft, avatar, original)
-            }
-            SettingRow("Backup models",onClick = { open("backups",id) })
-            SettingRow("Template",onClick = { open("template",id) })
-            SettingRow("Usage",onClick = { open("usage",id) })
-            SettingRow("Routines",onClick = { open("agent-routines",id) })
-            val operation = remember { operationId() }
-            action("Duplicate agent",warning="Create a copy of ${initial.name}?",close=true) { duplicate(id,operation) }
-            action("Delete agent",warning="Permanently delete ${initial.name} and its data?",close=true) { deleteAgent(id) }
+        action("Save profile", valid && (draft != initial || avatar != original), close = true) {
+            edit(id, draft, avatar, original)
         }
+        SettingRow("Backup models",onClick = { open("backups",id) })
+        SettingRow("Template",onClick = { open("template",id) })
+        SettingRow("Usage",onClick = { open("usage",id) })
+        SettingRow("Routines",onClick = { open("agent-routines",id) })
+        val operation = remember { operationId() }
+        action("Duplicate agent",warning="Create a copy of ${initial.name}?",close=true) { duplicate(id,operation) }
+        action("Delete agent",warning="Permanently delete ${initial.name} and its data?",close=true) { deleteAgent(id) }
     }
 }
 
@@ -212,10 +232,11 @@ internal fun Panel.filePage(id: String) {
     load({ instructions(id) }) { file ->
         val original = file.string("text")
         var contents by remember { mutableStateOf(original) }
-        SettingRow("Personality and standing rules", file.string("fileName") + " · " + contents.length + " / 32000 characters")
-        OutlinedTextField(contents, { contents = it.take(32000) }, Modifier.fillMaxWidth().heightIn(min = 320.dp),
+        SettingRow("Personality and standing rules", file.string("fileName"), Icons.Rounded.EditNote)
+        OutlinedTextField(contents, { contents = it }, Modifier.fillMaxWidth().heightIn(min = 320.dp),
             label = { Text("Instructions") }, placeholder = { Text("How should this bot behave?") },
-            shape = RoundedCornerShape(28.dp), minLines = 12, maxLines = 24)
+            shape = RoundedCornerShape(28.dp), minLines = 12, maxLines = 24,
+            isError = contents.length > 32000, supportingText = { Text("${contents.length} / 32000 characters") })
         action("Save instructions",contents != original && contents.length <= 32000,close=true) {
             instructions(id,contents,original)
         }
@@ -405,93 +426,118 @@ internal fun Panel.agentMemory(id: String) {
 }
 
 @Composable
-internal fun Panel.agentSkillsPage(id: String, peer: IntegrationSession) {
-    load({ peer.agentSkills(id) }) { skills ->
-        if (skills.installed.isEmpty()) {
-            SettingRow("No skills installed", "Add playbooks from Marketplace, then they appear here to enable or disable.")
-        }
-        records(skills.installed) { skill ->
-            val enabled = skill["enabled"] != JsonPrimitive(false)
-            val scope = rememberCoroutineScope()
-            SettingRow(skill.string("name"), if (enabled) "Enabled" else "Disabled", trailing = {
-                if (skills.manage) Switch(enabled, { on -> scope.launch { runCatching { peer.enableSkill(id, skill.string("skillId"), on) }; reload() } })
-            })
+internal fun Panel.agentVoicePage(id: String) {
+    load({ agentVoice(id) }) { record ->
+        val current = record.text("live")
+        val scheme = MaterialTheme.colorScheme
+        SettingRow("Current voice", current?.replaceFirstChar { it.uppercase() } ?: "Server default",
+            Icons.Rounded.RecordVoiceOver)
+        LookCard("Choose a voice") {
+            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (listOf(null) + liveVoices).forEach { voice ->
+                    val selected = voice == current
+                    Surface(
+                        Modifier.selectable(selected, enabled = !busy && !selected, role = Role.RadioButton) {
+                            change { setAgentVoice(id, voice) }
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+                        border = if (selected) BorderStroke(2.dp, scheme.primary) else null,
+                    ) {
+                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.GraphicEq, null,
+                                Modifier.size(20.dp), tint = scheme.primary)
+                            Text(voice?.replaceFirstChar { it.uppercase() } ?: "Server default",
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-internal fun Panel.agentVoicePage(id: String) {
-    load({ agentVoice(id) }) { record ->
-        val current = record.text("live")
-        SettingRow("Current voice", current?.replaceFirstChar { it.uppercase() } ?: "Server default")
-        SectionLabel("Choose a voice")
-        val voiceScope = rememberCoroutineScope()
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            (listOf(null) + liveVoices).forEach { voice ->
-                val label = voice?.replaceFirstChar { it.uppercase() } ?: "Server default"
-                val chosen = voice == current
-                Box(Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
-                    .clickable(enabled = !chosen) { voiceScope.launch { runCatching { api.setAgentVoice(id, voice) }; back() } }
-                    .padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Text((if (chosen) "✓ " else "") + label, style = MaterialTheme.typography.labelLarge,
-                        color = if (chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface, maxLines = 1)
-                }
-            }
+private fun Panel.permission(label: String, icon: ImageVector, checked: Boolean, detail: String,
+    warning: String? = null, locked: Boolean = false, save: suspend Editors.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        .toggleable(checked, enabled = !busy && !locked, role = Role.Switch) { change(warning, run = save) }
+        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).background(scheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = scheme.onSecondaryContainer)
         }
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        Switch(checked, null, enabled = !busy && !locked)
     }
 }
 
 @Composable
 internal fun Panel.agentPermissions(id: String, peer: IntegrationSession) {
     if (api.has("agent-admin-v1")) load({ agentAccess(id) }) { value ->
-        SettingRow("Access", if (value.string("access") == "full") "Full access" else "Workspace only")
-        val full = value.string("access") == "full"
-        action(if (full) "Limit to workspace" else "Allow full access",
-            warning = if (full) null else "Allow this bot to work outside its workspace?") {
-            agentSetting(id, "access", JsonPrimitive(if (full) "workspace" else "full"))
-        }
-        val auto = value.flag("autoApprove")
-        if (value["autoApproveLocked"] == JsonPrimitive(false)) {
-            action(if (auto) "Require review" else "Enable automatic approvals",
-                warning = if (auto) null else "Let the server approve this bot’s requests without review?") {
+        LookCard("Workspace & approvals") {
+            val full = value.string("access") == "full"
+            permission("Full access", Icons.Rounded.FolderOpen, full,
+                if (full) "Can work outside the workspace" else "Workspace only",
+                if (full) null else "Allow this bot to work outside its workspace?") {
+                agentSetting(id, "access", JsonPrimitive(if (full) "workspace" else "full"))
+            }
+            val auto = value.flag("autoApprove")
+            val locked = value["autoApproveLocked"] != JsonPrimitive(false)
+            permission("Auto-approve", Icons.Rounded.VerifiedUser, auto,
+                if (locked) "Managed by the server" else if (auto) "No review required" else "Review each request",
+                if (auto) null else "Let the server approve this bot’s requests without review?", locked) {
                 agentSetting(id, "autoApprove", JsonPrimitive(!auto))
             }
         }
-        SettingRow("Approvals", if (value.flag("autoApprove")) "Server auto-approves" else "Review required")
     }
     if (api.has("agent-host-settings-v1")) load({ computerAccess(id) }) { value ->
-        for ((key, name) in listOf("computerUse" to "computer use", "allowAutomation" to "automation")) {
-            val enabled = value.flag(key)
-            action(if (enabled) "Disable $name" else "Allow $name",
-                warning = if (enabled) null else "Allow $name for this bot?") {
-                agentSetting(id, key, JsonPrimitive(!enabled))
+        LookCard("Tools") {
+            for ((key, name) in listOf("computerUse" to "Computer use", "allowAutomation" to "Automation")) {
+                val enabled = value.flag(key)
+                permission(name, if (key == "computerUse") Icons.Rounded.Computer else Icons.Rounded.Bolt,
+                    enabled, if (enabled) "Allowed" else "Blocked",
+                    if (enabled) null else "Allow ${name.lowercase()} for this bot?") {
+                    agentSetting(id, key, JsonPrimitive(!enabled))
+                }
             }
         }
-        SettingRow("Messages during a turn", value.text("busyMessageMode") ?: value.string("defaultBusyMessageMode"))
+        SettingRow("Messages during a turn", value.text("busyMessageMode") ?: value.string("defaultBusyMessageMode"),
+            Icons.Rounded.Chat)
     }
     if (!api.has("agent-admin-v1") && !api.has("agent-host-settings-v1"))
-        Text("This server does not expose per-bot permissions.")
-    if (api.has("context-reset-v1")) action("Clear working context",
-        warning = "Reset this bot’s working context? This does not delete chat history.") { clearContext(id) }
+        SettingRow("Permissions unavailable", "This server does not expose per-bot permissions.", Icons.Rounded.Lock)
     if (api.has("mcp-access-v1") && "mcp-servers-v1" !in peer.absent) load({
         val snapshot = post("mcp-access-v1", "mcp-access").obj()
         snapshot.count("revision")
         snapshot to peer.mcpServers()
     }) { (snapshot, servers) ->
-        SectionLabel("MCP access")
         val rules = snapshot["servers"] as? JsonObject
-        for (server in servers) {
-            val access = rules?.get(server.id) as? JsonObject
-            val bots = access?.get("agents") as? JsonArray
-            if (bots != null) {
-                val granted = JsonPrimitive(id) in bots
-                action(if (granted) "Revoke · ${server.name}" else "Grant · ${server.name}",
-                    warning = "Change this bot’s access to ${server.name}?") {
-                    grant(server.id, snapshot.count("revision"), access, id, !granted)
+        if (servers.isEmpty()) SettingRow("No MCP servers", "Manage servers", Icons.Rounded.Dns,
+            onClick = { navigate(bot.openbot.nativeapp.ui.Routes.MCP_SERVERS) })
+        else LookCard("MCP access") {
+            for (server in servers) {
+                val access = rules?.get(server.id) as? JsonObject
+                val bots = access?.get("agents") as? JsonArray
+                val granted = bots?.contains(JsonPrimitive(id)) ?: (rules != null)
+                permission(server.name, Icons.Rounded.Dns, granted,
+                    when {
+                        rules == null -> "Access unavailable"
+                        bots == null -> "All bots"
+                        granted -> "Allowed"
+                        else -> "Blocked"
+                    }, "Change this bot’s access to ${server.name}?", locked = bots == null) {
+                    grant(server.id, snapshot.count("revision"), requireNotNull(access), id, !granted)
                 }
-            } else SettingRow(server.name, if (rules == null) "Access unavailable" else "All bots")
+            }
         }
     }
+    if (api.has("context-reset-v1")) SettingRow("Clear working context", "Keep chat history", Icons.Rounded.RestartAlt,
+        onClick = { change("Reset this bot’s working context? This does not delete chat history.") { clearContext(id) } })
 }

@@ -54,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.common.SettingsSkeleton
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -76,15 +79,21 @@ import bot.openbot.nativeapp.ui.common.SettingRow
 fun AccountScreen(model: AppModel, onBack: () -> Unit) {
     val account by model.account.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { model.refreshAccount() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().testTag("account")) {
+    val reduced = LocalDusk.current.reducedMotion
+    Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("account")) {
         GlassTopBar("Account", onBack)
         AnimatedContent(
             account.profile != null,
-            transitionSpec = { (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 12 }) togetherWith fadeOut() },
+            modifier = Modifier.weight(1f).clipToBounds().verticalScroll(rememberScrollState()),
+            transitionSpec = {
+                if (reduced) fadeIn() togetherWith fadeOut()
+                else (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+                    slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 12 }) togetherWith fadeOut()
+            },
             label = "account",
         ) { signedIn ->
             if (signedIn) SignedIn(model, account)
-            else if (model.openBotActive) Text("Opening account…", Modifier.padding(24.dp))
+            else if (model.openBotActive) SettingsSkeleton(3)
             else SignIn(model, account)
         }
     }

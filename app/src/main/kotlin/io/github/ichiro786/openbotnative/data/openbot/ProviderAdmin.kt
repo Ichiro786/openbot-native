@@ -63,7 +63,12 @@ internal class ProviderAdmin(private val session: IntegrationSession) {
             val state = it.string("state")
             if (state !in setOf("not-started","checking","available","sign-in-required","not-installed","outdated","error")) malformed()
             ProviderStatus(id, it.text("displayName")?.takeIf { name -> name.isNotBlank() } ?: id, state)
-        }.also { rows -> if (rows.distinctBy { it.id }.size != rows.size) malformed() }
+        }.let { rows ->
+            // A legacy OpenRouter entry can share its display name with the API-key provider.
+            val canonical = rows.firstOrNull { it.id == "openrouter" }
+            rows.filterNot { canonical != null && it.id != canonical.id && it.name.trim().equals("OpenRouter", true) }
+                .distinctBy { it.id }
+        }
     }
 
     // provider-aware-codec.ts drops accounts and off from GET agent-status.

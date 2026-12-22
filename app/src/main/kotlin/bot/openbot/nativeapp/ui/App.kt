@@ -163,7 +163,7 @@ object Routes {
     const val LIVE_CALL = "call/{botId}?thread={thread}"
     const val VOICE_CALLS = "settings/voice-calls"
     const val DESKTOP_VIEWER = "desktop?bot={bot}"
-    const val BROWSER = "browser/{botId}?thread={thread}&url={url}"
+    const val BROWSER = "browser/{botId}?thread={thread}&url={url}&take={take}"
     const val AGENT = "agent/{botId}/{page}"
     const val ARTIFACTS = "settings/artifacts"
     const val ARTIFACT = "artifact?url={url}&title={title}"
@@ -182,10 +182,11 @@ object Routes {
         return "room/${encode(roomId)}" + if (query.isEmpty()) "" else query.joinToString("&", "?")
     }
     fun profile(botId: String) = "profile/${encode(botId)}"
-    fun browser(botId: String, thread: String?, url: String? = null): String {
+    fun browser(botId: String, thread: String?, url: String? = null, take: Boolean = false): String {
         val params = listOfNotNull(
             thread?.let { "thread=${encode(it)}" },
             url?.takeIf { it.isNotBlank() }?.let { "url=${encode(it)}" },
+            if (take) "take=true" else null,
         )
         return "browser/${encode(botId)}" + if (params.isEmpty()) "" else "?${params.joinToString("&")}"
     }
@@ -673,7 +674,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 model, botId = botId, roomId = null,
                 thread = entry.arguments?.getString("thread"), focusMessage = entry.arguments?.getString("message"),
                 onBack = { nav.toolbarBack(workspace?.isOpenBot == true && prefs.getBoolean("backHome", false)) }, openProfile = { nav.navigate(Routes.profile(botId)) },
-                openBrowser = { thread, url -> nav.navigate(Routes.browser(botId, thread, url)) },
+                openBrowser = { thread, url, take -> nav.navigate(Routes.browser(botId, thread, url, take)) },
                 openPlugin = { appId -> nav.navigate(Routes.pluginDetail(appId)) },
                 openMcp = { nav.navigate(Routes.MCP_SERVERS) },
                 openDesktop = { nav.navigate(Routes.desktopViewer(botId)) },
@@ -728,8 +729,8 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 created = { nav.navigate(Routes.chat(it)) { popUpTo(Routes.HOME) } })
         }
         screen(Routes.EDITORS) { nav, entry ->
-            fun arg(name: String) = entry.arguments?.getString(name)?.let { if (name == "page") it else it.removePrefix("i") }?.let { android.net.Uri.decode(it) }.orEmpty()
-            EditorScreen(workspace, arg("page"), arg("subject"), arg("child"),
+            fun arg(name: String) = entry.arguments?.getString(name)?.removePrefix("i").orEmpty()
+            EditorScreen(workspace, entry.arguments?.getString("page").orEmpty(), arg("subject"), arg("child"),
                 back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
         }
         screen(Routes.SETTINGS) { nav, _ ->
@@ -767,10 +768,14 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
             )
         }
         screen(Routes.MCP_SERVERS) { nav, _ -> McpServersScreen(model, onBack = { nav.popBackStack() }) }
-        screen("${Routes.TEMPLATES}?url={url}", listOf(navArgument("url") { type = NavType.StringType; nullable = true; defaultValue = null })) { nav, entry ->
+        screen("${Routes.TEMPLATES}?url={url}&skills={skills}", listOf(
+            navArgument("url") { type = NavType.StringType; nullable = true; defaultValue = null },
+            navArgument("skills") { type = NavType.BoolType; defaultValue = false },
+        )) { nav, entry ->
             TemplatesScreen(
                 model,
                 installUrl = entry.arguments?.getString("url"),
+                skills = entry.arguments?.getBoolean("skills") == true,
                 onBack = { nav.popBackStack() },
                 openBot = { botId -> nav.navigate(Routes.chat(botId)) { popUpTo(Routes.HOME) } },
             )
@@ -839,6 +844,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         screen(
             Routes.BROWSER,
             arguments = listOf(
+                navArgument("take") { type = NavType.BoolType; defaultValue = false },
                 navArgument("thread") { type = NavType.StringType; nullable = true; defaultValue = null },
                 navArgument("url") { type = NavType.StringType; nullable = true; defaultValue = null },
             ),
@@ -848,6 +854,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 model, botId, entry.arguments?.getString("thread"),
                 onBack = { nav.popBackStack() },
                 startUrl = entry.arguments?.getString("url"),
+                takeControl = entry.arguments?.getBoolean("take") == true,
             )
         }
         screen(Routes.AGENT) { nav, entry ->

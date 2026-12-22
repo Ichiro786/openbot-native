@@ -3,6 +3,8 @@ package bot.openbot.nativeapp.ui.editors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
 import io.github.ichiro786.openbotnative.data.openbot.*
@@ -18,16 +20,16 @@ internal fun Panel.routinePage(page: String, id: String) {
         SectionLabel("Manage schedules")
         load({ agents() }) { rows ->
             records(rows) { agent ->
-                SettingRow(agent.string("name"), "Agent routines", onClick = { open("agent-routines", agent.string("id")) })
+                SettingRow(agent.string("name"), "Bot routines", Icons.Rounded.Schedule, onClick = { open("agent-routines", agent.string("id")) })
             }
         }
         if (api.has("channel-chats-v1")) load({ channels() }) { rows ->
             records(rows) { channel ->
-                SettingRow(channel.string("name"), "Channel routines", onClick = { open("channel-routines", channel.string("id")) })
+                SettingRow(channel.string("name"), "Channel routines", Icons.Rounded.Groups, onClick = { open("channel-routines", channel.string("id")) })
             }
         }
         if (!api.has("routine-calendar-v1")) {
-            Text("Routine calendar is not offered by this host.")
+            SettingRow("Calendar unavailable", "This host does not share scheduled runs.", Icons.Rounded.EventBusy)
             return
         }
         load({
@@ -38,7 +40,7 @@ internal fun Panel.routinePage(page: String, id: String) {
                 SectionLabel(key.replaceFirstChar { it.uppercase() })
                 records(runCatching { snapshot.rows(key) }.getOrDefault(emptyList())) { row ->
                     SettingRow(row.label("name", "title", "routineId", "id") ?: "Routine",
-                        row.label("status", "at", "nextRunAt", "scheduledAt"))
+                        row.label("status", "at", "nextRunAt", "scheduledAt"), Icons.Rounded.Event)
                 }
             }
         }

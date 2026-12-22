@@ -76,7 +76,15 @@ internal class LiveConnection(
                 val frame = raw?.let { withContext(decoder) { SyncCodec.decode(it) } }
                 if (frame != null) sync.event(frame)
                 val message = (frame as? Event)?.message
-                val change = ((message as? Other)?.payload as? JsonObject)?.text("type")
+                val event = (message as? Other)?.payload as? JsonObject
+                val change = event?.text("type")
+                hub.session.value?.let { session ->
+                    when {
+                        frame is Reset -> session.browserRequests.value = emptyList()
+                        message is RuntimeSnapshot -> session.browserSnapshot(message.snapshot)
+                        event != null && change?.startsWith("browser-") == true -> session.browserEvent(event)
+                    }
+                }
                 if (frame is Reset || message is RuntimeSnapshot ||
                     message is Changes && message.synced && message.collection == SyncNames.AGENTS) hub.invalidate()
                 else hub.event(change)

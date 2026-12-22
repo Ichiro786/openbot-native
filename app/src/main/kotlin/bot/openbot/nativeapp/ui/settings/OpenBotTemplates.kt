@@ -8,6 +8,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,6 +31,7 @@ private val categories = listOf("all", "productivity", "documents", "design", "r
 internal fun OpenBotTemplates(
     session: IntegrationSession, revision: Long, installUrl: String?, openBot: (String) -> Unit,
     market: Marketplace = remember(session) { Marketplace(session::catalog) },
+    skills: Boolean = false,
 ) {
     var tab by remember(installUrl) { mutableIntStateOf(if (installUrl == null) 0 else 2) }
     var link by remember(installUrl) { mutableStateOf(installUrl.orEmpty()) }
@@ -49,10 +54,10 @@ internal fun OpenBotTemplates(
         TemplateTabs(tab) { tab = it }
         failure?.let { SettingRow(it, "Tap to refresh installed bots", onClick = { reload++ }) }
         when (tab) {
-            0 -> ExploreTemplates(session, market, agents.orEmpty(), openBot) { selected = it }
+            0 -> ExploreTemplates(session, market, agents.orEmpty(), openBot, skills) { selected = it }
             1 -> Column(Modifier.verticalScroll(rememberScrollState()).testTag("templates.org")) {
                 SectionLabel("Organization packages")
-                SettingRow("Shared templates", "OpenBot 0.92 has no organization package directory. Paste a shared link in Import.")
+                SettingRow("Shared templates", "Use Import to open a shared template link.")
                 SectionLabel("Server bots and skills")
                 agents?.let { rows ->
                     if (rows.isEmpty()) SettingRow("No bots on this server")
@@ -82,8 +87,8 @@ internal fun OpenBotTemplates(
 
 @Composable
 private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, agents: List<MarketAgent>,
-    openBot: (String) -> Unit, preview: (ListingRef) -> Unit) {
-    var kind by remember { mutableStateOf<ListingKind?>(ListingKind.Agent) }
+    openBot: (String) -> Unit, skills: Boolean, preview: (ListingRef) -> Unit) {
+    var kind by remember { mutableStateOf<ListingKind?>(if (skills) ListingKind.Skill else ListingKind.Agent) }
     var query by remember { mutableStateOf("") }
     var category by remember(kind) { mutableStateOf("all") }
     var reload by remember { mutableIntStateOf(0) }
@@ -93,9 +98,9 @@ private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, a
         }
     }
     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("templates.search"),
-        placeholder = { Text("Search templates") }, singleLine = true,
+        placeholder = { Text("Search templates") }, singleLine = true, shape = RoundedCornerShape(28.dp),
         trailingIcon = { IconButton({ reload++ }) { Icon(Icons.Rounded.Refresh, "Refresh") } })
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(if (kind == null) ReadyBots.CATEGORIES else categories) { value ->
             FilterChip(category == value, { category = value }, {
                 Text(if (value == "data-analytics") "Data & Analytics" else value.replaceFirstChar { it.uppercase() })
@@ -163,24 +168,27 @@ private fun ExploreTemplates(session: IntegrationSession, market: Marketplace, a
             catch (e: Exception) { failure = integrationError(e) }
             finally { busy = false }
         }
-        LazyColumn(Modifier.testTag("templates.explore")) {
+        LazyColumn(Modifier.clipToBounds().testTag("templates.explore"), contentPadding = contentPadding) {
             if (type == ListingKind.Agent) item {
-                SettingRow("Community bots", "OpenBot 0.92 publishes individual bots and skills. There is no community team catalog.")
+                SettingRow("Community bots", "Preview a bot to see its instructions and install it.")
             }
             items(listings, key = { it.string("id") }) { row ->
                 val id = row.string("id")
                 val added = if (type == ListingKind.Agent) agents.find { it.listing == id } else null
                 SettingRow(row.string("name"), row.string("description").take(180),
+                    if (type == ListingKind.Agent) Icons.Rounded.SmartToy else Icons.Rounded.AutoAwesome,
                     onClick = { preview(ListingRef(type, id)) }, modifier = Modifier.testTag("template.bot.$id")) {
                     if (added != null) Text(if ((added.version ?: 0) < row.count("version")) "Update" else "Added")
                 }
             }
             item {
                 when {
-                    busy && listings.isEmpty() -> Loading(Modifier.fillMaxWidth())
+                    busy && listings.isEmpty() -> SettingsSkeleton(3)
                     failure != null -> SettingRow("Retry", failure, onClick = { request++ })
                     next != null -> SettingRow("Load more", onClick = { request++ })
-                    listings.isEmpty() -> Empty("No matches", "Try a different search or category.")
+                    listings.isEmpty() -> Empty("No matches", "Try a different search or category.") {
+                        FilledTonalButton({ query = ""; category = "all"; reload++ }) { Text("Show all") }
+                    }
                 }
             }
         }
@@ -261,8 +269,8 @@ internal fun ListingSheet(session: IntegrationSession, market: Marketplace, ref:
 }
 
 @Composable
-private fun SkillManager(session: IntegrationSession, agents: List<MarketAgent>, revision: Long,
-    openBot: (String) -> Unit, listing: JsonObject? = null) {
+internal fun SkillManager(session: IntegrationSession, agents: List<MarketAgent>, revision: Long,
+    openBot: (String) -> Unit, listing: JsonObject? = null, browse: (() -> Unit)? = null) {
     var selected by remember { mutableStateOf<String?>(null) }
     val agent = agents.find { it.id == selected } ?: agents.first()
     var skills by remember(agent.id) { mutableStateOf<AgentSkills?>(null) }
@@ -277,18 +285,20 @@ private fun SkillManager(session: IntegrationSession, agents: List<MarketAgent>,
         saving = true
         failure = null
         scope.launch {
-            try { block(); haptic(Haptic.CONFIRM) }
+            try { block(); reload++; haptic(Haptic.CONFIRM) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { failure = integrationError(e) }
             finally { saving = false }
         }
     }
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (browse != null) {
+        SettingRow("Browse skills", "Find playbooks for ${agent.name}", Icons.Rounded.AutoAwesome, browse)
+    } else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(agents) { row ->
             FilterChip(agent == row, { selected = row.id }, { Text(row.name) }, enabled = !saving)
         }
     }
-    LaunchedEffect(agent.id, revision, reload) {
+    LaunchedEffect(session, agent.id, revision, reload) {
         failure = null
         try { skills = session.agentSkills(agent.id) }
         catch (e: CancellationException) { throw e }
@@ -297,7 +307,7 @@ private fun SkillManager(session: IntegrationSession, agents: List<MarketAgent>,
     failure?.let { SettingRow("Refresh skills", it, onClick = { reload++ }) }
     val installed = skills
     if (installed == null) {
-        if (failure == null) Loading(Modifier.fillMaxWidth())
+        if (failure == null) SettingsSkeleton(2)
         return
     }
     val shown = installed.installed.filter { listing == null || it.string("skillId") == listing.string("id") }
@@ -314,19 +324,25 @@ private fun SkillManager(session: IntegrationSession, agents: List<MarketAgent>,
                 if (modified) confirm = "Replace local changes to this skill?" to install else install()
             }, enabled = !saving) { Text(if (current == null) "Install on " + agent.name else "Update skill") }
         }
-    } else if (shown.isEmpty()) SettingRow("No installed skills")
+    } else if (shown.isEmpty()) {
+        Empty("No installed skills", "Skills give ${agent.name} reusable instructions for specific tasks.",
+            Modifier.fillMaxWidth().padding(16.dp)) {
+            FilledTonalButton({ reload++ }, enabled = !saving) { Text("Refresh") }
+        }
+    }
     for (skill in shown) key(skill.string("skillId")) {
         val id = skill.string("skillId")
         val modified = skill.string("state") == "modified"
         val enabled = skill["enabled"] != JsonPrimitive(false)
         SettingRow(skill.string("name"), listOfNotNull("v${skill.count("installedVersion")} · ${skill.string("state")}",
-            skill.text("description"), if (enabled) null else "Disabled").joinToString("\n"))
+            skill.text("description"), if (enabled) null else "Disabled").joinToString("\n"), Icons.Rounded.AutoAwesome) {
+            if (installed.manage && skill.text("origin") != "workspace") {
+                Switch(enabled, { on -> change { session.enableSkill(agent.id, id, on) } }, enabled = !saving && !session.offline)
+            }
+        }
         if (installed.manage && skill.text("origin") != "workspace") FlowRow(
             Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TextButton({ change { session.enableSkill(agent.id, id, !enabled) } }, enabled = !saving) {
-                Text(if (enabled) "Disable" else "Enable")
-            }
             if (listing == null && skill.string("state") != "installed") TextButton({
                 val repair: () -> Unit = { change { session.installSkill(agent.id, id, null, modified) } }
                 if (modified) confirm = "Replace local edits to ${skill.string("name")}?" to repair else repair()

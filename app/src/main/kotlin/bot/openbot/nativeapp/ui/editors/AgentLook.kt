@@ -30,6 +30,7 @@ import bot.openbot.nativeapp.ui.profile.CustomColorSheet
 import bot.openbot.nativeapp.ui.profile.Swatch
 import bot.openbot.nativeapp.ui.theme.BotColors
 import io.github.ichiro786.openbotnative.data.openbot.ModelChoice
+import bot.openbot.nativeapp.ui.common.SettingsSkeleton
 import kotlinx.coroutines.CancellationException
 
 @Composable
@@ -95,7 +96,7 @@ internal fun AgentLook(avatar: AgentAvatar, exactColors: Boolean, showPreview: B
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 shades.forEachIndexed { index, shade ->
                     val hex = "#%06x".format(shade.toArgb() and 0xffffff)
-                    Swatch(shade, avatar.color == hex, "Tone ${index + 1}", 44) { select(avatar.custom(hex)) }
+                    Swatch(shade, avatar.color == hex, "Tone ${index + 1}", 48) { select(avatar.custom(hex)) }
                 }
             }
         } else {
@@ -128,12 +129,12 @@ internal fun AgentHero(avatar: AgentAvatar) {
 }
 
 @Composable
-private fun LookCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun LookCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(12.dp))
@@ -151,7 +152,7 @@ private fun FaceOptions(options: List<String>, current: String, avatar: AgentAva
             val selected = id == current
             val option = remember(avatar.seed, id) { face(id) }.copy(color = avatar.color, hue = avatar.hue)
             Surface(
-                modifier = Modifier.width(84.dp).selectable(selected, role = Role.RadioButton, onClick = { select(option) }),
+                modifier = Modifier.widthIn(min = 88.dp).selectable(selected, role = Role.RadioButton, onClick = { select(option) }),
                 color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                 shape = RoundedCornerShape(24.dp),
                 border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
@@ -178,12 +179,23 @@ private val providerNames = mapOf(
 )
 
 @Composable
-internal fun Panel.providerPicker(current: ModelChoice?, select: (ModelChoice?) -> Unit) {
-    var models by remember { mutableStateOf<Map<String, List<ModelChoice>>?>(null) }
+internal fun providerPicker(panel: Panel?, current: ModelChoice?, bots: List<bot.openbot.nativeapp.protocol.Bot>,
+    select: (ModelChoice?) -> Unit): Boolean {
+    val api = panel?.api
+    val busy = panel?.busy == true
+    val cached = remember(bots) {
+        bots.mapNotNull { bot ->
+            val model = bot.model ?: return@mapNotNull null
+            val choice = ModelChoice(model.instanceId.orEmpty(), model.model.orEmpty())
+            choice.takeIf { runCatching { it.validate() }.isSuccess }
+        }.distinct().groupBy { it.provider }
+    }
+    var models by remember(api) { mutableStateOf<Map<String, List<ModelChoice>>?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(api, retry) {
         failed = false
+        if (api == null) return@LaunchedEffect
         try {
             models = api.providerChoices()
         } catch (e: CancellationException) {
@@ -193,7 +205,14 @@ internal fun Panel.providerPicker(current: ModelChoice?, select: (ModelChoice?) 
         }
     }
     SectionLabel("Default provider")
-    val providers = models.orEmpty()
+    val providers = models ?: cached
+    // Saved bot summaries omit the provider's default reasoning effort.
+    if (models != null && current != null) {
+        val live = providers.values.asSequence().flatten().find {
+            it.provider == current.provider && it.model == current.model && it.account == current.account
+        }
+        if (live != null && live != current) SideEffect { select(live) }
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(current == null, { select(null) }, label = { Text("Server default") }, enabled = !busy)
         for ((id, choices) in providers) {
@@ -207,7 +226,9 @@ internal fun Panel.providerPicker(current: ModelChoice?, select: (ModelChoice?) 
                 else "No models available. Configure a provider on the server or use its default.")
             TextButton(onClick = { models = null; retry++ }) { Text("Retry providers") }
         }
-        models == null -> LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Loading providers" })
+        models == null && providers.isNotEmpty() -> Text("Showing models from saved bots", style = MaterialTheme.typography.bodySmall)
+        models == null && api != null -> SettingsSkeleton(1)
+        current != null && providers.values.none { current in it } -> Text("That model is unavailable. Select another provider.")
         current != null -> {
             SectionLabel("Model")
             var expanded by remember { mutableStateOf(false) }
@@ -224,4 +245,5 @@ internal fun Panel.providerPicker(current: ModelChoice?, select: (ModelChoice?) 
             }
         }
     }
+    return current == null || models?.values?.any { current in it } == true
 }

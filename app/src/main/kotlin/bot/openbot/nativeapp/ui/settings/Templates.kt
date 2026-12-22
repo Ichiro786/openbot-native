@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -103,14 +104,15 @@ fun TemplatesScreen(
     onBack: () -> Unit,
     openBot: (String) -> Unit,
     installUrl: String? = null,
+    skills: Boolean = false,
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
     if (ws.isOpenBot) {
         IntegrationPage(ws, "Bot templates", onBack, showCache = true) { session, revision ->
-            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+            Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
                 GlassTopBar("Bot templates", onBack, subtitle = ws.saved.shown)
-                OpenBotTemplates(session, revision, installUrl, openBot)
+                OpenBotTemplates(session, revision, installUrl, openBot, skills = skills)
             }
         }
         return
@@ -499,7 +501,7 @@ internal fun ReadyBotRow(spec: ReadyBotSpec, busy: Boolean, onAdd: () -> Unit) {
 @Composable
 internal fun TemplateTabs(tab: Int, select: (Int) -> Unit) {
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        listOf("Explore", "Organization", "Import").forEachIndexed { idx, label ->
+        listOf("Explore", "Team", "Import").forEachIndexed { idx, label ->
             SegmentedButton(
                 selected = tab == idx,
                 onClick = { select(idx) },
