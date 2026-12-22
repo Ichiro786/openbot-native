@@ -1,6 +1,8 @@
 package bot.openbot.nativeapp.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -36,7 +38,9 @@ private fun <T : Any> AccountRows(title: String, version: Any?, read: suspend ()
     when {
         value != null -> rows(value)
         problem != null -> SettingRow(problem.orEmpty(), "Tap to retry", onClick = { reload++ })
-        else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        else -> Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            repeat(2) { Box(Modifier.fillMaxWidth().height(64.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(24.dp))) }
+        }
     }
 }
 

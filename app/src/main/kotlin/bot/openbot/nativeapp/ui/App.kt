@@ -728,7 +728,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 created = { nav.navigate(Routes.chat(it)) { popUpTo(Routes.HOME) } })
         }
         screen(Routes.EDITORS) { nav, entry ->
-            fun arg(name: String) = entry.arguments?.getString(name)?.removePrefix("i")?.let { android.net.Uri.decode(it) }.orEmpty()
+            fun arg(name: String) = entry.arguments?.getString(name)?.let { if (name == "page") it else it.removePrefix("i") }?.let { android.net.Uri.decode(it) }.orEmpty()
             EditorScreen(workspace, arg("page"), arg("subject"), arg("child"),
                 back = { nav.popBackStack() }, navigate = { nav.navigate(it) })
         }

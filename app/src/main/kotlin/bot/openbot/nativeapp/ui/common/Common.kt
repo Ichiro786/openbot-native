@@ -107,7 +107,7 @@ fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Unit, modif
 fun GlassTopBar(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, subtitle: String? = null, actions: @Composable () -> Unit = {}) {
     Row(
         modifier
-            .fillMaxWidth()
+            .fillMaxWidth().background(MaterialTheme.colorScheme.background.copy(alpha = 0.92f))
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -241,8 +241,10 @@ fun SettingRow(title: String, subtitle: String? = null, icon: ImageVector? = nul
     Row(
         modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(24.dp))
             .let { if (onClick != null) it.pressScale(press).clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else it }
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.let { it(); Spacer(Modifier.width(16.dp)) }

@@ -821,6 +821,14 @@ private fun Conversation(
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
+            if (ws.isOpenBot && bot != null && working) {
+                Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Button(onClick = { haptic(Haptic.CONFIRM); openBrowser(threadId, null) },
+                        Modifier.height(48.dp).testTag("chat.takeControl"), shape = CircleShape) {
+                        Text("Take control of ${bot.name}'s browser")
+                    }
+                }
+            }
             SlashCommandPopup(
                 composer = composer, openBot = ws.isOpenBot,
                 onCommand = { name ->

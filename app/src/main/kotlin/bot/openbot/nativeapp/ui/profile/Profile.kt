@@ -678,7 +678,7 @@ private fun NotifyRuleChoices(botId: String) {
             ) {
                 Text(
                     when (choice) { bot.openbot.nativeapp.data.NotifyRule.All -> "All"; bot.openbot.nativeapp.data.NotifyRule.Mentions -> "@mentions"; bot.openbot.nativeapp.data.NotifyRule.Muted -> "Muted" },
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
                     color = if (chosen) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
                 )
             }

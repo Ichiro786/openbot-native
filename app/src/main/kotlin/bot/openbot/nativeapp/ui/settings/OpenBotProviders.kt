@@ -1,6 +1,8 @@
 package bot.openbot.nativeapp.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -49,7 +51,9 @@ private fun <T : Any> providerRead(label: String, revision: Long, session: Integ
     if (error != null) SettingRow("$label unavailable", error) {
         TextButton(onClick = { retry++ }) { Text("Retry") }
     }
-    else if (value == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else if (value == null) Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        repeat(4) { Box(Modifier.fillMaxWidth().height(72.dp).background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(24.dp))) }
+    }
     return value
 }
 
@@ -105,7 +109,7 @@ internal fun OpenBotProviders(
         if (session.offline) Text("Offline · saved data", Modifier.padding(horizontal = 20.dp),
             style = MaterialTheme.typography.labelMedium)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val rows = providerRead("Providers", version, session) { ProviderAdmin(it).status() } ?: return@Column
+        val rows = (providerRead("Providers", version, session) { ProviderAdmin(it).status() } ?: return@Column).distinctBy { it.id.lowercase() }
         val disabled = if (api.usage) providerRead("Provider settings", version, session) { ProviderAdmin(it).disabled().toSet() } else emptySet()
         val default = if (api.defaults) providerRead("Default provider", version, session) { ProviderAdmin(it).defaultProvider() } else null
         if (id == null) {

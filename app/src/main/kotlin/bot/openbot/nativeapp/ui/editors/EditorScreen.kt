@@ -1,5 +1,6 @@
 package bot.openbot.nativeapp.ui.editors
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -61,9 +62,10 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
                 }
             }
         }
-        Button(onClick = {
+        FilledTonalButton(onClick = {
             if (warning == null) submit() else confirm = warning to submit
-        },enabled = enabled && !busy) { Text(label) }
+        },enabled = enabled && !busy, modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp)) { Text(label, maxLines = 1) }
     }
 
     @Composable
@@ -99,14 +101,19 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "agent-memory" -> "Memory"
             "agent-skills" -> "Skills"
             "agent-permissions" -> "Tools & permissions"
+            "instructions" -> "Instructions"
+            "editors" -> "Editors"
+            "calendar" -> "Calendar"
+            "library" -> "Library"
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
         }
         GlassTopBar(title, back, subtitle = workspace?.saved?.shown)
         if (original == null || original !== workspace || !original.isOpenBot) {
             Empty("Workspace changed","Reopen this editor from the active OpenBot workspace.")
         } else if (peer == null) {
-            Empty("Waiting for OpenBot","Live settings load when the server connects.",action = {
-                TextButton(onClick = { original.retry() }) { Text("Reconnect") }
+            LaunchedEffect(page) { original.retry() }
+            Empty("Reconnecting…","Your draft and cached bots stay put. This screen opens by itself when the server answers.",action = {
+                FilledTonalButton(onClick = { original.retry() }) { Text("Reconnect now") }
             })
         } else key(original,peer,page,id,child,revision) {
             val scope = rememberCoroutineScope()
@@ -151,7 +158,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "usage","dashboard","library","tables","local-servers" -> serverPage(page,id)
                             "agent-routines","channel-routines","calendar" -> routinePage(page,id)
                             "workflows","workflow","versions","version","runs","run","github-events" -> workflowPage(page,id,child)
-                            else -> Text("Editor unavailable")
+                            else -> Empty("Nothing here","This page is not part of this workspace.",action = { FilledTonalButton(onClick = back) { Text("Go back") } })
                         }
                     }
                 }
@@ -180,7 +187,9 @@ internal fun toggle(label: String, selected: Boolean, change: (Boolean) -> Unit)
 @Composable
 internal fun <T> records(rows: List<T>, content: @Composable (T) -> Unit) {
     var limit by remember(rows) { mutableIntStateOf(30) }
-    if (rows.isEmpty()) Text("No entries",style = MaterialTheme.typography.bodyMedium)
+    if (rows.isEmpty()) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+        .background(MaterialTheme.colorScheme.surfaceContainerLow, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+        .padding(20.dp)) { Text("Nothing here yet", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     rows.take(limit).forEach { content(it) }
     if (rows.size > limit) TextButton(onClick = { limit += 30 }) { Text("Show more (${rows.size - limit})") }
 }

@@ -155,7 +155,7 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
         OutlinedTextField(query,{ query = it },Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("plugins.search"),
             label = { Text("Search apps and MCP servers") }, leadingIcon = { Icon(Icons.Rounded.Search,null) },
             singleLine = true, shape = MaterialTheme.shapes.large)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)) {
             items(categories) { cat ->
                 FilterChip(category == cat, { category = cat }, { Text(when (cat) {
                     "all","connected" -> categoryLabel(cat)

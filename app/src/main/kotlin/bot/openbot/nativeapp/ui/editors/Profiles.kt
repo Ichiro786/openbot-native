@@ -1,6 +1,11 @@
 package bot.openbot.nativeapp.ui.editors
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -13,6 +18,7 @@ import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun Panel.directory() {
@@ -206,7 +212,10 @@ internal fun Panel.filePage(id: String) {
     load({ instructions(id) }) { file ->
         val original = file.string("text")
         var contents by remember { mutableStateOf(original) }
-        field(file.string("fileName"),contents,32000,true) { contents = it }
+        SettingRow("Personality and standing rules", file.string("fileName") + " · " + contents.length + " / 32000 characters")
+        OutlinedTextField(contents, { contents = it.take(32000) }, Modifier.fillMaxWidth().heightIn(min = 320.dp),
+            label = { Text("Instructions") }, placeholder = { Text("How should this bot behave?") },
+            shape = RoundedCornerShape(28.dp), minLines = 12, maxLines = 24)
         action("Save instructions",contents != original && contents.length <= 32000,close=true) {
             instructions(id,contents,original)
         }
@@ -398,12 +407,15 @@ internal fun Panel.agentMemory(id: String) {
 @Composable
 internal fun Panel.agentSkillsPage(id: String, peer: IntegrationSession) {
     load({ peer.agentSkills(id) }) { skills ->
+        if (skills.installed.isEmpty()) {
+            SettingRow("No skills installed", "Add playbooks from Marketplace, then they appear here to enable or disable.")
+        }
         records(skills.installed) { skill ->
             val enabled = skill["enabled"] != JsonPrimitive(false)
-            SettingRow(skill.string("name"), if (enabled) "Enabled" else "Disabled")
-            if (skills.manage) action(if (enabled) "Disable" else "Enable") {
-                peer.enableSkill(id, skill.string("skillId"), !enabled)
-            }
+            val scope = rememberCoroutineScope()
+            SettingRow(skill.string("name"), if (enabled) "Enabled" else "Disabled", trailing = {
+                if (skills.manage) Switch(enabled, { on -> scope.launch { runCatching { peer.enableSkill(id, skill.string("skillId"), on) }; reload() } })
+            })
         }
     }
 }
@@ -413,9 +425,19 @@ internal fun Panel.agentVoicePage(id: String) {
     load({ agentVoice(id) }) { record ->
         val current = record.text("live")
         SettingRow("Current voice", current?.replaceFirstChar { it.uppercase() } ?: "Server default")
-        (listOf(null) + liveVoices).forEach { voice ->
-            action(voice?.replaceFirstChar { it.uppercase() } ?: "Server default", voice != current, close = true) {
-                setAgentVoice(id, voice)
+        SectionLabel("Choose a voice")
+        val voiceScope = rememberCoroutineScope()
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            (listOf(null) + liveVoices).forEach { voice ->
+                val label = voice?.replaceFirstChar { it.uppercase() } ?: "Server default"
+                val chosen = voice == current
+                Box(Modifier.clip(RoundedCornerShape(20.dp))
+                    .background(if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
+                    .clickable(enabled = !chosen) { voiceScope.launch { runCatching { api.setAgentVoice(id, voice) }; back() } }
+                    .padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Text((if (chosen) "✓ " else "") + label, style = MaterialTheme.typography.labelLarge,
+                        color = if (chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                }
             }
         }
     }

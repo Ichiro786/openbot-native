@@ -10,7 +10,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.rounded.Keyboard
 import bot.openbot.nativeapp.ui.common.DialogAction
 import bot.openbot.nativeapp.ui.common.GlassDialog
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -65,6 +73,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
     var busy by remember(ws, botId) { mutableStateOf(false) }
     var input by remember(ws, botId, session, tab?.id) { mutableStateOf<(suspend (JsonObject) -> Unit)?>(null) }
     var typing by remember(ws, botId, tab?.id) { mutableStateOf(false) }
+    var controlling by remember(ws, botId) { mutableStateOf(false) }
     fun send(vararg values: JsonObject) {
         val live = input ?: return
         scope.launch {
@@ -148,7 +157,15 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
             }
         }
     }
-    val url = address.trim().toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
+    val url = address.trim().let { raw ->
+        val candidate = when {
+            raw.isEmpty() -> ""
+            raw.contains("://") -> raw
+            raw.contains('.') && !raw.contains(' ') -> "https://$raw"
+            else -> "https://duckduckgo.com/?q=" + java.net.URLEncoder.encode(raw, "UTF-8")
+        }
+        candidate.toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
+    }
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("browser")) {
         GlassTopBar("Browser", back, subtitle = name) {
             IconButton(onClick = { refresh++ }, enabled = session != null) { Icon(Icons.Rounded.Refresh, "Refresh preview") }
@@ -159,7 +176,10 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
             }
         }
         OutlinedTextField(address, { address = it.take(2048) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            singleLine = true, label = { Text("Web address") }, trailingIcon = {
+            singleLine = true, label = { Text("Search or web address") }, shape = RoundedCornerShape(28.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onGo = { if (url != null) control(if (tab == null) "open" else "load", url.toString()) }),
+            trailingIcon = {
                 IconButton({ control(if (tab == null) "open" else "load", url.toString()) }, enabled = url != null && !busy && session != null) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Go")
                 }
@@ -173,8 +193,8 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
             }
             IconButton({ control("reload") }, enabled = tab != null && session != null && !busy) { Icon(Icons.Rounded.Refresh, "Reload page") }
             Spacer(Modifier.weight(1f))
-            IconButton({ typing = true }, enabled = input != null) { Icon(Icons.Rounded.Keyboard, "Type on page") }
-            IconButton({ control("open", url.toString()) }, enabled = url != null && session != null && !busy) { Icon(Icons.Rounded.Add, "Open new tab") }
+            IconButton({ controlling = true; typing = !typing }, enabled = input != null) { Icon(Icons.Rounded.Keyboard, "Type on page") }
+            IconButton({ control("open", url?.toString() ?: "https://duckduckgo.com/") }, enabled = session != null && !busy) { Icon(Icons.Rounded.Add, "Open new tab") }
             IconButton({ control("close") }, enabled = tab != null && session != null && !busy) { Icon(Icons.Rounded.Close, "Close tab") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -184,7 +204,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
             val frame = preview
             if (frame != null) {
                 val currentFrame by rememberUpdatedState(frame)
-                val gestures = if (input == null) Modifier else Modifier
+                val gestures = if (input == null || !controlling) Modifier else Modifier
                     .pointerInput(tab?.id) {
                         fun point(at: Offset) = screenPoint(at, size.width.toFloat(), size.height.toFloat(),
                             currentFrame, 1f, Offset.Zero)
@@ -208,7 +228,36 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
             } else if (tabs?.isEmpty() == true) Empty("No tabs", "Enter a web address to open a tab on the server.")
             else if (detail == null && session != null) CircularProgressIndicator()
         }
-        if (typing) {
+        if (typing && controlling) {
+            var text by remember(tab?.id) { mutableStateOf("") }
+            fun key(name: String, code: String = "") = buildJsonObject {
+                put("type", "key"); put("action", "down"); put("key", name); put("code", code); put("text", "")
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(28.dp)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(text, { next ->
+                    val added = next.removePrefix(text)
+                    if (next.length < text.length) send(key("Backspace", "Backspace"))
+                    added.codePoints().toArray().forEach { code -> send(buildJsonObject {
+                        put("type", "key"); put("action", "char"); put("text", String(Character.toChars(code))); put("key", ""); put("code", "")
+                    }) }
+                    text = next.take(512)
+                }, Modifier.weight(1f), singleLine = true, label = { Text("Type on page") }, shape = RoundedCornerShape(24.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onSend = { send(key("Enter", "Enter")); text = "" }))
+                FilledTonalButton(onClick = { send(key("Tab", "Tab")) }) { Text("Tab") }
+                FilledTonalButton(onClick = { send(key("Escape", "Escape")) }) { Text("Esc") }
+                FilledTonalButton(onClick = { send(key("Enter", "Enter")); text = "" }) { Text("↵") }
+            }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+            if (controlling) Button(onClick = { controlling = false; typing = false; back() },
+                Modifier.fillMaxWidth(0.72f).height(56.dp), shape = CircleShape) { Text("Hand back to $name") }
+            else Button(onClick = { controlling = true }, enabled = tab != null,
+                Modifier.fillMaxWidth(0.72f).height(56.dp), shape = CircleShape) { Text(if (tab == null) "Open a tab to take control" else "Take control") }
+        }
+        if (false) {
             var text by remember { mutableStateOf("") }
             GlassDialog("Type on page", { typing = false }, DialogAction("Send", enabled = text.isNotEmpty() && input != null) {
                 typing = false
