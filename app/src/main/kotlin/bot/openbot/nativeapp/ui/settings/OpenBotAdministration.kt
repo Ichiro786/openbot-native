@@ -1,6 +1,7 @@
 package bot.openbot.nativeapp.ui.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -78,7 +79,7 @@ internal fun OpenBotAccount(model: AppModel, ws: Workspace, current: String) = k
     }
     AccountRows("Billing", version, { model.mobileRequest(ws, client::billing) }) {
         SettingRow(if (!it.available) "Billing unavailable" else if (it.customer) "Billing account" else "No billing account",
-            if (it.available) "${it.servers} servers · Read only" else null, Icons.Rounded.ReceiptLong)
+            if (it.available) "${it.servers} servers · Read only" else null, Icons.AutoMirrored.Rounded.ReceiptLong)
     }
     val creditRevision = peer?.creditRevision?.collectAsStateWithLifecycle()?.value
     AccountRows("Credits", version to creditRevision, { model.mobileRequest(ws, client::credits)?.toString() ?: "Unavailable" }) {

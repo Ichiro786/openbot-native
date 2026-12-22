@@ -8,6 +8,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -51,9 +52,13 @@ internal fun Panel.directory() {
             }
             folders to sent
         }) { (folders, sent) ->
-            if (folders.isEmpty()) SettingRow("No mail folders", icon = Icons.Rounded.Mail) else
-            records(folders) { folder ->
-                SettingRow(folder.string("name"), "${folder.count("unread")} unread · ${folder.count("total")} messages")
+            if (folders.isEmpty()) {
+                SettingRow("No mail folders", icon = Icons.Rounded.Mail)
+            } else {
+                records(folders) { folder ->
+                    SettingRow(folder.string("name"), "${folder.count("unread")} unread · ${folder.count("total")} messages",
+                        Icons.Rounded.Folder)
+                }
             }
             if (sent.isNotEmpty()) {
                 SectionLabel("Sent")
@@ -509,7 +514,7 @@ internal fun Panel.agentPermissions(id: String, peer: IntegrationSession) {
             }
         }
         SettingRow("Messages during a turn", value.text("busyMessageMode") ?: value.string("defaultBusyMessageMode"),
-            Icons.Rounded.Chat)
+            Icons.AutoMirrored.Rounded.Chat)
     }
     if (!api.has("agent-admin-v1") && !api.has("agent-host-settings-v1"))
         SettingRow("Permissions unavailable", "This server does not expose per-bot permissions.", Icons.Rounded.Lock)

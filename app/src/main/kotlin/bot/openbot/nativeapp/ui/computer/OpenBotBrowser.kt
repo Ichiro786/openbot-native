@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.material.icons.rounded.Backspace
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
@@ -351,7 +351,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
                     for ((label, code) in listOf("Tab" to "Tab", "Esc" to "Escape", "⌫" to "Backspace", "Enter" to "Enter")) {
                         TextButton({ key(code) }, enabled = ready, contentPadding = PaddingValues(4.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                            if (code == "Backspace") Icon(Icons.Rounded.Backspace, "Backspace")
+                            if (code == "Backspace") Icon(Icons.AutoMirrored.Rounded.Backspace, "Backspace")
                             else Text(label, maxLines = 1)
                         }
                     }
