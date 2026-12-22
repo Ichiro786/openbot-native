@@ -49,7 +49,7 @@ internal fun templateLink(raw: String): ListingRef? {
         else if (id.length <= 64) ListingRef(ListingKind.Skill, id, slug = true) else null
 }
 
-internal data class MarketPage(val rows: List<JsonObject>, val next: String?)
+internal data class MarketPage(val rows: List<JsonObject>, val next: String?, val incomplete: Boolean = false)
 
 internal class Marketplace(private val read: suspend (String) -> JsonObject) {
     private fun JsonObject.summary(kind: ListingKind) = apply {
@@ -60,7 +60,8 @@ internal class Marketplace(private val read: suspend (String) -> JsonObject) {
         if (kind != ListingKind.Template) count("version")
     }
 
-    suspend fun page(kind: ListingKind, search: String = "", category: String? = null, cursor: String? = null): MarketPage {
+    suspend fun page(kind: ListingKind, search: String = "", category: String? = null, cursor: String? = null,
+        skipMalformed: Boolean = false): MarketPage {
         require(kind != ListingKind.Template)
         val params = buildList {
             if (search.isNotBlank()) add("query=" + URLEncoder.encode(search.trim(), "UTF-8"))
@@ -70,10 +71,30 @@ internal class Marketplace(private val read: suspend (String) -> JsonObject) {
             add("limit=50")
         }
         val page = read(kind.base + "?" + params.joinToString("&"))
-        val rows = page.rows(if (kind == ListingKind.Agent) "agents" else "skills")
+        val rows = page[if (kind == ListingKind.Agent) "agents" else "skills"] as? JsonArray ?: malformed()
         val next = if (page["nextCursor"] == JsonNull) null else page.string("nextCursor")
         if (next != null && (next.isBlank() || next == cursor)) malformed()
-        return MarketPage(rows.onEach { it.summary(kind) }, next)
+        val valid = rows.mapNotNull { row ->
+            try { row.obj().summary(kind) }
+            catch (e: RpcFailure.Malformed) { if (skipMalformed) null else throw e }
+            catch (e: IllegalArgumentException) { if (skipMalformed) null else throw e }
+        }
+        return MarketPage(valid, next, valid.size != rows.size)
+    }
+
+    // Publish usable pages immediately. A broken cursor chain must not loop forever.
+    suspend fun browse(kind: ListingKind, publish: (List<JsonObject>) -> Unit): Boolean {
+        val cursors = mutableSetOf<String>()
+        var cursor: String? = null
+        var incomplete = false
+        do {
+            val page = page(kind, cursor = cursor, skipMalformed = true)
+            incomplete = incomplete || page.incomplete
+            publish(page.rows)
+            cursor = page.next
+            if (cursor != null && !cursors.add(cursor)) return true
+        } while (cursor != null)
+        return incomplete
     }
 
     suspend fun detail(ref: ListingRef) = read(ref.path).apply {

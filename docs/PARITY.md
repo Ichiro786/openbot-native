@@ -9,6 +9,18 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc8
+
+This section supersedes rc7 for Home and Marketplace. The default version code is 10103 plus the CI run number.
+
+- Marketplace opens with snapping highlights in the wide pinned-card size. Skills, Apps, Connectors, Bot profiles and Templates each have a horizontal rail with a count and **View all**. Back restores the overview query and the vertical and horizontal scroll states. The full category uses the same cards and listing actions.
+- The Bots search pill now accepts an editable field and end filter on the browse surfaces. Chips select one type or all types. Local search matches names and subtitles as pages arrive. The skill and agent readers follow the install-sorted cursors, keep valid rows, and flag incomplete reads. Apps retain the existing host compatibility checks. Templates remain the bundled Ready Bots.
+- App and connector marks come from the bundled artwork. Bot listings use the OpenBot avatar seed and hue. Templates use their bundled bodies and colours. Skills and unknown brands without matching artwork use Material icons. No remote logo downloads.
+- Home retains the catalog per workspace and API across title switches. After a cold start, available saved pages can appear before live refresh finishes. An offline cache may contain only some pages. Retry asks the workspace to reconnect. Installing still requires live access.
+- Hold the title for a raised preview with part of the next title visible. Drag up through Marketplace to Artifacts or down to reverse. A release without a drag dismisses the preview. Taps, direct drags, arrows and accessibility actions remain available. The app motion setting controls spring settling and lift. Android 12 and newer can blur the backdrop. Older Android versions use the dim layer.
+
+**Verification pending.** Reference frames from both supplied videos informed the layout. No rc8 phone recording, device interaction check or signed APK was available during implementation. Verify rail return, reconnect, reversible title motion, large text and logo alignment on device. Recheck the existing chat shrink, pinned carousel, press menus and swipe actions there. Release build and delivery belong to the coordinator.
+
 ## 1.3.0-rc7
 
 This section supersedes older rows for the features below. The default version code is 10102 plus the CI run number. The app still speaks Team protocol 10. The client consumes AG-UI CUSTOM events carried inside Team messages. It does not open a second event stream.

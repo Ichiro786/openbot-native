@@ -124,4 +124,28 @@ class MarketplaceTest {
         })
         assertFalse(session.agentSkills("a").manage)
     }
+
+    @Test fun homeCatalogKeepsGoodRowsAndFlagsIncompletePages() = runTest {
+        val market = Marketplace { json("""{"agents":[null,$agent,{}],"nextCursor":null}""") }
+        val page = market.page(ListingKind.Agent, skipMalformed = true)
+        assertEquals("Audit", page.rows.single().string("name"))
+        assertTrue(page.incomplete)
+        assertTrue(runCatching { market.page(ListingKind.Agent) }.exceptionOrNull() is RpcFailure.Malformed)
+    }
+
+    @Test fun homeCatalogPublishesEachPageAndStopsOnACursorCycle() = runTest {
+        val cursors = listOf("a", "b", "a")
+        var reads = 0
+        val market = Marketplace {
+            val cursor = cursors[reads++]
+            val row = agent.replace("audit", "agent$reads")
+            json("""{"agents":[$row],"nextCursor":"$cursor"}""")
+        }
+        val ids = mutableListOf<String>()
+        val incomplete = market.browse(ListingKind.Agent) { rows ->
+            ids += rows.map { it.string("id") }
+        }
+        assertTrue(incomplete)
+        assertEquals(listOf("agent1", "agent2", "agent3"), ids)
+    }
 }
