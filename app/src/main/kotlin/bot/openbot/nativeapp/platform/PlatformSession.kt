@@ -105,6 +105,12 @@ internal class PlatformSession(private val context: Context, private val session
         }
     }
 
+    /** Turn ended/stopped locally: drop live Working notifications at once. */
+    fun clearTurns() {
+        turns = TurnUpdates()
+        context.clearNotices(id, turnsOnly = true)
+    }
+
     fun disconnect() {
         tasks?.cancel()
         tasks = null

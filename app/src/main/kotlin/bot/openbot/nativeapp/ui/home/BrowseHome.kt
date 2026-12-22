@@ -354,7 +354,7 @@ private fun MarketCard(entry: BrowseItem, modifier: Modifier, highlight: Boolean
         Column(Modifier.fillMaxWidth().padding(if (highlight) 20.dp else 16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                MarketLogo(entry, if (highlight) PinnedBotFace else 56.dp)
+                MarketLogo(entry, if (highlight) 64.dp else 56.dp)
                 Icon(Icons.Rounded.ChevronRight, "View details")
             }
             if (highlight) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(12.dp))

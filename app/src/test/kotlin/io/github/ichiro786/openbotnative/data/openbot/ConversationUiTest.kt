@@ -98,6 +98,36 @@ class ConversationUiTest {
         assertFalse(project(listOf(protected, update)).any { it.raw.toString().contains("secret-surface-sentinel") })
     }
 
+
+    @Test fun confirmCardWithEditPreviewAndFlavourIsActionable() {
+        val prompt = json("""{"requestId":"req-1","resolution":null,"questions":[
+            {"id":"action","header":"Save test?","question":"body","isSecret":false,
+             "options":[{"label":"Approve test"},{"label":"Edit"},{"label":"Decline test"}]},
+            {"id":"flavour","header":"Flavour","question":"Flavour","isSecret":false,
+             "options":[{"label":"Vanilla"},{"label":"Chocolate"}]}]}""")
+        val block = json("""{"version":1,"spec":{"type":"confirm","title":"Save test?",
+            "fields":[{"label":"Recipient","value":"Syed"},{"label":"Flavour","select":"flavour","options":["Vanilla","Chocolate"]}],
+            "preview":"**This is a test draft.**",
+            "actions":[{"id":"approve","label":"Approve test","style":"primary"},
+                       {"id":"edit_preview","label":"Edit"},
+                       {"id":"decline","label":"Decline test","style":"danger"}]},
+            "state":{"status":"expired"}}""")
+        // Live (host pending) overrides the lagging expired block state.
+        val card = checkNotNull(TeamPrompt.from(TeamPrompt.project(prompt, block, active = true)))
+        assertEquals("pending", card.status)
+        assertTrue(card.canAnswer)
+        assertEquals("Edit", card.editLabel)
+        assertTrue("Decline test" in card.dangerLabels)
+        // Flavour is optional; approve alone answers, flavour can be added, edit submits _preview.
+        assertNotNull(card.answer(mapOf("action" to listOf("Approve test"))))
+        assertNotNull(card.answer(mapOf("action" to listOf("Approve test"), "flavour" to listOf("Vanilla"))))
+        val edited = card.answer(mapOf("action" to listOf("Approve test"), "_preview" to listOf("Edited draft")))
+        assertEquals("Edited draft", edited?.get("answers")?.jsonObject?.get("_preview")?.jsonArray?.single()?.jsonPrimitive?.content)
+        assertNull(card.answer(mapOf("action" to listOf("Approve test"), "flavour" to listOf("Mint"))))
+        // Not live: still settled/unanswerable.
+        assertFalse(checkNotNull(TeamPrompt.from(TeamPrompt.project(prompt, block, active = false))).canAnswer)
+    }
+
     private fun row(id: String, order: String, fields: String) =
         LogRow(id, order, json("""{"id":"$id","createdAt":"2026-12-21T09:00:00Z","author":"assistant",$fields}"""))
 

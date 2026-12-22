@@ -576,7 +576,7 @@ private fun Conversation(
         }
     }
 
-    CompositionLocalProvider(LocalHaze provides haze) {
+    CompositionLocalProvider(LocalHaze provides haze, LocalTeam provides peer) {
     Box(Modifier.fillMaxSize().chatBounds(chatBoundsKey(bot?.id, roomId), screen = true).background(MaterialTheme.colorScheme.background).imePadding().testTag("chat")) {
     Box(Modifier.fillMaxSize().behindDetail(viewing != null || selecting != null || openDoc != null)) {
         when {
@@ -757,11 +757,6 @@ private fun Conversation(
                     roomWorking = room != null && working && !hasLiveText,
                     listening = { composer.text.text.isNotBlank() },
                 )
-            }
-            if (ws.isOpenBot && bot != null) {
-                TeamShelf(peer, messages.orEmpty(), working, { scope.launch { scrollToLatest() } }) { id ->
-                    focus = id to ((focus?.second ?: 0) + 1)
-                }
             }
             if (!ws.isOpenBot || !state.loaded) ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = if (still) EnterTransition.None else fadeIn() + expandVertically(), exit = if (still) ExitTransition.None else fadeOut() + shrinkVertically()) {
@@ -1186,31 +1181,3 @@ private fun ImageViewer(ws: Workspace, path: String, onClose: () -> Unit) {
     }
 }
 
-@Composable
-private fun TeamShelf(peer: io.github.ichiro786.openbotnative.data.openbot.IntegrationSession?,
-    messages: List<Message>, working: Boolean, latest: () -> Unit, focus: (String) -> Unit) {
-    val approvals = remember(messages) { messages.filter { it.id.startsWith("approval:") && it.card != null } }
-    val files = remember(messages) { messages.asReversed().asSequence().flatMap { it.attachments }.distinctBy { it.path }.take(8).toList() }
-    if (!working && approvals.isEmpty() && files.isEmpty()) return
-    androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-        if (working) item {
-            androidx.compose.material3.FilledTonalButton(latest) {
-                TypingDots(MaterialTheme.colorScheme.onSecondaryContainer, dot = 4)
-                Text("Working · Latest", Modifier.padding(start = 8.dp))
-            }
-        }
-        approvals.forEachIndexed { index, message ->
-            item(key = message.id) {
-                androidx.compose.material3.Button({ focus(message.id) }) {
-                    Text("Review ${index + 1} of ${approvals.size}")
-                }
-            }
-        }
-        if (peer != null && !peer.offline) for (file in files) item(key = "file:${file.path}") {
-            val name = file.name ?: "Attachment"
-            Column { SaveDocument(name, "Save ${name.take(32)}") { peer.download(file.path) } }
-        }
-    }
-}

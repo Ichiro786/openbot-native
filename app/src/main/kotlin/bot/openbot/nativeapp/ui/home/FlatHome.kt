@@ -298,8 +298,8 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
             .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); run { menuPoint = point; menu = true } })
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.${bot.name}"),
     ) {
-        TeamFace(bot, avatarModifier.size(PinnedBotFace).align(Alignment.TopStart)) {
-            PixelSprite(bot.body, tint, avatarModifier.size(PinnedBotFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
+        TeamFace(bot, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart)) {
+            PixelSprite(bot.body, tint, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
         }
         if (bot.mood(state) == Mood.Working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = ink, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
@@ -338,7 +338,7 @@ private fun PixelRoomTile(room: Room, state: WorkspaceState, modifier: Modifier,
             .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menuPoint = point; menu = true })
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.room.${room.name}"),
     ) {
-        RoomAvatar(members, PinnedBotFace, avatarModifier.align(Alignment.TopStart), working = room.working)
+        RoomAvatar(members, PinnedCardFace, avatarModifier.align(Alignment.TopStart), working = room.working)
         if (working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = scheme.onSurface, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
             Text(room.title(members), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

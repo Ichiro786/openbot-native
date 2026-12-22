@@ -36,6 +36,8 @@ internal class OpenBotWorkspace(
     private val live = LiveConnection(record, hub = hub)
     private val pending = mutableMapOf<String, Pair<Outgoing, Message>>()
     private val failed = mutableSetOf<String>()
+    /** Threads shown Working optimistically from send until the host turn/reply lands. */
+    private val optimisticWorking = mutableMapOf<String, Long>()
     private var connection: Job? = null
     private var active: ChatKey? = null
     private var base = WorkspaceState()
@@ -196,6 +198,14 @@ internal class OpenBotWorkspace(
                     }.toSet()
                     val noRooms = SyncNames.CHANNELS in snapshot.unavailable
                     val exclusions = denied + listOfNotNull(SyncNames.AGENTS.takeIf { unavailable }, SyncNames.CHANNELS.takeIf { noRooms })
+                    if (status is Link.Online) {
+                        val now = System.currentTimeMillis()
+                        optimisticWorking.entries.removeAll { (thread, sentAt) ->
+                            thread in workspace.working || now - sentAt > 120_000 ||
+                                workspace.bots.firstOrNull { it.threadId == thread }?.messages
+                                    ?.any { !it.isUser && it.at > sentAt } == true
+                        }
+                    }
                     base = if (unavailable) WorkspaceState(link = status) else base.revalidated(workspace, denied)
                         .let { if (noRooms) it.copy(rooms = emptyList()) else it }.withSidebar()
                     render(status)
@@ -351,7 +361,7 @@ internal class OpenBotWorkspace(
             archive[bot.id]?.let { hidden -> if (hidden == bot.hidden) bot else bot.copy(hidden = hidden) } ?: bot
         })
         if (pending.isEmpty()) {
-            state.value = visible.copy(link = link)
+            state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys)
             return
         }
         fun transcript(thread: String, rows: List<Message>?): List<Message>? {
@@ -360,7 +370,7 @@ internal class OpenBotWorkspace(
                 rows?.any { it.sendId == message.sendId } == true
             }
         }
-        state.value = visible.copy(link = link, failedSends = failed.toSet(),
+        state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys, failedSends = failed.toSet(),
             bots = visible.bots.map { it.copy(messages = transcript(it.threadId, it.messages)) },
             rooms = base.rooms.map { it.copy(messages = transcript(it.threadId, it.messages)) })
     }
@@ -391,11 +401,16 @@ internal class OpenBotWorkspace(
         if (chat.thread != item.threadId || item.sendId in pending && item.sendId !in failed) return
         pending[item.sendId] = item to local
         failed.remove(item.sendId)
+        optimisticWorking[item.threadId] = System.currentTimeMillis()
         render()
+        // Dispatch immediately: disk persistence and restore must not delay first send.
+        flush()
         scope.launch {
             restoring.join()
             persist()
             flush()
+            delay(120_000)
+            if (optimisticWorking.remove(item.threadId) != null) render()
         }
     }
 
@@ -431,6 +446,7 @@ internal class OpenBotWorkspace(
                         break
                     }
                     failed.add(item.sendId)
+                    optimisticWorking.remove(item.threadId)
                     error("OpenBot could not confirm delivery. Retry this message.")
                 }
                 render()
@@ -454,6 +470,13 @@ internal class OpenBotWorkspace(
     }
 
     fun interrupt(bot: String?, room: String?) {
+        val thread = bot?.let { "AGENT:$it" } ?: room?.let { "CHANNEL:$it" }
+        if (thread != null) {
+            optimisticWorking.remove(thread)
+            base = base.copy(working = base.working - thread)
+            render()
+        }
+        platform.clearTurns()
         scope.launch {
             try {
                 val snapshot = live.sync.state

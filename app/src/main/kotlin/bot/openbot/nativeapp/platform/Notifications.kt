@@ -129,7 +129,7 @@ internal fun Context.notice(scope: String, thread: String, title: String, text: 
         .setLocalOnly(false).setOngoing(ongoing).setAutoCancel(!ongoing).setOnlyAlertOnce(turn != null)
         .addAction(Notification.Action.Builder(null, getString(R.string.platform_open), tap).build())
     if (turn == Turn.WORKING) card.setProgress(0, 0, true)
-    if (turn != null) card.setTimeoutAfter(if (ongoing) 1_800_000 else 6000)
+    if (turn != null) card.setTimeoutAfter(if (ongoing) 600_000 else 6000)
     manager.notify("ob:$scope:$thread", if (turn == null) 1 else 2, card.build())
 }
 

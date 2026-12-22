@@ -46,6 +46,11 @@ internal class TeamPrompt private constructor(
     val fields: List<Field>,
     val canAnswer: Boolean,
     val confirm: Boolean,
+    val preview: String? = null,
+    val editLabel: String? = null,
+    val dangerLabels: Set<String> = emptySet(),
+    val confirmLabels: Set<String> = emptySet(),
+    val holdMs: Long = 0,
 ) {
     data class Field(
         val id: String, val title: String, val body: String, val detail: String?, val options: List<String>,
@@ -54,7 +59,11 @@ internal class TeamPrompt private constructor(
     )
 
     fun answer(input: Map<String, List<String>>): JsonObject? {
-        if (!canAnswer || fields.any { it.secret } || input.isEmpty() || input.keys.any { key -> fields.none { it.id == key } }) return null
+        if (!canAnswer || fields.any { it.secret } || input.isEmpty() ||
+            input.keys.any { key -> key != "_preview" && fields.none { it.id == key } }) return null
+        val edited = input["_preview"]
+        if (edited != null && (preview == null || editLabel == null || edited.size != 1 ||
+            edited.single().isBlank() || edited.single().length > 8_000)) return null
         if (input.values.flatten().sumOf { it.length.toLong() } > 100_000L) return null
         val answers = buildJsonObject {
             for (field in fields) {
@@ -65,6 +74,7 @@ internal class TeamPrompt private constructor(
                     values.distinct().size != values.size) return null
                 put(field.id, JsonArray((if (field.newlineChoices) listOf(values.joinToString("\n")) else values).map(::JsonPrimitive)))
             }
+            if (edited != null && edited.single() != preview) put("_preview", JsonArray(listOf(JsonPrimitive(edited.single()))))
         }
         return buildJsonObject { put("requestId", requestId); put("answers", answers) }
     }
@@ -106,6 +116,9 @@ internal class TeamPrompt private constructor(
             val missingConfirm = block == null && questions.any { it.text("id") == "action" }
             val status = when {
                 (prompt["resolution"] as? JsonObject)?.text("status") == "answered" -> "answered"
+                // A prompt the host still lists as pending (active) is live even if the
+                // persisted block state lags behind as expired/closed.
+                active && prompt["resolution"] == JsonNull -> "pending"
                 (prompt["resolution"] as? JsonObject)?.text("status") == "expired" -> "expired"
                 prompt["resolution"] != JsonNull -> "closed"
                 else -> (block?.get("state") as? JsonObject)?.text("status")?.takeIf { it in statuses } ?: "pending"
@@ -134,11 +147,7 @@ internal class TeamPrompt private constructor(
                 }
             }
             val supported = !missingConfirm && surface?.text("component") != "Approval" && (block == null ||
-                (type in types || type == "a2ui" && surface != null && questions.none { it.text("id") == "action" }) &&
-                spec?.containsKey("confirmHold") != true && spec?.get("danger") != JsonPrimitive(true) &&
-                spec.objects("actions").none {
-                    it.text("id") == "edit_preview" || it.text("style") == "danger" || it["confirm"] == JsonPrimitive(true)
-                })
+                (type in types || type == "a2ui" && surface != null && questions.none { it.text("id") == "action" }))
             return buildJsonObject {
                 put("kind", TEAM_PROMPT)
                 surface?.let { put("surface", it) }
@@ -147,6 +156,18 @@ internal class TeamPrompt private constructor(
                 put("status", status)
                 put("canAnswer", active && status == "pending" && supported)
                 put("confirm", type == "confirm")
+                if (type == "confirm") {
+                    spec?.text("preview")?.take(8_000)?.let { put("preview", it) }
+                    spec.objects("actions").firstOrNull { it.text("id") == "edit_preview" }
+                        ?.text("label")?.let { put("editLabel", it) }
+                    put("dangerLabels", JsonArray(spec.objects("actions")
+                        .filter { it.text("style") == "danger" }.mapNotNull { it.text("label") }.map(::JsonPrimitive)))
+                    put("confirmLabels", JsonArray(spec.objects("actions")
+                        .filter { it["confirm"] == JsonPrimitive(true) }.mapNotNull { it.text("label") }.map(::JsonPrimitive)))
+                    (spec?.get("confirmHold") as? JsonPrimitive)?.longOrNull?.takeIf { it in 400..3_000 }
+                        ?.let { put("holdMs", it) }
+                    if (spec?.get("danger") == JsonPrimitive(true)) put("specDanger", true)
+                }
                 putJsonArray("fields") {
                     for (question in questions) {
                         val id = question.text("id").orEmpty()
@@ -180,7 +201,7 @@ internal class TeamPrompt private constructor(
                             put("secret", secret)
                             put("multiple", multiple || question["multiSelect"] == JsonPrimitive(true))
                             put("newlineChoices", multiple)
-                            put("required", if (type == "form") field?.get("required") == JsonPrimitive(true) else true)
+                            put("required", when { type == "form" -> field?.get("required") == JsonPrimitive(true); menu != null -> false; else -> true })
                             put("allowText", when {
                                 quickReply -> spec?.get("allowText") == JsonPrimitive(true)
                                 type == "a2ui" && stockOptions.isNotEmpty() -> false
@@ -204,8 +225,15 @@ internal class TeamPrompt private constructor(
                     field["newlineChoices"] == JsonPrimitive(true), field["required"] == JsonPrimitive(true), field["allowText"] == JsonPrimitive(true))
             }
             if (fields.isEmpty()) return null
+            fun labels(key: String) = (card[key] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
             return TeamPrompt(request, card.text("title").orEmpty(), card.text("status") ?: "closed", fields,
-                card["canAnswer"] == JsonPrimitive(true), card["confirm"] == JsonPrimitive(true))
+                card["canAnswer"] == JsonPrimitive(true), card["confirm"] == JsonPrimitive(true),
+                preview = card.text("preview"), editLabel = card.text("editLabel"),
+                dangerLabels = labels("dangerLabels") + if (card["specDanger"] == JsonPrimitive(true))
+                    fields.firstOrNull { it.id == "action" }?.options?.firstOrNull()?.let(::setOf).orEmpty() else emptySet(),
+                confirmLabels = labels("confirmLabels"),
+                holdMs = (card["holdMs"] as? JsonPrimitive)?.longOrNull ?: 0)
         }
     }
 }

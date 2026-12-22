@@ -779,8 +779,8 @@ fun Bubble(
         split.images.forEach { AttachmentImage(workspace, it.path, it.name, Modifier.padding(bottom = 4.dp), onOpenImage) }
         if (split.files.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
             split.files.forEach { file -> FileChip(file.name) { onDownload(message, file) } }
-            message.attachments.filter { it.kind == "openbot" }.forEach { file -> FileChip(file.name ?: "Attachment", null) }
         }
+        message.attachments.filter { it.kind == "openbot" }.forEach { file -> OpenBotFileCard(file) }
         split.audio.forEach { note -> VoiceNoteRow(workspace, note, Modifier.padding(bottom = 4.dp)) }
         val full = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
         val text = if (revealFrom != null) rememberReveal(full, revealFrom) else full

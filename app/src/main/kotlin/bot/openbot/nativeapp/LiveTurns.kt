@@ -72,7 +72,7 @@ internal fun AppModel.watchTurns(app: Application) {
                             .setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text)
                             .setContentIntent(intent).setOnlyAlertOnce(true).setOngoing(!done)
                             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(done)
-                            .setTimeoutAfter(if (done) 6_000L else 1_800_000L)
+                            .setTimeoutAfter(if (done) 6_000L else 600_000L)
                         if (agent != null) builder.setLargeIcon(Avatars.renderBitmap(app.resources, agent.body, agent.color))
                             .setColor(BotColors.of(agent.color).toArgb())
                         if (!done && Build.VERSION.SDK_INT >= 36) {
