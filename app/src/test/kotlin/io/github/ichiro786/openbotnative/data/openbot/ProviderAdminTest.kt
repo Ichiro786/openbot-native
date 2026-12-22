@@ -164,6 +164,35 @@ class ProviderAdminTest {
         assertEquals(1, calls.size)
     }
 
+    @Test fun relayAndAccountCapabilitiesAreScoped() = runBlocking {
+        val api = admin()
+        assertFalse(api.canAddAccount("antigravity"))
+        assertNull(api.relayPath("devin"))
+        assertNull(admin("sign-in-relay-v1").relayPath("muse"))
+        reply = """{"flowId":"flow","expiresAt":100}"""
+        assertEquals("flow", api.startRelay("muse"))
+        expect("/v1/admin/sign-in-relay/provider/start", """{"provider":"muse"}""")
+    }
+
+    @Test fun assignmentsUseTheAccountsRouteEvenWhenAgentsOmitThem() = runBlocking {
+        reply = """{"providers":[{"provider":"claude","accounts":[{"id":"default","state":"connected"}]}],
+            "agents":[{"agentId":"a","accountId":"default"}]}"""
+        assertEquals(setOf("a"), admin().accounts("claude").single().assigned)
+    }
+
+    @Test fun accountCodeBindsToReturnedId() = runBlocking {
+        val api = admin()
+        reply = """{"accountId":"a1234567890abcdef","start":{"kind":"paste","verificationUrl":"https://example.org/auth","expiresAt":123}}"""
+        val auth = api.startAccount("claude")!!
+        assertTrue(auth.paste)
+        expect("/v1/admin/providers/accounts/code/start", """{"provider":"claude","accountId":null}""")
+        reply = "{}"
+        api.finishLogin("claude", "test", auth.account)
+        expect("/v1/admin/providers/accounts/code/submit", """{"provider":"claude","accountId":"a1234567890abcdef","code":"test"}""")
+        assertTrue(runCatching { api.finishLogin("claude", "test", "unknown") }.isFailure)
+        assertEquals(2, calls.size)
+    }
+
     @Test fun signInRejectsUntrustedSchemesAndUsesNegotiatedCodeRoutes() = runBlocking {
         val api = admin()
         reply = """{"kind":"code","userCode":"sample","verificationUrl":"https://example.org/login","expiresAt":123}"""

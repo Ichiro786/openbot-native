@@ -58,7 +58,8 @@ private class ProviderChange(val title: String, val destructive: Boolean, val ru
 @Composable
 internal fun OpenBotProviders(
     session: IntegrationSession, revision: Long, workspace: String? = null, onBack: () -> Unit = {},
-    id: String? = null, open: (String) -> Unit,
+    id: String? = null, placeId: String = session.apiUrl,
+    pendingLogin: MutableState<String?> = remember(placeId, id) { mutableStateOf(null) }, open: (String) -> Unit,
 ) {
     val api = remember(session) { ProviderAdmin(session) }
     var refresh by remember { mutableLongStateOf(0) }
@@ -68,7 +69,17 @@ internal fun OpenBotProviders(
     var issue by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     val browser = LocalUriHandler.current
-    var login by remember(session, id) { mutableStateOf<ProviderLogin?>(null) }
+    // Persist only the workspace binding and opaque account ID. Never save OAuth URLs or codes.
+    var pending by pendingLogin
+    val binding = "$placeId/$id/"
+    val pendingPaste = pending?.takeIf { it.startsWith(binding) }?.removePrefix(binding)
+    var login by remember(placeId, id) { mutableStateOf<ProviderLogin?>(null) }
+    fun started(auth: ProviderLogin?) {
+        login = auth
+        pending = if (auth?.paste == true) binding + auth.account.orEmpty() else null
+        refresh++
+    }
+    var relay by remember(session, id) { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ProviderEndpoint?>(null) }
     var choosingKey by remember { mutableStateOf(false) }
@@ -120,8 +131,17 @@ internal fun OpenBotProviders(
                     }, leading = { BrandLogo(provider.id, provider.name) })
                 }
             }
-            LazyColumn(Modifier.weight(1f), contentPadding = contentPadding) {
-                item {
+            var query by remember { mutableStateOf("") }
+            val list = androidx.compose.foundation.lazy.rememberLazyListState()
+            val scrolling = searchHeader(list, query) {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    singleLine = true, shape = MaterialTheme.shapes.extraLarge, label = { Text("Search providers") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) })
+            }
+            val matches = rows.filter { it.name.contains(query.trim(), true) || it.id.contains(query.trim(), true) }
+            LaunchedEffect(query) { list.scrollToItem(0) }
+            LazyColumn(scrolling.weight(1f), state = list, contentPadding = contentPadding) {
+                if (query.isBlank()) item {
                     if (default != null) SettingRow("Server default",
                         listOfNotNull(default.provider, default.model).joinToString(" · ").ifBlank { "Automatic" }, Icons.Rounded.Star)
                     if (!session.offline && keyed.isNotEmpty()) SettingRow("Add API key", "Choose a provider to add or replace its key",
@@ -132,14 +152,15 @@ internal fun OpenBotProviders(
                         FilledTonalButton({ refresh++ }, enabled = !busy) { Text("Refresh") }
                     }
                 }
-                items(rows, key = { it.id }) { row ->
+                if (matches.isEmpty() && query.isNotBlank()) item { SettingRow("No matching providers") }
+                items(matches, key = { it.id }) { row ->
                     val state = if (disabled?.contains(row.id) == true) "Disabled" else row.state.replace('-', ' ')
                     SettingRow(row.name, state, onClick = { open(row.id) }, modifier = Modifier.testTag("provider.${row.id}"),
                         leading = { BrandLogo(row.id, row.name) }) {
                         if (api.acceptsKey(row.id)) Text("API key", style = MaterialTheme.typography.labelMedium)
                     }
                 }
-                if (!endpoints.isNullOrEmpty()) {
+                if (query.isBlank() && !endpoints.isNullOrEmpty()) {
                     item { SectionLabel("Custom endpoints") }
                     items(endpoints) { endpoint ->
                         SettingRow(endpoint.name, "${endpoint.harness} · ${endpoint.models.size} models\n${endpoint.models.keys.joinToString()}",
@@ -160,6 +181,8 @@ internal fun OpenBotProviders(
             val off = disabled?.contains(id)
             val ready = row.state == "available" && off == false
             val accounts = if (api.accounts) providerRead("Accounts", version, session) { ProviderAdmin(it).accounts(id) } else null
+            val pool = if (!accounts.isNullOrEmpty() && api.pools && !session.offline)
+                providerRead("Active account", version, session) { ProviderAdmin(it).inUse(id).orEmpty() } else null
             val usage = if (!accounts.isNullOrEmpty()) providerRead("Account usage", version, session) { ProviderAdmin(it).usageByAccount(id) } else null
             val agents = if (!accounts.isNullOrEmpty()) providerRead("Account assignments", version, session) {
                 it.editors().agents().filter { it.text("provider") == id }
@@ -203,12 +226,16 @@ internal fun OpenBotProviders(
                                 TextButton(onClick = { submit { api.checkUpdates() } }, enabled = !busy) { Text("Check updates") }
                         }
                     }
-                    if (api.canLogin(id) && off == false && row.state in setOf("sign-in-required", "available"))
+                    if (api.canLogin(id) && off != true && row.state in setOf("sign-in-required", "available"))
                         SettingRow("Sign in with ${row.name}", "Continue in your browser", Icons.AutoMirrored.Rounded.Login, {
-                            submit { login = api.startLogin(id) }
+                            submit { started(api.startLogin(id)) }
                         })
-                    else if (row.state == "sign-in-required" || runtime == null && row.state in setOf("not-installed","outdated"))
+                    else if (api.relayPath(id) == null && (row.state == "sign-in-required" || runtime == null && row.state in setOf("not-installed","outdated")))
                         SettingRow("For installation or browser sign-in, open OpenBot on the server.")
+                    if (api.relayPath(id) != null && off != true && !session.offline) {
+                        SettingRow("Browser sign-in", "Return with the local callback address", Icons.Rounded.OpenInBrowser,
+                            { submit { relay = api.startRelay(id) } })
+                    }
                     if (keyState != null) {
                         SettingRow(if (keyState == "missing") "Add API key" else "Replace API key", "Key status · $keyState",
                             Icons.Rounded.Key, { keyFor = row }, Modifier.testTag("providers.key")) {
@@ -217,11 +244,14 @@ internal fun OpenBotProviders(
                             }) { Text("Remove") }
                         }
                     }
+                    if (api.canAddAccount(id) && off != true && !session.offline)
+                        SettingRow("Add ${row.name} account", "Authorize in your browser", Icons.Rounded.PersonAdd,
+                            { submit { started(api.startAccount(id)) } })
                     if (!accounts.isNullOrEmpty()) {
                         SectionLabel("Accounts")
                         accounts.forEachIndexed { index, account ->
                             val name = account.label ?: if (account.id == "default") "Primary account" else "Account ${index + 1}"
-                            SettingRow(name, listOfNotNull(account.state, usage?.get(account.id)?.takeIf { it.isNotEmpty() }?.let { "Used $it" }).joinToString(" · "), Icons.Rounded.Person) {
+                            SettingRow(name, listOfNotNull("In use".takeIf { account.id == pool }, account.state, usage?.get(account.id)?.takeIf { it.isNotEmpty() }?.let { "Used $it" }).joinToString(" · "), Icons.Rounded.Person) {
                                 IconButton(onClick = { rename = account }, enabled = !busy) {
                                     Icon(Icons.Rounded.Edit, "Rename $name")
                                 }
@@ -231,9 +261,9 @@ internal fun OpenBotProviders(
                             }
                         }
                         agents.orEmpty().forEach { agent ->
-                            val current = agent.text("providerAccountId")
+                            val current = accounts.find { agent.string("id") in it.assigned }?.id ?: agent.text("providerAccountId")
                             val bot = agent.string("name")
-                            SettingRow(bot, accounts.find { it.id == current }?.label ?: current ?: "Automatic") {
+                            SettingRow(bot, accounts.find { it.id == current }?.label ?: current ?: "Automatic · server default") {
                                 var expanded by remember(agent) { mutableStateOf(false) }
                                 Box {
                                     TextButton(onClick = { expanded = true }, enabled = !busy) { Text("Assign") }
@@ -299,21 +329,46 @@ internal fun OpenBotProviders(
             }, dismiss = DialogAction("Cancel") { confirm = null })
     }
 
-    if (id != null) login?.let { auth ->
+    relay?.let { flow ->
+        GlassDialog("Browser sign-in", onDismiss = { relay = null }, confirm = DialogAction("Close") { relay = null },
+            scrollBody = true) {
+            RelayReturn(session, flow, busy, ::submit, { relay = null }, { issue = it }) { refresh++ }
+            issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (id != null && (login != null || pendingPaste != null)) {
+        val auth = login
+        val account = auth?.account ?: pendingPaste?.takeIf { it.isNotEmpty() }
+        val paste = pendingPaste != null
         var code by remember(auth) { mutableStateOf("") }
-        val cancel = { if (!busy) submit { api.finishLogin(id, null); login = null } }
-        GlassDialog("Sign in to $id", onDismiss = cancel, scrollBody = true,
-            confirm = DialogAction(if (auth.paste) "Submit" else "Check status", enabled = !busy && (!auth.paste || code.isNotBlank())) {
+        val cancel = {
+            code = ""
+            started(null)
+            if (!session.offline) submit { api.finishLogin(id, null, account) }
+        }
+        GlassDialog("Sign in to $id", onDismiss = {}, dismissible = false, scrollBody = true,
+            confirm = DialogAction(if (paste) "Submit" else "Check status", enabled = !busy && (!paste || code.isNotBlank())) {
                 submit {
-                    if (auth.paste) api.finishLogin(id, code)
-                    refresh++
-                    login = null
+                    if (paste) {
+                        api.finishLogin(id, code, account)
+                        code = ""
+                    } else {
+                        val connected = if (account != null) api.accountConnected(id, account)
+                            else api.status().any { it.id == id && it.state == "available" }
+                        if (!connected) {
+                            issue = "Waiting for browser authorization."
+                            return@submit
+                        }
+                    }
+                    started(null)
                 }
             }, dismiss = DialogAction("Cancel", enabled = !busy, onClick = cancel)) {
-            Text("Open ${auth.url.host} to authorize this server.")
-            auth.code?.let { Text("Enter this device code in the browser · $it") }
-            TextButton(onClick = { submit { browser.openUri(auth.url.toString()) } }, enabled = !busy) { Text("Open browser") }
-            if (auth.paste) SecretField(code, { code = it.take(2048) }, "Authorization code", enabled = !busy)
+            if (auth != null) {
+                Text("Open ${auth.url.host} to authorize this server.")
+                auth.code?.let { Text("Enter this device code in the browser · $it") }
+                TextButton(onClick = { submit { browser.openUri(auth.url.toString()) } }, enabled = !busy) { Text("Open browser") }
+            }
+            if (paste) SecretField(code, { code = it.take(2048) }, "Authorization code", enabled = !busy)
             issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }

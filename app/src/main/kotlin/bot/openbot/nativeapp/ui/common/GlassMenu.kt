@@ -161,7 +161,7 @@ fun MenuLayer(menus: Menus) {
             menus.clear(open.id)
         }
     }
-    OverlayBack(shown, closing) { close() }
+    MenuBack(shown, closing) { close() }
     val density = LocalDensity.current
     val margin = with(density) { 12.dp.toPx() }
     val gap = with(density) { 6.dp.toPx() }
@@ -171,7 +171,7 @@ fun MenuLayer(menus: Menus) {
     val bottomInset = with(density) { safe.calculateBottomPadding().toPx() }
     var origin by remember(open.id) { mutableStateOf(TransformOrigin(1f, 0f)) }
     CompositionLocalProvider(LocalHaze provides open.haze) {
-    Box(Modifier.fillMaxSize().pointerInput(open.id) { detectTapGestures { close() } }.testTag("menu.scrim")) {
+    Box(Modifier.fillMaxSize().dismissMenuOutside { close() }.testTag("menu.scrim")) {
         // the screen behind frosts over as the menu opens: a light blur that fades in, never re-blurred per frame by radius
         val behind = open.haze
         if (behind != null && !still) Box(

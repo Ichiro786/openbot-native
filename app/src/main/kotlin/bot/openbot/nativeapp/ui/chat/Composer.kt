@@ -455,8 +455,7 @@ fun ComposerBar(
                         instances = instances,
                         enabled = enabled,
                         onClick = onModel!!,
-                        compact = true,
-                        modifier = Modifier.weight(1f, fill = false),
+
                     )
                     Spacer(Modifier.weight(1f))
                     if ((onVoice != null || onCall != null) && state.text.text.isEmpty() && !working) {

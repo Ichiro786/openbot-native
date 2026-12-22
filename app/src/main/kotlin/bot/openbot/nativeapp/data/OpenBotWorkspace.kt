@@ -73,6 +73,14 @@ internal class OpenBotWorkspace(
     init {
         hub.useCache(ScreenReads(store), record.account.api)
         scope.launch {
+            while (isActive) {
+                delay(120_000)
+                if (state.value.link is Link.Online &&
+                    (base.working.isNotEmpty() || hub.session.value?.browserRequests?.value?.isNotEmpty() == true))
+                    live.sync.reconcileTurns()
+            }
+        }
+        scope.launch {
             hub.session.collectLatest { peer ->
                 sidebar = null
                 syncedArchive.clear()
@@ -185,7 +193,7 @@ internal class OpenBotWorkspace(
                                 SyncNames.CHANNELS in snapshot.unavailable -> "Rooms are unavailable on this server."
                                 else -> null
                             },
-                            working = bots.filter { snapshot.turn(it.id) != null }.map { it.threadId }.toSet() +
+                            working = bots.filter { snapshot.working(it.id) }.map { it.threadId }.toSet() +
                                 rooms.filter { it.working }.map { it.threadId }) to snapshot.projection(home, emptyList())
                     }
                     restoring.join()
@@ -401,7 +409,8 @@ internal class OpenBotWorkspace(
         if (chat.thread != item.threadId || item.sendId in pending && item.sendId !in failed) return
         pending[item.sendId] = item to local
         failed.remove(item.sendId)
-        optimisticWorking[item.threadId] = System.currentTimeMillis()
+        val started = System.currentTimeMillis()
+        optimisticWorking[item.threadId] = started
         render()
         // Dispatch immediately: disk persistence and restore must not delay first send.
         flush()
@@ -410,7 +419,7 @@ internal class OpenBotWorkspace(
             persist()
             flush()
             delay(120_000)
-            if (optimisticWorking.remove(item.threadId) != null) render()
+            if (optimisticWorking.remove(item.threadId, started)) render()
         }
     }
 
@@ -541,7 +550,7 @@ internal class OpenBotWorkspace(
         }
     }
 
-    fun answerPrompt(bot: String, message: Message, input: Map<String, List<String>>, done: (Boolean) -> Unit) {
+    fun answerPrompt(bot: String, message: Message, input: Map<String, List<String>>, done: (Boolean) -> Unit, skipVault: Boolean = false) {
         scope.launch {
             val accepted = try {
                 val peer = remote()
@@ -549,7 +558,9 @@ internal class OpenBotWorkspace(
                     .objects("messages").single { it.text("id") == message.id }
                 check(current == message.raw)
                 val prompt = checkNotNull(TeamPrompt.from(current["card"] as? JsonObject))
-                peer.http(Routes.PROMPT, checkNotNull(prompt.answer(input)), capabilities)
+                val body = if (skipVault) prompt.skipVault() else prompt.answer(input)
+                peer.http(Routes.PROMPT, checkNotNull(body), capabilities)
+                live.sync.reconcileTurns()
                 true
             } catch (e: CancellationException) {
                 throw e

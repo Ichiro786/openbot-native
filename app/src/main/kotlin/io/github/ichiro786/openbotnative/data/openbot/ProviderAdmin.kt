@@ -3,9 +3,9 @@ package io.github.ichiro786.openbotnative.data.openbot
 import kotlinx.serialization.json.*
 import java.net.URI
 
-internal class ProviderLogin(val url: URI, val code: String?, val paste: Boolean)
+internal class ProviderLogin(val url: URI, val code: String?, val paste: Boolean, val account: String? = null)
 internal data class ProviderStatus(val id: String, val name: String, val state: String)
-internal data class ProviderAccount(val id: String, val label: String?, val state: String)
+internal data class ProviderAccount(val id: String, val label: String?, val state: String, val assigned: Set<String> = emptySet())
 internal data class ProviderRuntime(val phase: String, val version: String?, val available: String?, val progress: Long?)
 internal data class ProviderDefault(val provider: String?, val model: String?)
 internal data class ProviderVisibility(val models: Map<String, String>, val shown: List<String>, val changed: Boolean)
@@ -74,11 +74,14 @@ internal class ProviderAdmin(private val session: IntegrationSession) {
     // provider-aware-codec.ts drops accounts and off from GET agent-status.
     suspend fun accounts(id: String): List<ProviderAccount> {
         need("provider-accounts-v1")
-        return post("providers/accounts/list").obj().rows("providers").firstOrNull { it.string("provider") == id }
+        val snapshot = post("providers/accounts/list").obj()
+        val assignments = snapshot.objects("agents").groupBy({ it.string("accountId") }, { it.string("agentId") })
+        return snapshot.rows("providers").firstOrNull { it.string("provider") == id }
             ?.rows("accounts").orEmpty().map {
                 val state = it.string("state")
                 if (state !in setOf("connected","connecting","checking","signed-out","error")) malformed()
-                ProviderAccount(it.string("id").takeIf(accountId::matches) ?: malformed(), it.text("label"), state)
+                val account = it.string("id").takeIf(accountId::matches) ?: malformed()
+                ProviderAccount(account, it.text("label"), state, assignments[account].orEmpty().toSet())
             }
     }
 
@@ -119,19 +122,71 @@ internal class ProviderAdmin(private val session: IntegrationSession) {
     }
 
     suspend fun startLogin(id: String): ProviderLogin? {
-        val result = post("${loginPath(id)}/start", ref("provider", id), true).obj()
+        return parseLogin(post("${loginPath(id)}/start", ref("provider", id), true).obj())
+    }
+
+    fun relayPath(id: String): String? = when {
+        !has("sign-in-relay-v1") -> null
+        id in setOf("codex", "claude", "antigravity", "muse") -> "provider/start"
+        id == "devin" && "provider-sign-in-relay-v2" in session.offered -> "provider/v2/start"
+        else -> null
+    }
+
+    suspend fun startRelay(id: String): String {
+        val path = relayPath(id) ?: throw RpcFailure.Unsupported()
+        return post("sign-in-relay/$path", ref("provider", id), true).obj().checked(key = "flowId").string("flowId")
+    }
+
+    fun canAddAccount(id: String) = accounts && has("provider-account-code-v1") &&
+        (id in setOf("codex", "claude") || id == "antigravity" && "antigravity-account-code-sign-in-v1" in session.offered)
+
+    suspend fun startAccount(id: String): ProviderLogin? {
+        if (!canAddAccount(id)) throw RpcFailure.Unsupported()
+        val result = post("providers/accounts/code/start", buildJsonObject {
+            put("provider", id)
+            put("accountId", JsonNull)
+        }, true).obj()
+        val account = result.string("accountId").takeIf(accountId::matches) ?: malformed()
+        return parseLogin(result.record("start"), account)
+    }
+
+    suspend fun accountConnected(id: String, account: String): Boolean {
+        require(canAddAccount(id) && accountId.matches(account))
+        val result = post("providers/accounts/code/status", buildJsonObject {
+            put("provider", id)
+            put("accountId", account)
+        }).obj()["result"]
+        if (result == JsonNull) return false
+        if (result?.obj()?.get("error") != JsonNull) throw RpcFailure.Http(409)
+        return true
+    }
+
+    val pools = has("provider-account-pool-v1")
+    suspend fun inUse(id: String): String? {
+        need("provider-account-pool-v1")
+        return post("providers/accounts/pool").obj().rows("pools").singleOrNull {
+            it.text("provider") == id
+        }?.text("inUse")?.takeIf(accountId::matches)
+    }
+
+    private fun parseLogin(result: JsonObject, account: String? = null): ProviderLogin? {
         val kind = result.string("kind")
         if (kind == "connected") return null
         if (kind !in listOf("code", "paste", "link")) malformed()
         val url = URI(result.text("verificationUrlComplete") ?: result.string("verificationUrl"))
         if (url.scheme != "https" || url.host == null || url.rawUserInfo != null) malformed()
-        return ProviderLogin(url, if (kind == "code") result.checked(key = "userCode").string("userCode") else null, kind == "paste")
+        return ProviderLogin(url, if (kind == "code") result.checked(key = "userCode").string("userCode") else null, kind == "paste", account)
     }
 
-    suspend fun finishLogin(id: String, code: String?) {
+    suspend fun finishLogin(id: String, code: String?, account: String? = null) {
         val action = if (code == null) "cancel" else "submit"
         if (code != null) require(code.trim().length in 1..2048)
-        val result = post("${loginPath(id)}/$action", buildJsonObject {
+        val path = if (account == null) loginPath(id) else {
+            require(canAddAccount(id) && accountId.matches(account))
+            "providers/accounts/code"
+        }
+        val result = post("$path/$action", buildJsonObject {
+            account?.let { put("accountId", it) }
             put("provider", id)
             code?.let { put("code", it.trim()) }
         }, true)

@@ -6,9 +6,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,14 +85,12 @@ internal fun rememberHomePages(place: String): HomePages {
 internal fun PageTitle(pages: HomePages, index: Int) {
     val haptic = rememberHaptic()
     var anchor by remember { mutableStateOf(Offset.Zero) }
-    val next = if (index == 2) 1 else index + 1
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(titles[index], style = MaterialTheme.typography.displaySmall,
             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 .semantics {
                     heading()
-                    onClick(titles[next]) { pages.select(next); true }
                     customActions = titles.mapIndexedNotNull { target, label ->
                         if (target == index) null else CustomAccessibilityAction(label) { pages.select(target); true }
                     }
@@ -105,34 +100,24 @@ internal fun PageTitle(pages: HomePages, index: Int) {
                 .pointerInput(pages, index, haptic) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        down.consume()
+                        val cancelled = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            do {
+                                val change = awaitPointerEvent().changes.singleOrNull()
+                                if (change == null || change.id != down.id || !change.pressed || change.isConsumed ||
+                                    (change.position - down.position).getDistance() >= viewConfiguration.touchSlop) break
+                            } while (true)
+                            true
+                        }
+                        if (cancelled == true) return@awaitEachGesture
                         pages.animation?.cancel()
                         val start = pages.page
                         var target = start
                         try {
-                            // One recognizer owns tap, immediate drag and drag after a hold.
-                            val first = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                var change: PointerInputChange
-                                do {
-                                    change = awaitPointerEvent().changes.first { it.id == down.id }
-                                } while (change.pressed && !change.isConsumed &&
-                                    (change.position - down.position).getDistance() < viewConfiguration.touchSlop)
-                                change
-                            }
-                            if (first == null) {
-                                pages.popout = anchor - pages.origin
-                                haptic(Haptic.LONG)
-                            } else if (first.isConsumed) return@awaitEachGesture
-                            else if (!first.pressed) {
-                                first.consume()
-                                target = next
-                                return@awaitEachGesture
-                            }
-                            var change = first
+                            pages.popout = anchor - pages.origin
+                            haptic(Haptic.LONG)
                             while (true) {
-                                val event = change ?: awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                                val dy = if (change != null) event.position.y - down.position.y else event.positionChange().y
-                                change = null
+                                val event = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                val dy = event.positionChange().y
                                 if (event.isConsumed) break
                                 event.consume()
                                 pages.position = (pages.position - dy / detent.toPx()).coerceIn(0f, 2f)
@@ -147,12 +132,6 @@ internal fun PageTitle(pages: HomePages, index: Int) {
                         }
                     }
                 })
-        if (index > 0) IconButton({ pages.select(index - 1) }) {
-            Icon(Icons.Rounded.KeyboardArrowDown, titles[index - 1])
-        }
-        if (index < 2) IconButton({ pages.select(index + 1) }) {
-            Icon(Icons.Rounded.KeyboardArrowUp, titles[index + 1])
-        }
     }
 }
 

@@ -4,7 +4,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import bot.openbot.nativeapp.ui.theme.LocalBackdrop
 import bot.openbot.nativeapp.ui.theme.Motion
 import bot.openbot.nativeapp.ui.theme.Surface
-import bot.openbot.nativeapp.ui.common.OverlayBack
+import bot.openbot.nativeapp.ui.common.MenuBack
+import bot.openbot.nativeapp.ui.common.dismissMenuOutside
 import bot.openbot.nativeapp.ui.common.predictivePage
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -37,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -165,7 +167,12 @@ fun MessageMenu(
             then()
         }
     }
-    OverlayBack(progress, closing) { close() }
+    var picker by remember { mutableStateOf(false) }
+    if (picker) EmojiPicker({ picker = false }) { emoji ->
+        picker = false
+        close { onReact(emoji) }
+    }
+    MenuBack(progress, closing, !picker) { close() }
 
     val fade = remember { { progress.value.coerceIn(0f, 1f) } }
     val topInset = WindowInsets.statusBars.getTop(density) + with(density) { 12.dp.roundToPx() }
@@ -185,12 +192,12 @@ fun MessageMenu(
                         blurRadius = 18.dp, noiseFactor = 0f, fallbackTint = HazeTint(Color.Black.copy(alpha = 0.55f)),
                     ), block = LowResolution) else m.background(Color.Black.copy(alpha = 0.55f))
                 }
-                .pointerInput(Unit) { detectTapGestures { close() } }
+                .dismissMenuOutside { close() }
                 .testTag("menu.scrim"),
         )
         Layout(
             content = {
-                if (reactions != null) ReactionBar(reactions, Modifier.layoutId("pill")) { emoji ->
+                if (reactions != null) ReactionBar(reactions, Modifier.layoutId("pill"), { picker = true }) { emoji ->
                     haptic(Haptic.CONFIRM)
                     close { onReact(emoji) }
                 }
@@ -247,7 +254,7 @@ fun MessageMenu(
 }
 
 @Composable
-private fun ReactionBar(mine: Set<String>, modifier: Modifier, onPick: (String) -> Unit) {
+private fun ReactionBar(mine: Set<String>, modifier: Modifier, more: () -> Unit, onPick: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val still = LocalDusk.current.reducedMotion
     Row(
@@ -270,6 +277,9 @@ private fun ReactionBar(mine: Set<String>, modifier: Modifier, onPick: (String) 
                     .testTag("react.$index"),
                 contentAlignment = Alignment.Center,
             ) { Text(emoji, fontSize = 24.sp) }
+        }
+        androidx.compose.material3.IconButton(more, Modifier.testTag("react.more")) {
+            androidx.compose.material3.Icon(Icons.Rounded.Add, "More reactions")
         }
     }
 }
@@ -414,6 +424,7 @@ fun SwipeToReply(enabled: Boolean, mine: Boolean, onReply: () -> Unit, timestamp
 /** Every word of a message, selectable, on its own page (src/mobile/viewers select-text). */
 @Composable
 fun SelectTextPage(text: String, onClose: () -> Unit) {
+    bot.openbot.nativeapp.ui.common.BeforeKeyboardBack(onClose)
     Column(Modifier.fillMaxSize().predictivePage(onClose).testTag("select.text")) {
         GlassTopBar("Select text", onClose)
         SelectionContainer(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 8.dp).navigationBarsPadding()) {

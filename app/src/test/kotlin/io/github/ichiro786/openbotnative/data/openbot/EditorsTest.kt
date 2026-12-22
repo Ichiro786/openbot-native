@@ -29,6 +29,16 @@ class EditorsTest {
         if (body != null) assertEquals(json(body), last["body"])
     }
     private val body get() = calls.last().getValue("body").jsonObject
+    @Test fun fastModeWritesOnlyToAgentAndChecksAcknowledgement() = runBlocking {
+        val editor = open()
+        reply = """{"fastMode":true}"""
+        editor.setFastMode("a", true)
+        checkCall("/v1/agent-fast-mode/update", body = """{"agentId":"a","fastMode":true}""")
+        assertTrue(runCatching { editor.setFastMode("a", false) }.isFailure)
+        assertNull(open("agent-fast-mode-v1").fastMode("a", ModelChoice("codex", "m")))
+        assertEquals(2, calls.size)
+    }
+
     @Test fun perAgentUpdatesKeepOtherGrantsAndRevisions() = runBlocking {
         val editor = open()
         reply = """{"agentId":"a","id":"m","text":"new"}"""

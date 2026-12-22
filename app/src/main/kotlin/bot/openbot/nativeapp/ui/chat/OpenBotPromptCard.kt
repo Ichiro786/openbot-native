@@ -1,6 +1,10 @@
 package bot.openbot.nativeapp.ui.chat
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.platform.LocalContext
+import bot.openbot.nativeapp.ui.settings.authenticate
+import io.github.ichiro786.openbotnative.data.openbot.VaultForm
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import kotlinx.serialization.json.JsonObject
@@ -17,6 +21,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import bot.openbot.nativeapp.data.Vault
 import bot.openbot.nativeapp.data.Link
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.protocol.Message
@@ -33,8 +38,17 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
     var confirmAction by remember(workspace, bot, message.id, message.card) { mutableStateOf<String?>(null) }
     var editing by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
     var editedPreview by remember(workspace, bot, message.id, message.card) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val vault = VaultForm.entries.find { it.name.lowercase() == prompt.vaultKind }
+    var saved by androidx.compose.runtime.saveable.rememberSaveable(workspace.saved.place.id, message.id, prompt.requestId.content) {
+        mutableStateOf(false)
+    }
+    if (vault != null) androidx.lifecycle.compose.LifecycleStartEffect(inputs) {
+        onStopOrDispose { inputs.clear() }
+    }
     val online = state.link is Link.Online
-    val canEdit = bot != null && prompt.canAnswer && online && !pending && !sent
+    val canEdit = bot != null && prompt.canAnswer && online && !pending && !sent && !saved
     val actionField = prompt.fields.firstOrNull { it.id == "action" && it.options.isNotEmpty() }
     val otherFields = prompt.fields.filter { it !== actionField }
     fun answersWith(action: String?): Map<String, List<String>> {
@@ -45,17 +59,37 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
     }
     val vaultValues = inputs.mapValues { it.value.firstOrNull().orEmpty() }
         .filterKeys { id -> prompt.fields.any { it.id == id } }
+    val validation = vault?.error(vaultValues)
+    fun skip() {
+        if (bot == null || pending) return
+        inputs.clear()
+        pending = true
+        workspace.skipVaultRequest(bot, message) {
+            pending = false
+            sent = it
+            failed = !it
+        }
+    }
     fun canSubmit(action: String?) = canEdit && if (prompt.vaultKind != null)
-        prompt.fields.filter { it.required }.all { !vaultValues[it.id].isNullOrBlank() }
+        validation == null && android.os.Build.VERSION.SDK_INT >= 30
         else prompt.answer(answersWith(action)) != null
     fun submit(action: String? = null) {
         if (!canSubmit(action)) return
         pending = true
         failed = false
         if (prompt.vaultKind != null) {
-            workspace.saveVaultItem(prompt.vaultKind, vaultValues) { accepted ->
-                pending = false; sent = accepted; failed = !accepted
-                if (accepted) inputs.clear()
+            scope.launch {
+                if (android.os.Build.VERSION.SDK_INT < 30 || !authenticate(context, "Save to host vault")) {
+                    pending = false
+                    failed = true
+                    return@launch
+                }
+                workspace.saveVaultItem(checkNotNull(bot), message, prompt.vaultKind, vaultValues) { accepted ->
+                    pending = false
+                    saved = accepted
+                    failed = !accepted
+                    if (accepted) inputs.clear()
+                }
             }
             return
         }
@@ -107,7 +141,7 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
             if (surface != null) A2uiCard(surface, canSubmit(null)) { submit() }
             // Body/detail first (markdown), then choice fields, then action buttons.
             for (field in listOfNotNull(actionField) + otherFields) key(field.id) {
-                if (field !== actionField && field.title.isNotBlank() && field.title != prompt.title) {
+                if (!field.allowText && field !== actionField && field.title.isNotBlank() && field.title != prompt.title) {
                     Text(field.title, style = MaterialTheme.typography.labelLarge)
                 }
                 if (field.body.isNotBlank() && field.body != field.title && field.body != prompt.title) {
@@ -121,7 +155,7 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                 Text("Edited draft ready", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
             for (field in otherFields) key("input:${field.id}") {
-                if (prompt.canAnswer && !sent) {
+                if (prompt.canAnswer && !sent && !saved) {
                     val selected = inputs[field.id].orEmpty()
                     if (field.options.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (option in field.options) FilterChip(
@@ -138,25 +172,85 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                             label = { Text(option) },
                         )
                     }
-                    if (field.allowText) OutlinedTextField(
+                    val value = selected.firstOrNull().orEmpty()
+                    val min = field.min
+                    val max = field.max
+                    if (field.allowText && field.kind == "date") {
+                        OutlinedButton({
+                            val date = runCatching { java.time.LocalDate.parse(value) }.getOrElse { java.time.LocalDate.now() }
+                            android.app.DatePickerDialog(context, { _, year, month, day ->
+                                inputs[field.id] = listOf(java.time.LocalDate.of(year, month + 1, day).toString())
+                            }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+                        }, enabled = canEdit) { Text(field.title + " · " + value.ifBlank { "Choose date" }) }
+                    } else if (field.allowText && field.kind == "slider" && min != null && max != null &&
+                        min in -1000000..1000000 && max in (min + 1)..1000000) {
+                        Text("${field.title} · ${value.ifBlank { "Choose a value" }}")
+                        Slider(value.toFloatOrNull() ?: min.toFloat(), {
+                            inputs[field.id] = listOf(kotlin.math.round(it).toInt().toString())
+                        }, enabled = canEdit, valueRange = min.toFloat()..max.toFloat())
+                    } else if (field.allowText && field.kind in setOf("toggle", "boolean", "checkbox")) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(field.title, Modifier.weight(1f))
+                            Switch(selected.firstOrNull() == "true", { inputs[field.id] = listOf(it.toString()) }, enabled = canEdit)
+                        }
+                    } else if (field.allowText) OutlinedTextField(
                         value = selected.firstOrNull()?.takeUnless { it in field.options }.orEmpty(),
                         onValueChange = { if (it.isBlank()) inputs.remove(field.id) else inputs[field.id] = listOf(it) },
-                        label = { Text(if (field.options.isEmpty()) field.title.ifBlank { "Answer" } else "Other") },
-                        enabled = canEdit, modifier = Modifier.fillMaxWidth(), maxLines = if (field.secret) 1 else 4,
+                        label = { Text(if (field.options.isEmpty()) field.title.ifBlank { "Answer" } + if (field.required) " *" else "" else "Other") },
+                        enabled = canEdit, modifier = Modifier.fillMaxWidth(), singleLine = field.secret || vault != null,
+                        isError = value.isNotBlank() && !field.valid(value),
+                        maxLines = if (field.secret) 1 else 4,
                         visualTransformation = if (field.secret) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = if (field.secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = vault == null, keyboardType = when {
+                            field.id == "number" && field.secret -> KeyboardType.NumberPassword
+                            field.secret -> KeyboardType.Password
+                            field.id == "email" || field.kind == "email" -> KeyboardType.Email
+                            field.id == "phone" || field.kind == "phone" -> KeyboardType.Phone
+                            field.id == "website" || field.kind == "url" -> KeyboardType.Uri
+                            field.kind == "number" -> KeyboardType.Decimal
+                            else -> KeyboardType.Text
+                        }),
                     )
                 }
             }
             when {
                 pending -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                sent || prompt.status == "answered" -> Text(if (prompt.vaultKind != null) "Saved in the host vault" else "Answered")
+                saved || prompt.status == "answered" -> {
+                    Text(if (vault != null) "Saved in the host vault" else "Answered")
+                    if (saved && !sent && prompt.canAnswer) {
+                        Text("The host can only close this request as skipped. Your vault entry stays saved.")
+                        if (failed) Text("Couldn’t close the request.", color = MaterialTheme.colorScheme.error)
+                        TextButton({ skip() }, enabled = online) { Text("Close request and resume") }
+                    }
+                }
+                sent -> Text(if (vault == null) "Answered" else "Request skipped")
                 prompt.status == "expired" -> Text("This request expired")
                 prompt.status == "closed" -> Text("This request closed")
                 !online -> Text("Reconnect to respond")
-                !prompt.canAnswer || bot == null -> Text(if (prompt.fields.any { it.secret }) "Complete this protected request on the host. Nothing was sent in chat." else "This request needs an active turn and supported controls")
+                !prompt.canAnswer || bot == null -> Text(if (prompt.fields.any { it.secret }) "No compatible private form is available for this request." else "This request needs an active turn and supported controls")
                 else -> {
-                    if (failed) Text("Couldn’t send your response. Try again.", color = MaterialTheme.colorScheme.error)
+                    if (vault != null) {
+                        Text("Save to the server vault. Requires administrator access and a strong biometric on Android 11 or later.")
+                        if (validation != null) Text(validation, color = MaterialTheme.colorScheme.error)
+                        Row {
+                            TextButton({ skip() }, enabled = canEdit) { Text("Cancel request") }
+                            if (vault == VaultForm.LOGIN || vault == VaultForm.CARD) TextButton({
+                                scope.launch {
+                                    if (android.os.Build.VERSION.SDK_INT >= 30 && authenticate(context, "Fill from phone")) {
+                                        val key = "${workspace.saved.place.id}:${vault.name}"
+                                        val values = try { Vault(context.applicationContext).autofill(key) }
+                                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                        catch (_: Exception) { null }
+                                        if (values != null && vault.error(values) == null) {
+                                            inputs.clear()
+                                            values.forEach { (id, value) -> inputs[id] = listOf(value) }
+                                        } else failed = true
+                                    }
+                                }
+                            }, enabled = canEdit) { Text("Fill from phone") }
+                        }
+                    }
+                    if (failed) Text(if (vault != null) "Couldn’t confirm the vault operation. Check the vault before retrying." else "Couldn’t send your response. Try again.", color = MaterialTheme.colorScheme.error)
                     if (actionField != null) {
                         if (prompt.holdMs > 0) Text("Press and hold the first action to confirm",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

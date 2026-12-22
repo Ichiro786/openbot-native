@@ -60,11 +60,24 @@ internal fun browserEdit(before: String, after: String): List<JsonObject> = buil
 
 internal fun JsonObject.browserOwner() = text("agentId") ?: text("botId")
 
+internal fun JsonObject.takeoverTab(bot: String, now: Long = System.currentTimeMillis()): String? {
+    val id = this["requestId"] as? JsonPrimitive ?: return null
+    if (browserOwner() != bot || id.contentOrNull.isNullOrBlank() || !id.isString && id.longOrNull == null) return null
+    if ("expiresAt" in this && text("expiresAt").millis() <= now) return null
+    return text("tabId")?.takeIf { it.isNotBlank() }
+}
+
 internal fun IntegrationSession.browserSnapshot(snapshot: JsonObject) {
     val incoming = snapshot.objects("pendingBrowserTakeovers")
     browserRequests.update { previous ->
-        if (snapshot["attentionComplete"] == JsonPrimitive(false)) (incoming + previous).distinctBy { it["requestId"] }
-        else incoming
+        if (snapshot["attentionComplete"] != JsonPrimitive(false)) incoming
+        else {
+            val active = snapshot.objects("activeTurns").mapNotNull { it.text("turnId") }.toSet()
+            val retained = previous.filter { request ->
+                "activeTurns" !in snapshot || request.text("turnId")?.let { it in active } != false
+            }
+            (incoming + retained).distinctBy { it["requestId"] }
+        }
     }
 }
 
@@ -101,8 +114,11 @@ internal suspend fun IntegrationSession.browserControl(tab: String, take: Boolea
     if ((tab in held) != take) malformed()
 }
 
-internal suspend fun IntegrationSession.completeBrowserRequest(bot: String, tab: String) {
-    val request = browserRequests.value.firstOrNull { it.browserOwner() == bot && it.text("tabId") == tab } ?: return
+internal fun IntegrationSession.takeover(bot: String, tab: String, requestId: JsonPrimitive) =
+    browserRequests.value.firstOrNull { it["requestId"] == requestId && it.takeoverTab(bot) == tab }
+
+internal suspend fun IntegrationSession.completeBrowserRequest(bot: String, tab: String, requestId: JsonPrimitive) {
+    val request = takeover(bot, tab, requestId) ?: return
     val id = request["requestId"] as? JsonPrimitive ?: malformed()
     if (!id.isString && id.longOrNull == null) malformed()
     call(Route("POST", "/v1/browser-takeovers/respond"), buildJsonObject {

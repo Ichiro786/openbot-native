@@ -6,6 +6,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithContentDescription
+import bot.openbot.nativeapp.ui.home.HomePages
+import bot.openbot.nativeapp.ui.home.PageTitle
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import bot.openbot.nativeapp.data.Appearance
@@ -22,6 +28,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class OpenBotProvidersUiTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun titleIgnoresTapAndUnarmedSwipe() {
+        var selected = 0
+        val pages = HomePages(0) { selected = it }
+        rule.setContent { DuskTheme(Appearance()) { PageTitle(pages, 0) } }
+        val title = rule.onNodeWithText("Your bots")
+        title.performTouchInput { click() }
+        title.performTouchInput { swipeUp() }
+        rule.runOnIdle { assertEquals(0, selected) }
+    }
 
     @Test fun hostProviderOpensItsDetails() {
         val session = IntegrationSession(OpenBotRpc { _, payload, _ ->
@@ -49,6 +65,7 @@ class OpenBotProvidersUiTest {
                 "/v1/agents" -> """[{"id":"a","name":"Ada","provider":"claude","model":"one"}]"""
                 "/v1/agents/models" -> """[{"provider":"claude","id":"one"},{"provider":"claude","id":"two"},
                     {"provider":"claude","id":"old","listing":"kept"}]"""
+                "/v1/agent-fast-mode/models" -> """{"models":[]}"""
                 "/v1/agent-pending-runtime/update" -> {
                     request = payload.jsonObject["body"]?.jsonObject
                     "{}"
@@ -59,6 +76,9 @@ class OpenBotProvidersUiTest {
         })
         rule.setContent { DuskTheme(Appearance()) { OpenBotModelSheet(session, 0L, "a", {}, null) } }
         rule.onNodeWithTag("model.pick.old").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Favourite two").performClick()
+        rule.onNodeWithText("Favourites").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Remove two from favourites").performClick()
         rule.onNodeWithTag("model.pick.two").performClick()
         rule.onNodeWithTag("model.confirm").performClick()
         rule.runOnIdle {

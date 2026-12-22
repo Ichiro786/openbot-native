@@ -31,7 +31,7 @@ import kotlinx.coroutines.*
 import kotlin.coroutines.resume
 
 @androidx.annotation.RequiresApi(30)
-private suspend fun authenticate(context: android.content.Context, action: String) =
+internal suspend fun authenticate(context: android.content.Context, action: String) =
     suspendCancellableCoroutine { result ->
         val signal = CancellationSignal()
         result.invokeOnCancellation { signal.cancel() }
