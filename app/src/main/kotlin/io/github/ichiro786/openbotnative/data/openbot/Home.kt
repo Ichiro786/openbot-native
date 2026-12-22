@@ -86,7 +86,8 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
             val id = request["requestId"] as? JsonPrimitive ?: continue
             if (id in seenPrompts || active == null || request.text("turnId") != active) continue
             val prompt = JsonObject(request + ("resolution" to JsonNull))
-            TeamPrompt.project(prompt, null, true)?.let {
+            // Runtime snapshots omit the UI block's action constraints and full preview.
+            TeamPrompt.project(prompt, null, false)?.let {
                 add(promptRow("prompt:${request.text("turnId")}:${id.content}", request.text("turnId"), 0, it))
             }
         }

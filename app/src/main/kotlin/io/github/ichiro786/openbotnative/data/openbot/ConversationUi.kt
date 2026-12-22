@@ -73,6 +73,10 @@ internal class TeamPrompt private constructor(
         private val statuses = setOf("pending", "answered", "expired", "closed")
         private val types = setOf("confirm", "quick_replies", "choice", "form")
 
+        private fun JsonObject?.labels() = (this?.get("options") as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+        }
+
         fun project(prompt: JsonObject, block: JsonObject?, active: Boolean): JsonObject? {
             val request = (prompt["requestId"] as? JsonPrimitive)?.takeUnless { it == JsonNull }
                 ?.takeIf {
@@ -85,15 +89,22 @@ internal class TeamPrompt private constructor(
                 return null
             val spec = (block?.get("spec") as? JsonObject).takeIf { block?.get("version") == JsonPrimitive(1) }
             val type = spec?.text("type")
+            val protectedField = questions.any {
+                it["isSecret"] == JsonPrimitive(true) && it.text("id") in setOf("key", "health", "location")
+            }
+            val missingConfirm = block == null && questions.any { it.text("id") == "action" }
             val status = when {
                 (prompt["resolution"] as? JsonObject)?.text("status") == "answered" -> "answered"
                 (prompt["resolution"] as? JsonObject)?.text("status") == "expired" -> "expired"
                 prompt["resolution"] != JsonNull -> "closed"
                 else -> (block?.get("state") as? JsonObject)?.text("status")?.takeIf { it in statuses } ?: "pending"
             }
-            val supported = block == null || type in types && listOf("vault", "apiKey", "location", "health").none { it in block } &&
+            val supported = !protectedField && !missingConfirm && (block == null ||
+                type in types && listOf("vault", "apiKey", "location", "health").none { it in block } &&
                 spec?.containsKey("confirmHold") != true && spec?.get("danger") != JsonPrimitive(true) &&
-                spec.objects("actions").none { it.text("id") == "edit_preview" || it["confirm"] == JsonPrimitive(true) }
+                spec.objects("actions").none {
+                    it.text("id") == "edit_preview" || it.text("style") == "danger" || it["confirm"] == JsonPrimitive(true)
+                })
             return buildJsonObject {
                 put("kind", TEAM_PROMPT)
                 put("requestId", request)
@@ -105,19 +116,31 @@ internal class TeamPrompt private constructor(
                     for (question in questions) {
                         val id = question.text("id").orEmpty()
                         val field = spec.objects("fields").firstOrNull { it.text("id") == id }
+                        val menu = spec.objects("fields").firstOrNull { it.text("select") == id }
                         val choice = type == "choice" && id == "choice"
                         val quickReply = type == "quick_replies" && id == "reply"
+                        val confirmAction = type == "confirm" && id == "action"
                         val multiple = choice && spec?.get("multiple") == JsonPrimitive(true)
                         val stockOptions = question.objects("options").mapNotNull { it.text("label") }
                         val options = when {
                             choice || quickReply -> spec.objects("options").mapNotNull { it.text("label") }
+                            confirmAction -> spec.objects("actions").mapNotNull { it.text("label") }
+                            menu != null -> menu.labels()
+                            field?.text("kind") in setOf("select", "segmented") -> field.labels()
                             else -> stockOptions
-                        }.filter { it.length in 1..120 }.distinct().take(32)
+                        }.filter { it.length in 1..120 }.distinct().take(50)
+                        val body = if (confirmAction) {
+                            val descriptions = spec.objects("fields").mapNotNull { detail ->
+                                val label = detail.text("label") ?: return@mapNotNull null
+                                detail.text("value")?.let { "$label: ${it.take(8_000)}" }
+                            }
+                            (descriptions + listOfNotNull(spec?.text("preview")?.take(8_000))).joinToString("\n\n")
+                        } else question.text("question")?.take(2_000).orEmpty()
                         val secret = question["isSecret"] == JsonPrimitive(true) || field?.get("secret") == JsonPrimitive(true)
                         addJsonObject {
                             put("id", id)
                             put("title", question.text("header")?.take(120).orEmpty())
-                            put("body", question.text("question")?.take(2_000).orEmpty())
+                            put("body", body)
                             put("detail", question.text("detail")?.take(2_000))
                             put("secret", secret)
                             put("multiple", multiple || question["multiSelect"] == JsonPrimitive(true))
@@ -125,8 +148,8 @@ internal class TeamPrompt private constructor(
                             put("required", if (type == "form") field?.get("required") == JsonPrimitive(true) else true)
                             put("allowText", when {
                                 quickReply -> spec?.get("allowText") == JsonPrimitive(true)
-                                choice -> false
-                                else -> options.isEmpty()
+                                choice || confirmAction || menu != null || field?.text("kind") in setOf("select", "segmented") -> false
+                                else -> true
                             })
                             put("options", JsonArray(options.map(::JsonPrimitive)))
                         }

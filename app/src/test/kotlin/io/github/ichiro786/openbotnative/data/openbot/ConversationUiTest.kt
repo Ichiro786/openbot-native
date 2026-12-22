@@ -18,7 +18,7 @@ class ConversationUiTest {
                 {"id":"thought","kind":"reasoning","text":"hidden trace","startedAt":"2026-12-21T09:00:00Z","endedAt":null},
                 {"id":"tool-1","kind":"tool","command":"hidden arguments","startedAt":"2026-12-21T09:00:00Z","endedAt":null},
                 {"id":"tool-2","kind":"tool","error":"hidden result","failed":true,"startedAt":"2026-12-21T09:00:00Z","endedAt":"2026-12-21T09:00:01Z"}]}"""),
-            row("response", "2", """"itemType":"final_answer","text":"Public reply","turnId":"turn"""".trim()),
+            row("response", "2", """"itemType":"final_answer","text":"Public reply","turnId":"turn""""),
         )
         val messages = project(log, active = true)
         assertEquals(listOf("activity", "activity", "text"), messages.map { it.kind })
@@ -52,6 +52,22 @@ class ConversationUiTest {
         val card = checkNotNull(TeamPrompt.project(prompt, null, true))
         assertFalse(card.toString().contains("hidden answer"))
         assertNull(TeamPrompt.from(card)?.answer(mapOf("key" to listOf("abc"))))
+        val pending = JsonObject(prompt + ("resolution" to JsonNull))
+        val strippedBlock = json("""{"version":1,"spec":{"type":"form","title":"API key",
+            "fields":[{"id":"key","kind":"text","secret":true,"required":true}]},"state":{"status":"pending"}}""")
+        assertFalse(checkNotNull(TeamPrompt.from(TeamPrompt.project(pending, strippedBlock, true))).canAnswer)
+    }
+
+    @Test fun formSelectUsesStructuredOptionsBeyondTheWireFallbackAndRejectsFreeText() {
+        val prompt = json("""{"requestId":"request","resolution":null,"questions":[
+            {"id":"color","header":"Color","question":"Choose a color","isSecret":false,"options":null}]}""")
+        val block = json("""{"version":1,"spec":{"type":"form","title":"Paint","fields":[
+            {"id":"color","kind":"select","required":true,"options":["A","B","C","D","E","F"]}]},"state":{"status":"pending"}}""")
+        val card = checkNotNull(TeamPrompt.from(TeamPrompt.project(prompt, block, true)))
+        assertEquals(6, card.fields.single().options.size)
+        assertNull(card.answer(mapOf("color" to listOf("G"))))
+        assertEquals(json("""{"requestId":"request","answers":{"color":["F"]}}"""),
+            card.answer(mapOf("color" to listOf("F"))))
     }
 
     private fun row(id: String, order: String, fields: String) =
@@ -59,9 +75,11 @@ class ConversationUiTest {
 
     private fun project(rows: List<LogRow>, active: Boolean = false): List<Message> {
         val chat = ChatKey(TargetKind.AGENT, "a")
+        val event = Event(1, LogChanges(chat.logName, rows, emptyList(), "cursor", true, null, true))
+        val decoded = (SyncCodec.decode(SyncCodec.encode(event)) as Event).message as LogChanges
         return ServerState(
             collections = mapOf(SyncNames.AGENTS to mapOf("a" to Upsert("a", "1", json("""{"id":"a","name":"A"}""")))),
-            chats = mapOf(chat to LogState(rows.associateBy { it.key })),
+            chats = mapOf(chat to LogState(decoded.rows.associateBy { it.key })),
             runtime = if (active) json("""{"activeTurns":[{"botId":"a","turnId":"turn"}]}""") else null,
         ).home().bots.single().objects("messages").mapNotNull(Message::from)
     }

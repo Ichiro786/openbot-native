@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -164,7 +165,7 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
             }
         }
         LazyColumn(
-            Modifier.weight(1f).testTag("plugins.list"),
+            Modifier.weight(1f).clipToBounds().testTag("plugins.list"),
             contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         ) {
             if (query.isBlank() && category == "all") {
