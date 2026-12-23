@@ -82,6 +82,10 @@ internal fun DrawScope.effects(state: BloubState, t: Float, side: Float, alpha: 
             val y = .45f + .1f * i + .04f * beat
             line(point(.09f + .06f*sin(t*8+i), y), point(.3f, y - .04f), if (i == 1) Gold else Color.White)
         }
+        BloubState.Working -> rotate(90f*t, point(.81f, .15f)) {
+            line(point(.81f, .06f), point(.81f, .24f), Gold)
+            line(point(.72f, .15f), point(.9f, .15f), Gold)
+        }
         else -> Unit
     }
 }
