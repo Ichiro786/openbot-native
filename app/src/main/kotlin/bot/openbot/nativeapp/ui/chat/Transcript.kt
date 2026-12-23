@@ -777,7 +777,7 @@ fun Bubble(
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
         if (speaker != null && !mine) Row(Modifier.padding(start = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            PixelSprite(speaker.second, BotColors.of(speaker.third), Modifier.size(16.dp))
+            PixelSprite(speaker.second, BotColors.of(speaker.third), Modifier.size(16.dp), static = true)
             Spacer(Modifier.width(6.dp))
             Text(speaker.first, style = MaterialTheme.typography.labelMedium, color = BotColors.of(speaker.third))
         }
@@ -933,7 +933,7 @@ fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> U
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             if (shown.isBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                PixelSprite(body, BotColors.of(color), Modifier.size(20.dp), Mood.Thinking)
+                PixelSprite(body, BotColors.of(color), Modifier.size(20.dp), Mood.Thinking, smooth = true)
                 Spacer(Modifier.width(10.dp))
                 TypingDots(theme.onBotBubble)
             } else MarkdownText(shown, theme.onBotBubble, cursor = true)

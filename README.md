@@ -4,7 +4,7 @@ A native Android client for [OpenBot](https://openbot.run), built with Kotlin,
 Jetpack Compose and Material 3 Expressive.
 
 > **Beta.** OpenBot Native is under active development and currently ships as
-> release candidates (`1.3.0-rc16`). It works against a live OpenBot host, but
+> release candidates (`1.3.0-rc17`). It works against a live OpenBot host, but
 > it is not yet a stable release: expect rough edges, changing behaviour
 > between builds, and features that still need on-device verification. Do not
 > rely on it as your only client yet.
@@ -98,6 +98,10 @@ Issues and pull requests are welcome. Please read
 [CONTRIBUTING.md](CONTRIBUTING.md) first — in particular, new screens must be
 Material 3 Expressive, existing gestures/animations must be preserved, and
 connector or card changes need a live-host check, not just green CI.
+
+## Avatar credits
+
+The native Canvas renderer uses [Bloub](https://github.com/meowsora/bloub) shapes, expressions and character references by Jérémy Perret and MeowSora under the [MIT license](app/src/main/assets/licenses/Bloub-MIT). The procedural strands are inspired by the Bloub plush playground. The upstream repository contains WebP plush artwork and does not include the WebGL fur demo.
 
 ## License
 

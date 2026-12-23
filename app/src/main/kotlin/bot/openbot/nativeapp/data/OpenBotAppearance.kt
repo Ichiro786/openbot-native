@@ -88,7 +88,7 @@ data class AgentAvatar(val seed: String, val hue: Int? = null, val color: String
         private val seeded = listOf("cercle", "galet", "squircle", "capsule", "triangle", "hexagone",
             "nuage", "goutte", "carre", "losange", "pentagone")
         private val replacements = seeded - "goutte"
-        private val named = mapOf("fantome" to "squircle", "meduse" to "galet", "poulpe" to "nuage")
+        private val named = mapOf("fantome" to "squircle", "meduse" to "galet", "poulpe" to "nuage", "goutte" to "galet")
         val shapes = replacements + named.keys
         val expressions = listOf("neutre", "attentif", "surpris", "excite", "heureux", "hilare", "colere", "triste",
             "effraye", "mefiant", "confus", "curieux", "fier", "timide", "blase", "somnolent")
@@ -103,9 +103,9 @@ data class AgentAvatar(val seed: String, val hue: Int? = null, val color: String
         val validColor = Regex("#[0-9a-f]{6}")
         val validSeed = Regex("[a-z0-9:-]{1,128}")
         fun fromBody(body: String?) = body?.takeIf { it.startsWith("bloub:") }?.drop(6)?.let { AgentAvatar(it) }
-        private val suffix = Regex("(?::(?:fantome|meduse|poulpe))?:(?:face|flat):[0-9]+$")
-        private val trailingShape = Regex("(?::(?:fantome|meduse|poulpe))+$")
-        private val namedSuffix = Regex(":(fantome|meduse|poulpe):(?:face|flat):[0-9]+$")
+        private val suffix = Regex("(?::(?:fantome|meduse|poulpe|goutte))?:(?:face|flat):[0-9]+$")
+        private val trailingShape = Regex("(?::(?:fantome|meduse|poulpe|goutte))+$")
+        private val namedSuffix = Regex(":(fantome|meduse|poulpe|goutte):(?:face|flat):[0-9]+$")
         private val flatSuffix = Regex(":flat:[0-9]+$")
     }
 }

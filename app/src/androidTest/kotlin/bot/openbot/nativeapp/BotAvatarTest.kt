@@ -12,6 +12,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import bot.openbot.nativeapp.data.AgentAvatar
 import bot.openbot.nativeapp.ui.avatar.Avatars
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
+import bot.openbot.nativeapp.ui.avatar.furKey
+import bot.openbot.nativeapp.ui.avatar.generateFur
 import bot.openbot.nativeapp.ui.profile.hsv
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
@@ -29,17 +31,28 @@ class BotAvatarTest {
                 BotAvatar("Scout", "kit", "blue", 56.dp)
             }
         }
-        val pixels = compose.onNodeWithContentDescription("Scout")
+        val slot = compose.onNodeWithContentDescription("Scout")
             .assertWidthIsEqualTo(56.dp).assertHeightIsEqualTo(56.dp)
-            .captureToImage().toPixelMap()
-        // Sample the forehead inside the 66% art slot, away from edges and eyes.
-        val shades = mutableSetOf<Float>()
-        for (y in pixels.height / 4 until pixels.height / 3) {
-            for (x in pixels.width * 2 / 5 until pixels.width * 3 / 5) {
-                shades += pixels[x, y].green
+        // A cold cache draws the base path while the worker adds strands.
+        compose.waitUntil(timeoutMillis = 5_000) {
+            val pixels = slot.captureToImage().toPixelMap()
+            val shades = mutableSetOf<Float>()
+            for (y in pixels.height / 4 until pixels.height / 3) {
+                for (x in pixels.width * 2 / 5 until pixels.width * 3 / 5) {
+                    shades += pixels[x, y].green
+                }
             }
+            shades.size > 4
         }
-        assertTrue("Expected fur shading", shades.size > 4)
+    }
+
+    @Test fun regeneratingAnEvictedBodyReproducesItsPixels() {
+        val path = android.graphics.Path().apply { addCircle(0f, 0f, 100f, android.graphics.Path.Direction.CW) }
+        val key = furKey("cercle", 0xff2084a8.toInt(), 80)
+        val first = generateFur(key, path)
+        assertTrue(first.sameAs(generateFur(key, path)))
+        assertEquals(0, first.getPixel(0, 0))
+        assertTrue(first.getPixel(64, 64) != 0)
     }
 
     @Test fun bloubStillChangesWithShapeEyesStyleAndColour() {

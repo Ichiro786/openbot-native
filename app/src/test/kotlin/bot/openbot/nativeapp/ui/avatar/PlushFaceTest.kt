@@ -5,13 +5,13 @@ import org.junit.Test
 
 class PlushFaceTest {
     @Test fun everyMoodSelectsItsPlushExpression() {
-        assertEquals(PlushFace.Idle, Mood.Idle.face)
-        assertEquals(PlushFace.Wide, Mood.Listening.face)
-        assertEquals(PlushFace.Wink, Mood.Thinking.face)
-        assertEquals(PlushFace.Wide, Mood.Working.face)
-        assertEquals(PlushFace.Wide, Mood.Waiting.face)
-        assertEquals(PlushFace.Happy, Mood.Happy.face)
-        assertEquals(PlushFace.Wide, Mood.Error.face)
-        assertEquals(PlushFace.Idle, Mood.Sleeping.face)
+        assertEquals(BloubState.Idle, Mood.Idle.state)
+        assertEquals(BloubState.Listening, Mood.Listening.state)
+        assertEquals(BloubState.Thinking, Mood.Thinking.state)
+        assertEquals(BloubState.Working, Mood.Working.state)
+        assertEquals(BloubState.Waiting, Mood.Waiting.state)
+        assertEquals(BloubState.Happy, Mood.Happy.state)
+        assertEquals(BloubState.Failed, Mood.Error.state)
+        assertEquals(BloubState.Sleep, Mood.Sleeping.state)
     }
 }

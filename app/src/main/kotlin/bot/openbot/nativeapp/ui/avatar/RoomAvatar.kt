@@ -57,11 +57,10 @@ fun RoomAvatar(members: List<Bot>, size: Dp, modifier: Modifier = Modifier, name
                 if (more > 0) Text("+$more", color = tint, fontWeight = FontWeight.Bold, fontSize = (size.value / 5f).sp)
                 else PixelSprite(bot?.body, tint, Modifier.fillMaxSize(
                     when {
-                        bot?.body?.startsWith("bloub:") != true -> .66f
                         shown.size > 1 -> .80f
                         else -> BloubTileFill
                     },
-                ))
+                ), identity = bot?.id)
             }
         }
         when (shown.size) {

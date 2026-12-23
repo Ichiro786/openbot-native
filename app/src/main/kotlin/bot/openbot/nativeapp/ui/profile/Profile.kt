@@ -196,7 +196,7 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
                 val team by ws.integrations.collectAsStateWithLifecycle()
                 androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides team) {
                     TeamFace(bot, Modifier.size(176.dp)) {
-                        PixelSprite(bot.body, tint, Modifier.size(104.dp), bot.mood(state), eyes = Color.White)
+                        PixelSprite(bot.body, tint, Modifier.size(104.dp), bot.mood(state), eyes = Color.White, smooth = true, identity = bot.id)
                     }
                 }
             }

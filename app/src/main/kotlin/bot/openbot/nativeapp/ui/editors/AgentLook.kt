@@ -33,11 +33,37 @@ import io.github.ichiro786.openbotnative.data.openbot.ModelChoice
 import bot.openbot.nativeapp.ui.common.SettingsSkeleton
 import kotlinx.coroutines.CancellationException
 
+// Catalogue shape and ink, paired with the closest seed-compatible expression.
+internal data class CharacterPreset(val shape: String, val eyes: String, val ink: String) {
+    fun applyTo(avatar: AgentAvatar, exact: Boolean): AgentAvatar {
+        val look = avatar.withFace(shape, eyes, flat = false).custom(ink)
+        return if (exact) look else look.copy(color = null)
+    }
+}
+
+internal val characters = mapOf(
+    "Nexo" to CharacterPreset("squircle", "fier", "#e45206"),
+    "Vita" to CharacterPreset("hexagone", "confus", "#22c377"),
+    "Cloe" to CharacterPreset("triangle", "colere", "#df2986"),
+    "Malu" to CharacterPreset("cercle", "curieux", "#9a55ef"),
+    "Yoshi" to CharacterPreset("capsule", "heureux", "#e94741"),
+    "Fred" to CharacterPreset("hexagone", "surpris", "#efb428"),
+)
+
 @Composable
 internal fun AgentLook(avatar: AgentAvatar, exactColors: Boolean, showPreview: Boolean = true, select: (AgentAvatar) -> Unit) {
     var wheel by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     if (showPreview) AgentHero(avatar)
+    LookCard("Characters") {
+        val selected = characters.entries.firstOrNull { (_, preset) ->
+            !avatar.flat && avatar.shape == preset.shape && avatar.expression == preset.eyes &&
+                avatar.hex == preset.applyTo(avatar, exactColors).hex
+        }?.key
+        FaceOptions(characters.keys.toList(), selected, avatar, select, exactColors) {
+            characters.getValue(it).applyTo(avatar, exactColors)
+        }
+    }
     LookCard("Shape") {
         FaceOptions(AgentAvatar.shapes, avatar.shape, avatar, select) { avatar.withFace(it, avatar.expression) }
     }
@@ -124,7 +150,7 @@ internal fun AgentHero(avatar: AgentAvatar) {
             .padding(vertical = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
-        BotAvatar("${avatar.shape}, ${avatar.expression}, ${avatar.hex}", avatar.body, avatar.hex, 156.dp)
+        BotAvatar("${avatar.shape}, ${avatar.expression}, ${avatar.hex}", avatar.body, avatar.hex, 156.dp, identity = "editor")
     }
 }
 
@@ -144,13 +170,13 @@ internal fun LookCard(title: String, content: @Composable ColumnScope.() -> Unit
 }
 
 @Composable
-private fun FaceOptions(options: List<String>, current: String, avatar: AgentAvatar,
-    select: (AgentAvatar) -> Unit, face: (String) -> AgentAvatar) {
+private fun FaceOptions(options: List<String>, current: String?, avatar: AgentAvatar,
+    select: (AgentAvatar) -> Unit, exactColors: Boolean = false, face: (String) -> AgentAvatar) {
     LazyRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(end = 8.dp)) {
         items(options, key = { it }) { id ->
             val selected = id == current
-            val option = remember(avatar.seed, id) { face(id) }.copy(color = avatar.color, hue = avatar.hue)
+            val option = remember(avatar, id, exactColors) { face(id) }
             Surface(
                 modifier = Modifier.widthIn(min = 88.dp).selectable(selected, role = Role.RadioButton, onClick = { select(option) }),
                 color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
@@ -158,7 +184,7 @@ private fun FaceOptions(options: List<String>, current: String, avatar: AgentAva
                 border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             ) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    BotAvatar(id, option.body, option.hex, 62.dp, Modifier.clearAndSetSemantics {})
+                    BotAvatar(id, option.body, option.hex, 62.dp, Modifier.clearAndSetSemantics {}, static = true)
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
