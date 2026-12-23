@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -96,10 +97,12 @@ internal fun connectorSummaries(page: AppPage): Map<String,ConnectorSummary> {
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { }
                 }
-                rows[id] = try { connectorSummary(peer.connectorStatus(id), id, bots) }
+                try {
+                    peer.pollConnector(id) { rows[id] = connectorSummary(it, id, bots) }
+                }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
-                    if (e is RpcFailure.Http && e.status == 403) ConnectorSummary("Admin access required", false)
+                    rows[id] = if (e is RpcFailure.Http && e.status == 403) ConnectorSummary("Admin access required", false)
                     else rows[id] ?: ConnectorSummary("Status unavailable", false)
                 }
             }
@@ -206,7 +209,7 @@ private fun ConnectorStatusCard(message: String, error: Boolean = false, content
 @Composable
 internal fun OpenBotChatApps(page: AppPage, target: String) {
     val bot = target.takeUnless { it.startsWith("connector:") }
-    var id by remember(target) { mutableStateOf(if (bot == null) target.removePrefix("connector:") else "telegram") }
+    var id by rememberSaveable(target) { mutableStateOf(if (bot == null) target.removePrefix("connector:") else "telegram") }
     if (id !in connectorLabels) return Empty("Connector unavailable", "Choose a connector in settings.")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp).testTag("chatApps"),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -224,7 +227,7 @@ internal fun OpenBotChatApps(page: AppPage, target: String) {
         }
         key(id) {
             val platform = id
-            AppData(page, { connectorStatus(platform) }) { status ->
+            AppData(page, { connectorStatus(platform) }, observe = { update -> pollConnector(platform, update) }) { status ->
                 if (page.peer.offline) {
                     SettingRow(connectorSummary(status, platform).label, "Connect to the server to manage this account")
                 } else when (platform) {
@@ -276,15 +279,6 @@ private fun GitHubAccount(page: AppPage, status: JsonObject) {
     }
 
     if (state == "pending") {
-        var resumeTick by remember { mutableIntStateOf(0) }
-        LifecycleResumeEffect(Unit) {
-            resumeTick++
-            onPauseOrDispose {}
-        }
-        LaunchedEffect(page.revision, resumeTick) {
-            if (resumeTick > 0) delay(300) else delay(2500)
-            page.revision++
-        }
         val userCode = status.text("userCode")
         val verifyUrl = platformPage("github", status.text("verificationUri"))
         Surface(
@@ -398,7 +392,6 @@ private fun PasswordManager(page: AppPage, id: String, status: JsonObject) {
         ConnectorStatusCard("Connecting to ${connectorLabels[id]}…") {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        LaunchedEffect(page.revision) { delay(2500); page.revision++ }
     }
     if (state != "disconnected") {
         if (id == "onepassword" && state == "connected") {
@@ -466,7 +459,7 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
     val whatsapp = id == "whatsapp"
     val agent = id == "whatsapp-agent"
     val browser = connectorBrowser()
-    val vm = viewModel<MessagingReturnViewModel>()
+    val vm = viewModel<MessagingReturnViewModel>(key = "${page.ws.saved.place.id}:$id")
     val scopeKey = "${page.ws.saved.place.id}:$id"
     SideEffect { vm.bind(scopeKey) }
     val arrivedReturn by pendingMessagingReturn.asStateFlow().collectAsState()
@@ -486,33 +479,27 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
             vm.error = "No pending ${connectorLabels[id]} sign-in was active. Tap Connect to start again."
             return@LaunchedEffect
         }
-        val grant = messagingGrant(id, pending, address)
-        consumeMessagingReturn(address)
-        if (grant == null) {
-            vm.error = "That ${connectorLabels[id]} authorization didn’t match this sign-in attempt. Tap Connect to try again."
-            return@LaunchedEffect
-        }
+        // Both the nonce and incoming URL key this effect. Keep them until the RPC finishes.
         vm.completing = true
-        vm.nonce = null
         vm.error = null
         try {
-            val result = page.peer.connector(id, "complete", buildJsonObject {
-                put("nonce", pending)
-                put("grant", grant)
-            })
-            if (!result.flag("accepted")) {
+            if (!page.peer.completeMessaging(id, pending, address)) {
                 vm.error = "The server declined this ${connectorLabels[id]} connection."
-            } else {
-                page.peer.notifyChanged()
-                page.revision++
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            consumeMessagingReturn(address)
+            vm.error = "That return belongs to another sign-in attempt. Finish the latest one."
+            return@LaunchedEffect
         } catch (e: Exception) {
             vm.error = integrationError(e)
         } finally {
             vm.completing = false
         }
+        consumeMessagingReturn(address)
+        vm.nonce = null
+        page.revision++
     }
 
     if (id == "telegram" && vm.awaitingTelegram) {
@@ -562,6 +549,7 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
 
     val shared = id == "telegram" || whatsapp
     val sharedBot = if (shared) host.bots.find { bot -> accounts.any { it.text("orchestratorAgentId") == bot.id } } else null
+    if (id == "discord") ConnectorStatusCard("Choose a server on Discord’s authorization page. If the list is empty, switch to an account with Manage Server permission or ask a server admin to grant it.")
     if (accounts.isEmpty()) Text("No connected accounts.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     accounts.forEach { account ->
         val workspace = account.string("workspaceId")
@@ -603,7 +591,7 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
     } else if (vm.nonce != null) {
         ConnectorStatusCard("Complete authorization in ${connectorLabels[id]} in your browser, then return here.") {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            TextButton({ vm.nonce = null; vm.error = null }) { Text("Cancel pending connection") }
+            TextButton({ vm.nonce = null; vm.error = null }) { Text(if (id == "discord") "Cancel and choose another account" else "Cancel pending connection") }
         }
     } else if (id == "telegram" && vm.awaitingTelegram) {
         ConnectorStatusCard("Tap Start in Telegram (or add the bot to your group), then return here. Status checks automatically.") {
@@ -852,17 +840,6 @@ private fun ProtonPass(page: AppPage, status: JsonObject) {
     }
     val waiting = state == "signing-in"
     if (waiting) {
-        if (step != "extra-password") {
-            var resumeTick by remember { mutableIntStateOf(0) }
-            LifecycleResumeEffect(Unit) {
-                resumeTick++
-                onPauseOrDispose {}
-            }
-            LaunchedEffect(page.revision, resumeTick) {
-                delay(if (resumeTick > 0) 400 else 2500)
-                page.revision++
-            }
-        }
         if (step == "browser") {
             val signInUrl = platformPage("protonpass", status.text("signInUrl"))
             ConnectorStatusCard(

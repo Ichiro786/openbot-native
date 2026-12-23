@@ -7,7 +7,7 @@ import kotlinx.serialization.json.*
 import java.io.IOException
 
 sealed class RpcFailure(message: String) : IOException(message) {
-    class Unsupported : RpcFailure("Unsupported operation or capabilities")
+    class Unsupported(val reason: String? = null) : RpcFailure("Unsupported operation or capabilities")
     class Malformed : RpcFailure("Invalid RPC response")
     class Http(val status: Int) : RpcFailure("HTTP $status")
 }
@@ -42,7 +42,7 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
         } catch (error: ConnectionFailure) {
             // capability-session-v1.ts and src/main/team-webrtc-host-peer.ts
             when (error.rpcCode) {
-                "unsupported_operation", "capabilities_required", "client_update_required" -> throw RpcFailure.Unsupported()
+                "unsupported_operation", "capabilities_required", "client_update_required" -> throw RpcFailure.Unsupported(error.rpcCode)
                 else -> {
                     val status = error.status
                     if (error.error == ConnectionError.RPC && status != null && status in 400L..599L)

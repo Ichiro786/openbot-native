@@ -16,7 +16,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
 import bot.openbot.nativeapp.protocol.CallbackValidation
 import bot.openbot.nativeapp.protocol.hasLoopback
 import bot.openbot.nativeapp.protocol.validateCallback
@@ -59,6 +61,11 @@ private fun <T : Any> providerRead(label: String, revision: Long, session: Integ
     return value
 }
 
+internal class ProviderSignInViewModel : ViewModel() {
+    var login by mutableStateOf<ProviderLogin?>(null)
+    var relay by mutableStateOf<String?>(null)
+}
+
 private class ProviderChange(val title: String, val destructive: Boolean, val run: suspend () -> Unit)
 
 @Composable
@@ -80,13 +87,14 @@ internal fun OpenBotProviders(
     var pending by pendingLogin
     val binding = "$placeId/$id/"
     val pendingPaste = pending?.takeIf { it.startsWith(binding) }?.removePrefix(binding)
-    var login by remember(placeId, id) { mutableStateOf<ProviderLogin?>(null) }
+    val authSession = viewModel<ProviderSignInViewModel>(key = binding)
+    var login by authSession::login
+    var relay by authSession::relay
     fun started(auth: ProviderLogin?) {
         login = auth
         pending = if (auth?.paste == true) binding + auth.account.orEmpty() else null
         refresh++
     }
-    var relay by remember(session, id) { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ProviderEndpoint?>(null) }
     var choosingKey by remember { mutableStateOf(false) }
@@ -345,7 +353,6 @@ internal fun OpenBotProviders(
                 busy = busy,
                 run = ::submit,
                 close = { relay = null },
-                issue = { issue = it },
                 label = id.orEmpty().ifBlank { "provider" },
                 onRestart = if (id != null && api.relayPath(id) != null) ({ submit { relay = api.startRelay(id) } }) else null,
             ) { refresh++ }
@@ -366,7 +373,7 @@ internal fun OpenBotProviders(
             resumeTick++
             onPauseOrDispose {}
         }
-        LaunchedEffect(auth, paste, resumeTick) {
+        LaunchedEffect(auth, paste, resumeTick, session) {
             if (auth != null && !paste && !session.offline) {
                 while (true) {
                     val connected = runCatching {

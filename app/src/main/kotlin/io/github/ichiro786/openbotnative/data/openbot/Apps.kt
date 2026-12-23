@@ -127,7 +127,7 @@ internal fun mcpConfig(name: String, http: Boolean, url: String, command: String
 }
 
 private suspend fun IntegrationSession.mcp(action: String, body: JsonElement = JsonNull): JsonElement {
-    if ("mcp-servers-v1" in absent) throw RpcFailure.Unsupported()
+    if ("mcp-servers-v1" in absent) throw RpcFailure.Unsupported("mcp-servers-v1")
     return call(Route(if (action.isEmpty()) "GET" else "POST", "/v1/mcp-servers$action"), body,
         write = action in listOf("/save","/toggle","/delete"))
 }
@@ -160,6 +160,7 @@ internal suspend fun IntegrationSession.testInstalledMcp(id: String) =
     testMcp(mcpServerConfig(id) ?: malformed())
 
 internal class McpStatus(private val access: JsonObject?, val signedIn: Set<String>) {
+    fun signInLabel(id: String) = if (id in signedIn) "Connected" else "Sign in"
     fun canManage(id: String) = access == null || access.text(id) == "manage"
 }
 
@@ -172,8 +173,27 @@ internal suspend fun IntegrationSession.mcpStatus(): McpStatus {
     return McpStatus(access,signedIn)
 }
 
+private suspend fun IntegrationSession.signInAppRequest(id: String, action: String,
+    fields: JsonObjectBuilder.() -> Unit = {}): JsonObject {
+    if ("mcp-sign-in-app-v1" in absent) throw RpcFailure.Unsupported("mcp-sign-in-app-v1")
+    return call(Route("POST", "/v1/admin/mcp-servers/sign-in-app$action"), buildJsonObject {
+        put("mcpServerId", id)
+        fields()
+    }, write = action.isNotEmpty()).obj()
+}
+
+internal suspend fun IntegrationSession.signInApp(id: String) = signInAppRequest(id, "")
+internal suspend fun IntegrationSession.removeSignInApp(id: String) = signInAppRequest(id, "/remove")
+internal suspend fun IntegrationSession.saveSignInApp(id: String, client: String, secret: String, scope: String) =
+    signInAppRequest(id, "/save") {
+        require(client.isNotBlank() && client.length <= 1024 && secret.length <= 4096 && scope.length <= 2048)
+        put("clientId", client.trim())
+        put("clientSecret", secret.trim().ifEmpty { null })
+        put("scope", scope.trim())
+    }
+
 internal suspend fun IntegrationSession.signOutMcp(id: String) {
-    if ("mcp-sign-in-v1" in absent) throw RpcFailure.Unsupported()
+    if ("mcp-sign-in-v1" in absent) throw RpcFailure.Unsupported("mcp-sign-in-v1")
     call(Route("POST","/v1/admin/mcp-servers/sign-out"),buildJsonObject { put("mcpServerId",id) },write = true).rows()
 }
 
@@ -187,6 +207,15 @@ internal class McpTestFailure : Exception()
 
 internal suspend fun IntegrationSession.installMcp(config: JsonObject, signedIn: Boolean = false) {
     if (!signedIn) testMcp(config)
+    saveMcp(config)
+}
+
+internal suspend fun IntegrationSession.saveForSignIn(config: JsonObject) {
+    require(config.text("transport") == "http" && config.text("id") == "" && config.rows("headers").isEmpty())
+    saveMcp(JsonObject(config + ("enabled" to JsonPrimitive(false))))
+}
+
+private suspend fun IntegrationSession.saveMcp(config: JsonObject) {
     val saved = mcp("/save", buildJsonObject { put("config", config) }).servers()
     if (saved.none { it["name"] == config["name"] && it["transport"] == config["transport"] && it["url"] == config["url"] }) malformed()
 }
@@ -234,10 +263,16 @@ private val RELAY_BARE_LOOPBACK = Regex("""^(?:localhost|127\.0\.0\.1|\[::1])(?:
 
 internal fun validateRelayResponse(authorizeUrl: String?, address: String, state: String?): CallbackValidation {
     if (authorizeUrl != null) {
-        val checked = validateCallback(authorizeUrl, address, requireState = !state.isNullOrBlank())
+        // The hosted app endpoint forwards its query to the registered Android deep link.
+        val hosted = authorizeUrl.toHttpUrlOrNull()?.queryParameterValues("redirect_uri")?.singleOrNull()
+            ?.toHttpUrlOrNull()?.takeIf {
+                it.isHttps && it.username.isEmpty() && it.password.isEmpty() &&
+                    it.encodedPath == "/mcp-sign-in/app" && it.query == null && it.fragment == null
+            }
+        val forwarded = hosted != null && !state.isNullOrBlank() && address.substringBefore('?') == "openbot://mcp-sign-in"
+        val target = if (forwarded) hosted.toString() + address.removePrefix("openbot://mcp-sign-in") else address
+        val checked = validateCallback(authorizeUrl, target, requireState = !state.isNullOrBlank())
         if (checked is CallbackValidation.Valid) return checked
-        // If authorizeUrl had a deep-link or hosted-return redirect_uri, still allow a matching loopback/deep-link return
-        // only when it matches authorizeUrl's own redirect_uri (handled above). Otherwise surface the specific problem.
         if (checked is CallbackValidation.Invalid && checked.problem != CallbackProblem.SessionMissingOrExpired) {
             return checked
         }
@@ -308,7 +343,7 @@ internal fun relayQuery(address: String, state: String): String? {
 }
 
 internal suspend fun IntegrationSession.mcpRelay(action: String, body: JsonObject): JsonObject {
-    if ("sign-in-relay-v1" in absent) throw RpcFailure.Unsupported()
+    if ("sign-in-relay-v1" in absent) throw RpcFailure.Unsupported("sign-in-relay-v1")
     require(action in listOf("mcp/start", "mcp/start-return", "mcp/start-deep-link", "status", "complete", "cancel"))
     return call(Route("POST","/v1/admin/sign-in-relay/$action"),body).obj()
 }

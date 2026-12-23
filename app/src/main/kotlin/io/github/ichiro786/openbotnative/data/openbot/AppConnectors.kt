@@ -51,14 +51,15 @@ private val allowedStates = setOf("connecting","connected","reconnecting","pause
 internal suspend fun IntegrationSession.connectorStatus(id: String): JsonObject {
     if (offline) return connectorRead(id)
     val snapshot = loadConnectorStatus(id)
-    val connections = snapshot["connections"]
-    val safe = if (connections != null) JsonObject(mapOf("connections" to connections)) else {
-        val state = snapshot.text("state")
-        if (state !in setOf("connected", "disconnected", "expired", "failed")) return snapshot
-        JsonObject(snapshot.filterKeys { it in setOf("state", "login", "errorCode") })
-    }
-    saveConnector(id, safe)
+    snapshot.connectorProjection()?.let { saveConnector(id, it) }
     return snapshot
+}
+
+internal fun JsonObject.connectorProjection(): JsonObject? {
+    val connections = get("connections")
+    if (connections != null) return JsonObject(mapOf("connections" to connections))
+    if (text("state") !in setOf("connected", "disconnected", "pending", "expired", "failed")) return null
+    return JsonObject(filterKeys { it in setOf("state", "login", "errorCode") })
 }
 
 private suspend fun IntegrationSession.loadConnectorStatus(id: String): JsonObject {
@@ -155,3 +156,21 @@ internal val connectorBrands = linkedMapOf(
     "bitwarden" to ConnectorBrand("bitwarden", "Password managers", 0xFF175DDC),
     "protonpass" to ConnectorBrand("protonpass", "Password managers", 0xFF6D4AFF),
 )
+
+internal suspend fun IntegrationSession.pollConnector(id: String, update: (JsonObject) -> Unit) {
+    while (true) {
+        val status = connectorStatus(id)
+        update(status)
+        if (offline || status.text("state") !in setOf("pending", "connecting", "signing-in") ||
+            status.text("step") == "extra-password") return
+        kotlinx.coroutines.delay(2500)
+    }
+}
+
+internal suspend fun IntegrationSession.completeMessaging(id: String, nonce: String, address: String): Boolean {
+    val grant = requireNotNull(messagingGrant(id, nonce, address))
+    return connector(id, "complete", buildJsonObject {
+        put("nonce", nonce)
+        put("grant", grant)
+    }).flag("accepted")
+}
