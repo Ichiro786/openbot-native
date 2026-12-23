@@ -1,7 +1,13 @@
 package bot.openbot.nativeapp.ui.settings
 
-import android.content.Intent
-import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -9,7 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import bot.openbot.nativeapp.protocol.*
@@ -33,7 +41,7 @@ internal fun Workspace.signInClient(): WorkspaceClient? =
 internal fun HttpError.signInMessage(): String? =
     ((answer as? JsonObject)?.get("error") as? JsonPrimitive)?.content
 
-// Scoped to the navigation entry. Only the authorization request survives rotation.
+// Scoped to the navigation entry. Only the authorization request survives rotation/app-switch in memory.
 internal class ReturnSession : ViewModel() {
     var placeId by mutableStateOf<String?>(null)
         private set
@@ -57,6 +65,8 @@ internal class ReturnSession : ViewModel() {
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var opened = false
+    var showInAppAuth by mutableStateOf(false)
+    var useExternalFallback by mutableStateOf(false)
     val manualOpen: Boolean get() = provider == SignIn.PasteCode && name.contains("antigravity", ignoreCase = true)
 
     fun start(client: WorkspaceClient, name: String, initial: McpSignInState? = null,
@@ -68,6 +78,8 @@ internal class ReturnSession : ViewModel() {
         this.provider = provider
         this.composio = composio
         opened = false
+        showInAppAuth = false
+        useExternalFallback = false
         error = null
         flow = initial
         if (initial != null) return
@@ -88,6 +100,8 @@ internal class ReturnSession : ViewModel() {
     fun close() {
         operation?.cancel()
         busy = false
+        showInAppAuth = false
+        useExternalFallback = false
         val f = flow
         val id = f?.flowId
         val owner = lastClient
@@ -115,7 +129,10 @@ internal class ReturnSession : ViewModel() {
             if (error == null) error = retrying
         } else {
             if (error == retrying) error = null
-            if (next.terminal) flow = next
+            if (next.terminal) {
+                showInAppAuth = false
+                flow = next
+            }
         }
     }
 
@@ -125,18 +142,23 @@ internal class ReturnSession : ViewModel() {
         if (busy || f.terminal) return
         val auth = SignInFlow(f.phase, f.flowId, f.url, null, null)
         val allowCode = provider == SignIn.PasteCode
-        val valid = if (provider == null) validCallback(f.url, value, requireState = true)
-            else validProviderReturn(auth, value, allowCode)
-        if (!valid) {
-            error = "That response doesn’t match this sign-in. Copy it again from the browser."
+        val validation = if (provider == null) validateCallback(f.url, value, requireState = true)
+            else validateProviderReturn(auth, value, allowCode)
+        if (validation is CallbackValidation.Invalid) {
+            error = validation.message
             return
         }
+        val normalized = (validation as CallbackValidation.Valid).let {
+            val codeValue = it.code
+            if (it.query.isEmpty() && codeValue != null && ':' !in it.callbackUrl) codeValue else it.callbackUrl
+        }
         busy = true
+        showInAppAuth = false
         error = null
         operation = viewModelScope.launch {
             try {
-                val next = if (provider == null) owner.completeMcpSignIn(name, f, value) else {
-                    owner.finishSignIn(name, auth, value, allowCode)
+                val next = if (provider == null) owner.completeMcpSignIn(name, f, normalized) else {
+                    owner.finishSignIn(name, auth, normalized, allowCode)
                     f.copy(phase = "succeeded")
                 }
                 if (isActive) flow = next
@@ -167,26 +189,64 @@ internal fun signInReturnDialog(place: String, client: WorkspaceClient?, success
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var input by remember(f) { mutableStateOf("") }
+    var resumeTick by remember { mutableIntStateOf(0) }
     val busy = session.busy
     val id = f.flowId
-    fun open() {
-        if (!safeAuthorizationUrl(f.url) || runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(requireNotNull(f.url))))
-            }.isFailure) session.error = "Couldn’t open the sign-in page."
+    val loopback = remember(f.url) { hasLoopback(f.url) }
+    fun openExternal() {
+        if (!openBrowserTab(context, f.url)) session.error = "Couldn’t open the sign-in page."
     }
-    LaunchedEffect(client, f, busy) {
+    fun openAuth() {
+        if (loopback && !session.useExternalFallback) {
+            session.error = null
+            session.showInAppAuth = true
+        } else {
+            openExternal()
+        }
+    }
+    LifecycleResumeEffect(f, client) {
+        resumeTick++
+        onPauseOrDispose {}
+    }
+    LaunchedEffect(client, f, busy, resumeTick) {
         if (client == null || f.terminal || busy) return@LaunchedEffect
         if (id.isNullOrBlank() || !safeAuthorizationUrl(f.url)) {
             session.flow = f.copy(phase = "failed")
             return@LaunchedEffect
         }
-        if (!session.opened && !session.manualOpen) { session.opened = true; open() }
-        // Only the workspace knows whether the flow expired. Phone clocks can be ahead.
+        if (!session.opened && !session.manualOpen) {
+            session.opened = true
+            openAuth()
+        }
+        // Poll immediately on resume, then every 2s. Only the workspace knows whether the flow expired.
         while (session.flow === f && !session.busy) {
+            if (resumeTick > 0) session.poll(client, f, id)
             delay(2_000)
             session.poll(client, f, id)
         }
     }
+
+    if (session.showInAppAuth && !f.terminal && !busy && safeAuthorizationUrl(f.url)) {
+        InAppAuthSheet(
+            title = "Sign in · ${session.name}",
+            authorizationUrl = requireNotNull(f.url),
+            requireState = session.provider == null,
+            onIntercepted = { valid ->
+                session.showInAppAuth = false
+                session.finish(valid.callbackUrl)
+            },
+            onFallbackToBrowser = {
+                session.showInAppAuth = false
+                session.useExternalFallback = true
+                openExternal()
+            },
+            onDismiss = {
+                session.showInAppAuth = false
+                session.useExternalFallback = true
+            },
+        )
+    }
+
     val done = f.phase == "succeeded"
     val close = {
         input = ""
@@ -196,7 +256,7 @@ internal fun signInReturnDialog(place: String, client: WorkspaceClient?, success
     GlassDialog("Sign in · ${session.name}", close,
         confirm = when {
             done -> DialogAction(if (session.composio) "Continue" else "Done", enabled = !session.composio || client != null, onClick = close)
-            f.terminal -> DialogAction("Retry", enabled = client != null) {
+            f.terminal -> DialogAction("Start again", enabled = client != null) {
                 session.start(client ?: return@DialogAction, session.name, provider = session.provider, composio = session.composio)
             }
             f.canPaste -> DialogAction("Finish", enabled = client != null && !busy && input.isNotBlank()) {
@@ -204,7 +264,7 @@ internal fun signInReturnDialog(place: String, client: WorkspaceClient?, success
                 input = ""
                 session.finish(response)
             }
-            else -> DialogAction("Open page", onClick = ::open)
+            else -> DialogAction(if (loopback) "Sign in in app" else "Open page", onClick = ::openAuth)
         },
         dismiss = if (done) null else DialogAction("Cancel", enabled = !busy, onClick = close),
         tag = "signIn.return", dismissible = !busy, scrollBody = true,
@@ -213,31 +273,53 @@ internal fun signInReturnDialog(place: String, client: WorkspaceClient?, success
         when {
             done -> Text("Signed in successfully.")
             f.terminal -> Text(f.message ?: when (f.phase) {
-                "expired" -> "Sign-in expired. Start again for a new link."
+                "expired" -> "Sign-in expired. Tap Start again for a fresh link."
                 "cancelled" -> "Sign-in cancelled."
                 else -> "Sign-in failed. Check your connection and try again."
             })
-            busy -> { Text("Finishing sign-in…"); LinearProgressIndicator() }
+            busy -> { Text("Finishing sign-in…"); LinearProgressIndicator(Modifier.fillMaxWidth()) }
             else -> {
                 if (session.manualOpen) {
                     Text("Open Google in your browser or copy the link to sign in with another browser, then paste the code it shows here.")
-                    TextButton(onClick = ::open, modifier = Modifier.testTag("provider.openBrowser")) { Text("Open in browser") }
+                    TextButton(onClick = ::openExternal, modifier = Modifier.testTag("provider.openBrowser")) { Text("Open in browser") }
                     TextButton(onClick = { f.url?.let { clipboard.setText(AnnotatedString(it)) } }, modifier = Modifier.testTag("provider.copyLink")) { Text("Copy link") }
-                } else Text("Finish signing in with your browser, then return here.")
+                } else if (loopback && !session.useExternalFallback) {
+                    Text("Complete sign-in in the in-app window. You can also open it in your phone’s browser if needed.")
+                    Button(
+                        onClick = { session.showInAppAuth = true },
+                        modifier = Modifier.fillMaxWidth().testTag("signIn.openInApp"),
+                    ) { Text("Continue in app") }
+                } else {
+                    Text("Finish signing in with your browser, then return here.")
+                }
                 if (f.canPaste) {
                     val code = session.provider == SignIn.PasteCode
                     Text(if (code) "Paste the code shown or the full return URL."
-                        else "If localhost or 127.0.0.1 won’t load, copy the full URL from the browser address bar and paste it here.")
+                        else if (loopback) "If the browser shows a localhost / 127.0.0.1 error after signing in, copy the full URL from the browser address bar and paste it below."
+                        else "Paste the return URL from the browser address bar.")
                     fun change(value: String) {
                         input = value.takeIf { it.length <= MAX_RETURN_LENGTH }.orEmpty()
                         session.error = if (value.length > MAX_RETURN_LENGTH) "Response too long." else null
                     }
                     SecretField(input, ::change, if (code) "Code or return URL" else "Return URL")
-                    TextButton(onClick = { change(runCatching { clipboard.getText()?.text }.getOrNull().orEmpty()) }) { Text("Paste from clipboard") }
-                    if (!session.manualOpen) TextButton(onClick = ::open) { Text("Open page again") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { change(runCatching { clipboard.getText()?.text }.getOrNull().orEmpty()) }) { Text("Paste") }
+                        if (!session.manualOpen) {
+                            TextButton(onClick = {
+                                if (loopback) {
+                                    session.useExternalFallback = true
+                                    openExternal()
+                                } else openExternal()
+                            }) {
+                                Icon(Icons.Rounded.OpenInBrowser, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (loopback) "Open in browser" else "Open page again")
+                            }
+                        }
+                    }
                 }
                 session.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                LinearProgressIndicator()
+                LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
     }

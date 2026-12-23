@@ -24,6 +24,7 @@ internal class IntegrationSession(
     @Volatile private var active = true
     internal fun retire() { active = false }
     private fun checkActive() { if (!active) throw RpcFailure.Unsupported() }
+    internal fun notifyChanged() { if (!offline) changed() }
 
     // Share only overlapping reads. A later operation (and every write) checks the role again.
     private var checking: CompletableDeferred<JsonObject>? = null

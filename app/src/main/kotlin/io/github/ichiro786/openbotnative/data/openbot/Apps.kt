@@ -1,5 +1,9 @@
 package io.github.ichiro786.openbotnative.data.openbot
 
+import bot.openbot.nativeapp.protocol.CallbackProblem
+import bot.openbot.nativeapp.protocol.CallbackValidation
+import bot.openbot.nativeapp.protocol.isLoopbackUrl
+import bot.openbot.nativeapp.protocol.validateCallback
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -149,8 +153,11 @@ internal suspend fun IntegrationSession.mcpConfigs() = mcp("").servers()
 internal suspend fun IntegrationSession.mcpServers(plugins: List<CatalogPlugin> = emptyList()) =
     mcpConfigs().map { McpRow(it,plugins) }
 
+internal suspend fun IntegrationSession.mcpServerConfig(id: String): JsonObject? =
+    mcpConfigs().singleOrNull { it.text("id") == id }
+
 internal suspend fun IntegrationSession.testInstalledMcp(id: String) =
-    testMcp(mcpConfigs().singleOrNull { it.text("id") == id } ?: malformed())
+    testMcp(mcpServerConfig(id) ?: malformed())
 
 internal class McpStatus(private val access: JsonObject?, val signedIn: Set<String>) {
     fun canManage(id: String) = access == null || access.text(id) == "manage"
@@ -193,15 +200,115 @@ internal suspend fun IntegrationSession.changeMcp(id: String, enabled: Boolean?)
     if (rows.find { it.text("id") == id }?.flag("enabled") != enabled) malformed()
 }
 
+internal enum class RelayReturnStrategy { HostedReturn, DeepLink, Loopback }
+
+internal fun IntegrationSession.preferredMcpRelayStrategy(): RelayReturnStrategy = when {
+    "sign-in-relay-return-v1" in offered && "sign-in-relay-return-v1" !in absent -> RelayReturnStrategy.HostedReturn
+    "sign-in-relay-deep-link-v1" in offered && "sign-in-relay-deep-link-v1" !in absent -> RelayReturnStrategy.DeepLink
+    else -> RelayReturnStrategy.Loopback
+}
+
+internal suspend fun IntegrationSession.startMcpRelay(config: JsonObject): JsonObject {
+    val strategy = preferredMcpRelayStrategy()
+    return when (strategy) {
+        RelayReturnStrategy.HostedReturn -> try {
+            mcpRelay("mcp/start-return", buildJsonObject {
+                put("config", config)
+                put("client", "app")
+            })
+        } catch (e: RpcFailure.Http) {
+            if (e.status == 400 || e.status == 404) mcpRelay("mcp/start", buildJsonObject { put("config", config) })
+            else throw e
+        }
+        RelayReturnStrategy.DeepLink -> try {
+            mcpRelay("mcp/start-deep-link", buildJsonObject { put("config", config) })
+        } catch (e: RpcFailure.Http) {
+            if (e.status == 400 || e.status == 404) mcpRelay("mcp/start", buildJsonObject { put("config", config) })
+            else throw e
+        }
+        RelayReturnStrategy.Loopback -> mcpRelay("mcp/start", buildJsonObject { put("config", config) })
+    }
+}
+
+private val RELAY_BARE_LOOPBACK = Regex("""^(?:localhost|127\.0\.0\.1|\[::1])(?::\d+)?(?:[/?#]|$)""", RegexOption.IGNORE_CASE)
+
+internal fun validateRelayResponse(authorizeUrl: String?, address: String, state: String?): CallbackValidation {
+    if (authorizeUrl != null) {
+        val checked = validateCallback(authorizeUrl, address, requireState = !state.isNullOrBlank())
+        if (checked is CallbackValidation.Valid) return checked
+        // If authorizeUrl had a deep-link or hosted-return redirect_uri, still allow a matching loopback/deep-link return
+        // only when it matches authorizeUrl's own redirect_uri (handled above). Otherwise surface the specific problem.
+        if (checked is CallbackValidation.Invalid && checked.problem != CallbackProblem.SessionMissingOrExpired) {
+            return checked
+        }
+    }
+    val trimmed = address.trim()
+    if (trimmed.isEmpty()) {
+        return CallbackValidation.Invalid(CallbackProblem.Empty, "Paste the return URL from your browser.")
+    }
+    if (trimmed.length > 8192) {
+        return CallbackValidation.Invalid(CallbackProblem.TooLong, "That return address is too long.")
+    }
+    val candidate = when {
+        trimmed.startsWith("?") -> "http://localhost/callback$trimmed"
+        "://" !in trimmed && (trimmed.startsWith("code=") || trimmed.startsWith("state=") || trimmed.startsWith("error=")) ->
+            "http://localhost/callback?$trimmed"
+        RELAY_BARE_LOOPBACK.containsMatchIn(trimmed) -> "http://$trimmed"
+        else -> trimmed
+    }
+    val isHostedOrDeepLink = candidate.startsWith("openbot://mcp-sign-in", ignoreCase = true) ||
+        candidate.startsWith("https://openbot.run/mcp-sign-in/", ignoreCase = true)
+    if (!isLoopbackUrl(candidate) && !isHostedOrDeepLink) {
+        return CallbackValidation.Invalid(
+            CallbackProblem.WrongSignInUrl,
+            "That URL isn’t a localhost or OpenBot sign-in callback. Copy the full address from the browser bar.",
+        )
+    }
+    val parsed = (if (candidate.startsWith("openbot://", ignoreCase = true)) {
+        "https://openbot.invalid/?" + candidate.substringAfter('?', "")
+    } else {
+        candidate
+    }).toHttpUrlOrNull() ?: return CallbackValidation.Invalid(
+        CallbackProblem.UnsafeUrl,
+        "That callback URL couldn’t be read. Copy the full address from the browser.",
+    )
+    if (!state.isNullOrBlank() && parsed.queryParameterValues("state") != listOf(state)) {
+        val actualStates = parsed.queryParameterValues("state")
+        val msg = if (actualStates.isEmpty()) {
+            "That URL is missing the sign-in state parameter. Copy the entire URL from the browser address bar."
+        } else {
+            "That response belongs to a different sign-in attempt. Copy the latest callback URL or start again."
+        }
+        return CallbackValidation.Invalid(CallbackProblem.StateMismatch, msg)
+    }
+    val hasCode = !parsed.queryParameter("code").isNullOrBlank()
+    val hasError = !parsed.queryParameter("error").isNullOrBlank()
+    if (!hasCode && !hasError) {
+        return CallbackValidation.Invalid(
+            CallbackProblem.MissingCodeOrError,
+            "That URL doesn’t contain an authorization code yet. Finish signing in on the page first, then copy the final redirect URL.",
+        )
+    }
+    val query = parsed.encodedQuery?.takeIf { it.length <= 8192 }
+        ?: return CallbackValidation.Invalid(CallbackProblem.TooLong, "The callback query string is too long.")
+    return CallbackValidation.Valid(
+        callbackUrl = candidate,
+        query = query,
+        code = parsed.queryParameter("code"),
+        error = parsed.queryParameter("error"),
+        errorDescription = parsed.queryParameter("error_description"),
+    )
+}
+
 internal fun relayQuery(address: String, state: String): String? {
-    val url = address.toHttpUrlOrNull() ?: return null
-    if (url.scheme != "http" || url.host !in listOf("127.0.0.1","localhost","::1") || state.isBlank() ||
-        url.queryParameterValues("state") != listOf(state) || url.queryParameter("code").isNullOrBlank()) return null
-    return url.encodedQuery?.takeIf { it.length <= 8192 }
+    if (state.isBlank()) return null
+    val validated = validateRelayResponse(authorizeUrl = null, address = address, state = state) as? CallbackValidation.Valid
+        ?: return null
+    return validated.query
 }
 
 internal suspend fun IntegrationSession.mcpRelay(action: String, body: JsonObject): JsonObject {
     if ("sign-in-relay-v1" in absent) throw RpcFailure.Unsupported()
-    require(action in listOf("mcp/start","status","complete","cancel"))
+    require(action in listOf("mcp/start", "mcp/start-return", "mcp/start-deep-link", "status", "complete", "cancel"))
     return call(Route("POST","/v1/admin/sign-in-relay/$action"),body).obj()
 }

@@ -120,6 +120,7 @@ import bot.openbot.nativeapp.protocol.emailStatus
 import bot.openbot.nativeapp.protocol.loginsOverview
 import bot.openbot.nativeapp.protocol.mcpServers
 import bot.openbot.nativeapp.protocol.continueComposioApp
+import bot.openbot.nativeapp.protocol.hasLoopback
 import bot.openbot.nativeapp.protocol.safeAuthorizationUrl
 import bot.openbot.nativeapp.protocol.refreshOnePassword
 import bot.openbot.nativeapp.protocol.setMcpServerEnabled
@@ -514,6 +515,8 @@ fun PluginDetailScreen(
     var showOpConnectDialog by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
     var awaitingOAuth by rememberSaveable(ws.saved.place.id, appId) { mutableStateOf<String?>(null) }
+    var inAppAuthUrl by remember { mutableStateOf<String?>(null) }
+    var inAppAuthServer by remember { mutableStateOf<String?>(null) }
     fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
 
     fun refreshConnection() {
@@ -549,6 +552,29 @@ fun PluginDetailScreen(
         }
     }
 
+    LaunchedEffect(awaitingOAuth, ws.client) {
+        val name = awaitingOAuth ?: return@LaunchedEffect
+        if (name.isEmpty()) return@LaunchedEffect
+        val client = ws.client ?: return@LaunchedEffect
+        while (awaitingOAuth == name) {
+            kotlinx.coroutines.delay(3_000)
+            val result = runCatching { client.composioConnectAppStatus(appId) }.getOrNull() ?: continue
+            if (result.status == "connected") {
+                runCatching { client.setMcpServerEnabled(name, true) }
+                awaitingOAuth = null
+                statusNotice = null
+                toast("Connected $appId")
+                reload++
+                break
+            } else if (result.status !in setOf("waiting", "started")) {
+                awaitingOAuth = null
+                statusNotice = result.message ?: "Connection didn’t finish. Try Connect again."
+                reload++
+                break
+            }
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, ws.client) {
         val observer = LifecycleEventObserver { _, event ->
@@ -574,15 +600,20 @@ fun PluginDetailScreen(
             toast("The workspace did not return an authorization link.")
             return false
         }
-        return runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); true }
-            .onFailure { toast("No browser could open the authorization link.") }
-            .getOrDefault(false)
+        return openBrowserTab(context, url).also { ok ->
+            if (!ok) toast("No browser could open the authorization link.")
+        }
     }
 
     fun showOutcome(outcome: ConnectorConnectOutcome, label: String) {
         when (outcome) {
             is ConnectorConnectOutcome.OpenAuthUrl -> {
-                if (openExternalUrl(outcome.url)) {
+                if (hasLoopback(outcome.url)) {
+                    inAppAuthUrl = outcome.url
+                    inAppAuthServer = outcome.mcpServerName.orEmpty()
+                    awaitingOAuth = outcome.mcpServerName.orEmpty()
+                    statusNotice = "Complete sign-in for $label in the in-app window."
+                } else if (openExternalUrl(outcome.url)) {
                     awaitingOAuth = outcome.mcpServerName.orEmpty()
                     statusNotice = "Finish signing in to $label in your browser, then return here."
                 }
@@ -906,6 +937,31 @@ fun PluginDetailScreen(
                 }
             }
         }
+    }
+
+    val authUrl = inAppAuthUrl
+    if (authUrl != null) {
+        InAppAuthSheet(
+            title = "Sign in · $appId",
+            authorizationUrl = authUrl,
+            requireState = false,
+            onIntercepted = {
+                inAppAuthUrl = null
+                refreshConnection()
+            },
+            onFallbackToBrowser = {
+                val url = authUrl
+                inAppAuthUrl = null
+                if (openExternalUrl(url)) {
+                    awaitingOAuth = inAppAuthServer.orEmpty()
+                    statusNotice = "Finish signing in in your browser, then return here."
+                }
+            },
+            onDismiss = {
+                inAppAuthUrl = null
+                refreshConnection()
+            },
+        )
     }
 
     if (showAliasDialog) {

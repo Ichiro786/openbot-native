@@ -3,25 +3,38 @@ package bot.openbot.nativeapp.ui.settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
 import bot.openbot.nativeapp.data.Workspace
+import bot.openbot.nativeapp.protocol.CallbackValidation
+import bot.openbot.nativeapp.protocol.MAX_RETURN_LENGTH
+import bot.openbot.nativeapp.protocol.hasLoopback
+import bot.openbot.nativeapp.protocol.safeAuthorizationUrl
 import bot.openbot.nativeapp.ui.common.*
 import bot.openbot.nativeapp.ui.theme.LocalDusk
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -287,13 +300,43 @@ private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus) {
     val id = server.id
     val name = server.name
     val enabled = server.enabled
-    Text("$name · ${server.transport} · ${if (enabled) "Enabled" else "Disabled"}",style = MaterialTheme.typography.titleMedium)
-    if (id in status.signedIn) Text("Signed in")
+    val canRelay = server.transport == "http" && "sign-in-relay-v1" !in page.peer.absent
+    var relayFlowId by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    Text("$name · ${server.transport} · ${if (enabled) "Enabled" else "Disabled"}", style = MaterialTheme.typography.titleMedium)
+    if (id in status.signedIn) Text("Signed in", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     if (!status.canManage(id)) {
         Text("You can use this server. Management requires additional permission.")
         return
     }
+    val startServerRelay = {
+        page.run {
+            val cfg = page.peer.mcpServerConfig(id) ?: malformed()
+            relayFlowId = page.peer.startMcpRelay(cfg).checked(key = "flowId").string("flowId")
+        }
+    }
+    val activeFlow = relayFlowId
+    if (activeFlow != null) {
+        RelayReturn(
+            peer = page.peer,
+            id = activeFlow,
+            busy = page.busy,
+            run = page::run,
+            close = { relayFlowId = null },
+            issue = { page.notice = it },
+            label = name,
+            onRestart = startServerRelay,
+        ) {
+            page.peer.notifyChanged()
+            page.revision++
+        }
+        return
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (canRelay) {
+            Button(startServerRelay, enabled = !page.busy) {
+                Text(if (id in status.signedIn) "Reconnect" else "Sign in")
+            }
+        }
         if (id in status.signedIn) TextButton({ page.remove("Sign out of $name on this server?") { page.peer.signOutMcp(id) } }) { Text("Sign out") }
         OutlinedButton({ page.run { page.notice = "${page.peer.testInstalledMcp(id)} tools available" } }, enabled = !page.busy) { Text("Test") }
         OutlinedButton({ page.run { page.peer.changeMcp(id,!enabled) } },enabled = !page.busy) { Text(if (enabled) "Disable" else "Enable") }
@@ -345,78 +388,325 @@ private fun CustomServer(page: AppPage, close: () -> Unit) {
     }
 }
 
-// The v1 relay uses a pasted loopback return. Keep the callback and its state in this composition only.
-@Composable
-private fun RelayButton(page: AppPage, config: JsonObject) {
-    var flow by remember { mutableStateOf<String?>(null) }
-    val id = flow
-    if (id == null) {
-        Button({ page.run {
-            flow = page.peer.mcpRelay("mcp/start",buildJsonObject { put("config",config) }).checked(key = "flowId").string("flowId")
-        } },enabled = !page.busy) { Text("Sign in and install") }
-        return
+private val pendingMcpReturn = MutableStateFlow<String?>(null)
+
+internal fun receiveMcpSignInReturn(address: String): Boolean {
+    if (!address.startsWith("openbot://mcp-sign-in", ignoreCase = true)) return false
+    if (address.length <= MAX_RETURN_LENGTH) pendingMcpReturn.value = address
+    return true
+}
+
+internal fun consumeMcpSignInReturn(): String? {
+    val value = pendingMcpReturn.value
+    if (value != null) pendingMcpReturn.compareAndSet(value, null)
+    return value
+}
+
+/**
+ * In-memory ViewModel holding active OpenBot relay state across rotation, offline reconnects,
+ * and external browser switches without persisting URLs, codes, or state tokens to disk.
+ */
+internal class OpenBotRelayViewModel : ViewModel() {
+    var flowId by mutableStateOf<String?>(null)
+    var authorizeUrl by mutableStateOf<String?>(null)
+    var phase by mutableStateOf("waiting")
+    var failure by mutableStateOf<String?>(null)
+    var opened by mutableStateOf(false)
+    var showInAppAuth by mutableStateOf(false)
+    var useExternalFallback by mutableStateOf(false)
+    var pasteError by mutableStateOf<String?>(null)
+    var completing by mutableStateOf(false)
+
+    fun bind(id: String) {
+        if (flowId == id) return
+        flowId = id
+        authorizeUrl = null
+        phase = "waiting"
+        failure = null
+        opened = false
+        showInAppAuth = false
+        useExternalFallback = false
+        pasteError = null
+        completing = false
     }
-    RelayReturn(page.peer, id, page.busy, page::run, { flow = null }, { page.notice = it }) {
-        page.peer.installMcp(config, signedIn = true)
+
+    fun reset() {
+        flowId = null
+        authorizeUrl = null
+        phase = "waiting"
+        failure = null
+        opened = false
+        showInAppAuth = false
+        useExternalFallback = false
+        pasteError = null
+        completing = false
     }
 }
 
 @Composable
-internal fun RelayReturn(peer: IntegrationSession, id: String, busy: Boolean, run: (suspend () -> Unit) -> Unit,
-    close: () -> Unit, issue: (String) -> Unit, success: suspend () -> Unit) {
-    val browser = LocalUriHandler.current
-    var authorize by remember(id) { mutableStateOf<String?>(null) }
+private fun RelayButton(page: AppPage, config: JsonObject) {
+    val name = config.text("name") ?: "app"
+    var flow by rememberSaveable(name) { mutableStateOf<String?>(null) }
+    val startRelay = {
+        page.run {
+            flow = page.peer.startMcpRelay(config).checked(key = "flowId").string("flowId")
+        }
+    }
+    val id = flow
+    if (id == null) {
+        Button(startRelay, enabled = !page.busy, modifier = Modifier.fillMaxWidth()) { Text("Sign in and install") }
+        return
+    }
+    RelayReturn(
+        peer = page.peer,
+        id = id,
+        busy = page.busy,
+        run = page::run,
+        close = { flow = null },
+        issue = { page.notice = it },
+        label = name,
+        onRestart = startRelay,
+    ) {
+        page.peer.installMcp(config, signedIn = true)
+        page.peer.notifyChanged()
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+internal fun RelayReturn(
+    peer: IntegrationSession,
+    id: String,
+    busy: Boolean,
+    run: (suspend () -> Unit) -> Unit,
+    close: () -> Unit,
+    issue: (String) -> Unit,
+    label: String = "app",
+    onRestart: (() -> Unit)? = null,
+    success: suspend () -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val vm = viewModel<OpenBotRelayViewModel>()
+    SideEffect { vm.bind(id) }
     var address by remember(id) { mutableStateOf("") }
-    var error by remember(id) { mutableStateOf<String?>(null) }
-    val body = buildJsonObject { put("flowId",id) }
-    LaunchedEffect(id) {
-        var done = false
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val body = remember(id) { buildJsonObject { put("flowId", id) } }
+    val arrivedReturn by pendingMcpReturn.asStateFlow().collectAsState()
+
+    LifecycleResumeEffect(id) {
+        resumeTick++
+        onPauseOrDispose {}
+    }
+
+    fun openExternal(link: String) {
+        if (!openBrowserTab(context, link)) {
+            vm.pasteError = "No browser could open the sign-in link."
+        }
+    }
+
+    fun submitQuery(query: String) {
+        if (vm.completing) return
+        vm.completing = true
+        vm.pasteError = null
+        run {
+            try {
+                peer.mcpRelay("complete", JsonObject(body + ("query" to JsonPrimitive(query))))
+                address = ""
+            } finally {
+                vm.completing = false
+            }
+        }
+    }
+
+    LaunchedEffect(id, arrivedReturn, vm.authorizeUrl, peer) {
+        val incoming = arrivedReturn ?: return@LaunchedEffect
+        val authorize = vm.authorizeUrl ?: return@LaunchedEffect
+        if (peer.offline || vm.phase != "waiting") return@LaunchedEffect
+        val state = authorize.toHttpUrlOrNull()?.queryParameter("state")
+        when (val checked = validateRelayResponse(authorize, incoming, state)) {
+            is CallbackValidation.Valid -> {
+                consumeMcpSignInReturn()
+                vm.showInAppAuth = false
+                submitQuery(checked.query)
+            }
+            is CallbackValidation.Invalid -> {
+                consumeMcpSignInReturn()
+                vm.pasteError = checked.message
+            }
+        }
+    }
+
+    LaunchedEffect(id, peer, resumeTick) {
+        if (peer.offline || vm.phase in setOf("succeeded", "failed")) return@LaunchedEffect
         try {
-            while (isActive) {
-                val status = peer.mcpRelay("status",body)
+            while (isActive && vm.flowId == id && vm.phase == "waiting") {
+                val status = peer.mcpRelay("status", body)
                 val result = status["result"] as? JsonObject
                 if (result != null) {
-                    done = true
-                    if (result["error"] != JsonNull) throw McpTestFailure()
-                    success()
+                    vm.showInAppAuth = false
+                    if (result["error"] != JsonNull) {
+                        val errText = result.text("error")?.takeIf { it.isNotBlank() } ?: "Sign-in failed."
+                        vm.phase = "failed"
+                        vm.failure = errText
+                        issue(errText)
+                    } else {
+                        success()
+                        peer.notifyChanged()
+                        vm.phase = "succeeded"
+                        vm.reset()
+                        close()
+                    }
                     break
                 }
-                status.text("authorizeUrl")?.let {
-                    val url = it.toHttpUrlOrNull()
-                    require(url != null && url.isHttps && url.username.isEmpty() && url.password.isEmpty())
-                    authorize = it
+                status.text("authorizeUrl")?.let { raw ->
+                    if (safeAuthorizationUrl(raw) && vm.authorizeUrl != raw) {
+                        vm.authorizeUrl = raw
+                        if (!vm.opened) {
+                            vm.opened = true
+                            if (hasLoopback(raw) && !vm.useExternalFallback) {
+                                vm.showInAppAuth = true
+                            } else {
+                                openExternal(raw)
+                            }
+                        }
+                    }
                 }
                 delay(1500)
             }
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { issue(if (e is McpTestFailure) "Sign-in failed." else integrationError(e)) }
-        finally {
-            close()
-            authorize = null
-            address = ""
-            error = null
-            if (!done) withContext(NonCancellable) {
-                withTimeoutOrNull(5000) { runCatching { peer.mcpRelay("cancel",body) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            vm.showInAppAuth = false
+            val msg = if (e is RpcFailure.Http && e.status == 404) {
+                "Sign-in expired on the server. Start again for a fresh link."
+            } else if (e is McpTestFailure) {
+                "Sign-in failed."
+            } else {
+                integrationError(e)
             }
+            vm.phase = "failed"
+            vm.failure = msg
+            issue(msg)
         }
     }
-    Text("Waiting for sign-in…")
-    authorize?.let { link ->
-        val url = link.toHttpUrlOrNull() ?: return@let
-        Button({ run { browser.openUri(link) } }) { Text("Open ${url.host}") }
-        val state = url.queryParameter("state")
-        if (!state.isNullOrBlank()) {
-            SecretField(address,{ address = it; error = null },"Paste the localhost return address")
-            TextButton({
-                val query = relayQuery(address,state)
-                if (query == null) error = "The return address does not match this sign-in."
-                else run {
-                    peer.mcpRelay("complete",JsonObject(body + ("query" to JsonPrimitive(query))))
-                    address = ""
+
+    val link = vm.authorizeUrl
+    if (vm.showInAppAuth && link != null && vm.phase == "waiting" && safeAuthorizationUrl(link)) {
+        InAppAuthSheet(
+            title = "Sign in · $label",
+            authorizationUrl = link,
+            requireState = !link.toHttpUrlOrNull()?.queryParameter("state").isNullOrBlank(),
+            onIntercepted = { valid ->
+                vm.showInAppAuth = false
+                submitQuery(valid.query)
+            },
+            onFallbackToBrowser = {
+                vm.showInAppAuth = false
+                vm.useExternalFallback = true
+                openExternal(link)
+            },
+            onDismiss = {
+                vm.showInAppAuth = false
+                vm.useExternalFallback = true
+            },
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (vm.phase == "failed") {
+                Text(vm.failure ?: "Sign-in expired or failed.", color = MaterialTheme.colorScheme.error)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onRestart != null) {
+                        Button(
+                            onClick = {
+                                vm.reset()
+                                close()
+                                onRestart()
+                            },
+                            enabled = !busy,
+                        ) { Text("Start again") }
+                    }
+                    TextButton(onClick = {
+                        vm.reset()
+                        close()
+                    }) { Text("Close") }
                 }
-            },enabled = !busy) { Text("Complete sign-in") }
-            error?.let { Text(it,color = MaterialTheme.colorScheme.error) }
+                return@Column
+            }
+
+            Text(
+                if (link == null) "Preparing sign-in…"
+                else if (hasLoopback(link) && !vm.useExternalFallback) "Complete sign-in in the in-app window."
+                else "Finish signing in with your browser, then return here.",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+
+            link?.let { auth ->
+                val url = auth.toHttpUrlOrNull() ?: return@let
+                val loopback = hasLoopback(auth)
+                val state = url.queryParameter("state")
+                if (loopback && !vm.useExternalFallback) {
+                    Button(
+                        onClick = { vm.showInAppAuth = true },
+                        enabled = !busy && !vm.completing,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Continue in app") }
+                } else {
+                    Button(
+                        onClick = { openExternal(auth) },
+                        enabled = !busy && !vm.completing,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Open ${url.host}") }
+                }
+                if (!state.isNullOrBlank() && (loopback || vm.useExternalFallback)) {
+                    Text(
+                        if (loopback) "If the browser stops on a localhost / 127.0.0.1 error, copy the full URL from the address bar and paste it here."
+                        else "If the browser didn’t return to the app automatically, paste the callback URL below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SecretField(address, { address = it; vm.pasteError = null }, "Paste the callback URL")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            address = runCatching { clipboard.getText()?.text }.getOrNull().orEmpty()
+                            vm.pasteError = null
+                        }) { Text("Paste") }
+                        if (loopback && !vm.useExternalFallback) {
+                            TextButton(onClick = {
+                                vm.useExternalFallback = true
+                                openExternal(auth)
+                            }) { Text("Open in browser") }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        FilledTonalButton(
+                            onClick = {
+                                when (val validated = validateRelayResponse(auth, address, state)) {
+                                    is CallbackValidation.Valid -> submitQuery(validated.query)
+                                    is CallbackValidation.Invalid -> vm.pasteError = validated.message
+                                }
+                            },
+                            enabled = !busy && !vm.completing && address.isNotBlank(),
+                        ) { Text("Finish") }
+                    }
+                    vm.pasteError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                }
+            }
+
+            TextButton(
+                onClick = {
+                    vm.reset()
+                    close()
+                    run { runCatching { peer.mcpRelay("cancel", body) } }
+                },
+                enabled = !busy,
+            ) { Text("Cancel sign-in") }
         }
     }
-    TextButton({ close() }) { Text("Cancel sign-in") }
 }

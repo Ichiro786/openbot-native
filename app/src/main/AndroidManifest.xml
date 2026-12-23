@@ -73,6 +73,7 @@
                 <data android:scheme="openbot" android:host="mobile-connect" />
                 <data android:scheme="openbot" android:host="slack-workspace" />
                 <data android:scheme="openbot" android:host="discord-guild" />
+                <data android:scheme="openbot" android:host="mcp-sign-in" />
                 <data android:scheme="openbot" android:host="agents" />
                 <data android:scheme="openbot" android:host="marketplace" />
             </intent-filter>

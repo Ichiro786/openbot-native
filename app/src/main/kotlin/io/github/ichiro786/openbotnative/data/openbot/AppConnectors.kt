@@ -28,7 +28,7 @@ internal suspend fun IntegrationSession.connector(id: String, action: String, fi
         val result = call(Route("POST","/v1/admin/password-managers/$path"),body,write = path != "list",admin = true).obj()
         val status = if (path == "list") result.rows("managers").find { it.text("manager") == id }
             ?: throw RpcFailure.Unsupported() else result.checked(id,"manager")
-        return JsonObject(status.filterKeys { it in setOf("state","step","methods","signInUrl","errorCode") })
+        return JsonObject(status.filterKeys { it in setOf("state","step","methods","signInUrl","errorCode","error","vaultNames","loginCount","expiresAt") })
     }
     val group = if (id in messaging) "messaging" else id
     val body = if (id in messaging) JsonObject(fields + ("platform" to JsonPrimitive(id))) else fields
@@ -79,10 +79,10 @@ private suspend fun IntegrationSession.loadConnectorStatus(id: String): JsonObje
     }
     val status = connector(id,"status")
     if (status.string("state") !in setOf("connected","connecting","disconnected","pending","expired","signing-in","failed")) malformed()
-    if (id == "github" && !status.flag("available")) throw RpcFailure.Unsupported()
     return when (id) {
-        "onepassword","bitwarden" -> buildJsonObject { put("state",status.string("state")) }
-        "github" -> JsonObject(status.filterKeys { it in setOf("state","login","accounts","userCode","verificationUri") })
+        "onepassword" -> JsonObject(status.filterKeys { it in setOf("state","vaultNames","loginCount","error") })
+        "bitwarden" -> JsonObject(status.filterKeys { it in setOf("state","serverUrl","error") })
+        "github" -> JsonObject(status.filterKeys { it in setOf("available","state","login","accounts","userCode","verificationUri","error","installUrl","revokeUrl") })
         else -> status
     }
 }
@@ -121,6 +121,9 @@ internal fun messagingGrant(platform: String, nonce: String, address: String): S
 internal class ConnectorSummary(val label: String, val installed: Boolean)
 
 internal fun connectorSummary(status: JsonObject, platform: String = "", bots: Set<String> = emptySet()): ConnectorSummary {
+    if (status["available"] == JsonPrimitive(false)) {
+        return ConnectorSummary("Host setup required", false)
+    }
     status.text("state")?.let {
         val state = if (status.text("errorCode") == "expired") "expired" else it
         return ConnectorSummary(state.replaceFirstChar { c -> c.uppercase() },state in listOf("connected","expired"))
