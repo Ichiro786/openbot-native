@@ -38,6 +38,8 @@ internal class OpenBotWorkspace(
     private val streamGuard = StreamGuard()
     private var publishStream: Job? = null
     private val pending = mutableMapOf<String, Pair<Outgoing, Message>>()
+    /** Accepted by the host but not in its log yet. Dropping these at once made the bubble vanish and the chat jump. */
+    private val delivered = mutableMapOf<String, Delivered>()
     private val failed = mutableSetOf<String>()
     /** Threads shown Working optimistically from send until the host turn/reply lands. */
     private val optimisticWorking = mutableMapOf<String, Long>()
@@ -277,6 +279,7 @@ internal class OpenBotWorkspace(
                     state.value = base
                     hub.forgetCache()
                     pending.clear()
+                    delivered.clear()
                     failed.clear()
                     revoked()
                     return@coroutineScope
@@ -396,12 +399,17 @@ internal class OpenBotWorkspace(
         val visible = base.copy(bots = base.bots.map { bot ->
             archive[bot.id]?.let { hidden -> if (hidden == bot.hidden) bot else bot.copy(hidden = hidden) } ?: bot
         })
-        if (pending.isEmpty()) {
+        if (delivered.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            delivered.values.removeAll { sent -> sent.settled(base.rowsOf(sent.thread), now) }
+        }
+        if (pending.isEmpty() && delivered.isEmpty()) {
             state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys)
             return
         }
         fun transcript(thread: String, rows: List<Message>?): List<Message>? {
-            val local = pending.values.filter { it.first.threadId == thread }.map { it.second }
+            val local = delivered.values.filter { it.thread == thread }.map { it.message } +
+                pending.values.filter { it.first.threadId == thread }.map { it.second }
             return if (local.isEmpty()) rows else rows.orEmpty() + local.filterNot { message ->
                 rows?.any { it.sendId == message.sendId } == true
             }
@@ -472,8 +480,15 @@ internal class OpenBotWorkspace(
                 try {
                     val unavailable = live.sync.state.unavailable
                     check(item.deliverable(base) && chat.logName !in unavailable && chat.metaName !in unavailable)
+                    val known = base.rowsOf(item.threadId).mapTo(HashSet()) { it.id }
                     live.sends.send(rpc, chat, item.text, item.sendId, item.replyToId, item.attachments.map { it.path })
-                    pending.remove(item.sendId)
+                    pending.remove(item.sendId)?.let { (_, message) ->
+                        delivered[item.sendId] = Delivered(item.threadId, message.accepted(), known, System.currentTimeMillis())
+                        scope.launch {
+                            delay(Delivered.PATIENCE)
+                            if (delivered.remove(item.sendId) != null) render()
+                        }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -609,3 +624,20 @@ internal fun archiveStep(live: Boolean, desired: Boolean, acknowledged: Boolean?
     acknowledged == desired -> ArchiveStep.Wait
     else -> ArchiveStep.Send
 }
+
+/** A send the host has accepted, kept on screen until the host's own copy of it arrives. */
+internal class Delivered(val thread: String, val message: Message, private val known: Set<String>, private val at: Long) {
+    // Rooms do not echo the client's ID, so a new message from the person with the same text also counts.
+    fun settled(rows: List<Message>, now: Long): Boolean = now - at >= PATIENCE || rows.any { row ->
+        row.sendId != null && row.sendId == message.sendId ||
+            row.isUser && row.id !in known && row.text.trim() == message.text.trim()
+    }
+
+    companion object { const val PATIENCE = 20_000L }
+}
+
+/** The local copy without its waiting clock: the host has it. */
+internal fun Message.accepted(): Message = copy(raw = JsonObject(raw - "pending"))
+
+private fun WorkspaceState.rowsOf(thread: String): List<Message> =
+    (bots.firstOrNull { it.threadId == thread }?.messages ?: rooms.firstOrNull { it.threadId == thread }?.messages).orEmpty()

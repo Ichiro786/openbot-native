@@ -24,6 +24,9 @@ import bot.openbot.nativeapp.ui.common.LocalRowAnchors
 import bot.openbot.nativeapp.ui.common.RowAnchors
 import bot.openbot.nativeapp.ui.common.backLayer
 import bot.openbot.nativeapp.ui.common.backProgress
+import bot.openbot.nativeapp.ui.common.BackMotion
+import bot.openbot.nativeapp.ui.common.LocalFloatingReveal
+import bot.openbot.nativeapp.ui.common.ShownInFull
 import bot.openbot.nativeapp.ui.common.chatBoundsKey
 import bot.openbot.nativeapp.ui.common.containerBackLayer
 import bot.openbot.nativeapp.ui.common.previousLayer
@@ -560,9 +563,11 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         // An interrupted shared opening already owns both surfaces. Let it reverse alone.
         val reversing = remember(pair) { pair?.rowKey != null && pair.from == openingEntry && shared?.isTransitionActive == true }
         val animateBack = (outgoing || incoming) && !reversing && !LocalOpenBot.current.reducedMotion
+        var floating = ShownInFull
         val layer = if (animateBack) {
             val progress = backProgress(outgoing)
             val key = pair?.rowKey
+            if (incoming && key != null) floating = { BackMotion.floating(progress().coerceIn(0f, 1f)) }
             when {
                 incoming -> Modifier.previousLayer(progress)
                 ScreenMotion.isChat(route) -> Modifier.containerBackLayer(progress, anchors, key)
@@ -593,6 +598,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         }
         Box(if (openingChat) measured else measured.background(MaterialTheme.colorScheme.background)) {
             CompositionLocalProvider(
+                LocalFloatingReveal provides floating,
                 LocalDetailMotion provides remember(entry) { DetailMotion() },
                 LocalRowAnchors provides if (measureRows) anchors else null,
                 LocalSharedScope provides if (!reversing && (incoming || (chat && !openingChat))) null else shared,

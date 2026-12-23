@@ -127,3 +127,102 @@ internal suspend fun IntegrationSession.completeBrowserRequest(bot: String, tab:
     }, write = true)
     browserRequests.update { it - request }
 }
+
+internal const val BROWSER_HOME = "https://duckduckgo.com/"
+
+internal data class BrowserTab(val id: String, val title: String, val url: String, val loading: Boolean = false,
+    val owner: String? = null, val thread: String? = null) {
+    val host get() = browserHost(url)
+    val label get() = title.ifBlank { host ?: "New tab" }
+}
+
+internal fun browserHost(url: String): String? = url.toHttpUrlOrNull()?.host?.removePrefix("www.")
+
+/** The host's own conversation ID. The app's chat keys are not one, and the host would file the tab where no bot looks. */
+internal fun browserThread(thread: String?): String? =
+    thread?.takeIf { it.isNotBlank() && !it.startsWith("AGENT:") && !it.startsWith("CHANNEL:") }
+
+// The v10 wire calls the owner ownerBotId in both directions (provider-aware-codec.ts). Older hosts answer ownerAgentId.
+internal fun browserTab(row: JsonObject) = BrowserTab(
+    id = segment(row.string("id")), title = row.text("title").orEmpty(), url = row.text("url").orEmpty(),
+    loading = row["loading"] == JsonPrimitive(true),
+    owner = row.text("ownerBotId") ?: row.text("ownerAgentId"), thread = row.text("ownerThreadId"),
+)
+
+internal fun BrowserTab.belongsTo(bot: String, thread: String?): Boolean =
+    if (owner != null) owner == bot else this.thread != null && this.thread == browserThread(thread)
+
+internal suspend fun IntegrationSession.browserTabs(bot: String, thread: String?): List<BrowserTab> =
+    call(Route("GET", "/v1/browser/tabs")).rows().map(::browserTab).filter { it.belongsTo(bot, thread) }
+
+/**
+ * ownerBotId is the only owner key the v10 wire keeps. The codec drops ownerAgentId without an error, and the host then
+ * opens a tab that belongs to nobody and that no bot's browser lists.
+ */
+internal fun browserOpenBody(bot: String, thread: String?, url: String) = buildJsonObject {
+    put("url", url)
+    put("ownerThreadId", browserThread(thread))
+    put("ownerBotId", segment(bot))
+    put("focus", true)
+}
+
+internal class BrowserFailure(message: String) : java.io.IOException(message)
+
+internal suspend fun IntegrationSession.openBrowserTab(bot: String, thread: String?, url: String): BrowserTab {
+    val tab = browserTab(call(Route("POST", "/v1/browser/open"), browserOpenBody(bot, thread, url), write = true).obj())
+    if (!tab.belongsTo(bot, thread))
+        throw BrowserFailure("The server opened the page but didn't give the tab to this bot. Close it in OpenBot on the computer, then try again.")
+    return tab
+}
+
+/** Puts a tab the host just opened in the list at once, whatever the next poll says. */
+internal fun List<BrowserTab>?.with(tab: BrowserTab): List<BrowserTab> {
+    val rows = orEmpty()
+    return if (rows.any { it.id == tab.id }) rows.map { if (it.id == tab.id) tab else it } else rows + tab
+}
+
+/** The tab to show after [closed] goes: the one on its right, else the one on its left. */
+internal fun List<BrowserTab>.neighbour(closed: String): String? {
+    val at = indexOfFirst { it.id == closed }
+    return if (at < 0) null else (getOrNull(at + 1) ?: getOrNull(at - 1))?.id
+}
+
+internal data class BrowserViewport(val width: Int, val height: Int)
+
+// A phone-width page at the host's own density is soft on a phone screen. A slightly wider page stays a phone layout.
+private const val PAGE_SCALE = 1.25f
+
+/** The page size that fills a [width] by [height] dp area with no bars, within browser-view-v1's limits. */
+internal fun browserViewport(width: Float, height: Float): BrowserViewport? {
+    if (!(width >= 1f && height >= 1f)) return null
+    val scale = maxOf(PAGE_SCALE, 320f / width, 240f / height)
+    return BrowserViewport((width * scale).toInt().coerceIn(320, 2560), (height * scale).toInt().coerceIn(240, 2560))
+}
+
+internal data class BrowserViewOptions(val viewport: BrowserViewport? = null, val acks: Boolean = false) {
+    fun query(): String = listOfNotNull("frameAck=1".takeIf { acks }, viewport?.let { "viewport=${it.width}x${it.height}" })
+        .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+}
+
+/** An older host closes the view when it is sent an ack it does not know, so ask only for what it has. */
+internal fun browserViewOptions(viewport: BrowserViewport?, absent: Set<String>) = BrowserViewOptions(
+    viewport.takeIf { "browser-view-viewport" !in absent }, "browser-view-frame-point" !in absent)
+
+/** One bounded line of the host's own error text. */
+internal fun String.hostText(): String? =
+    replace(Regex("[\\p{Cntrl}\\s]+"), " ").trim().take(300).takeIf { it.isNotEmpty() }
+
+/** What went wrong in the browser, in words that say what to do next. */
+internal fun browserError(e: Exception): String = when {
+    e is BrowserFailure -> e.message.orEmpty()
+    e is bot.openbot.nativeapp.data.openbot.BrowserViewEnded -> e.reason.hostText() ?: "The live view ended."
+    e is RpcFailure.Http && e.detail != null -> e.detail
+    e is RpcFailure.Http && e.status == 404 -> "That tab is no longer open on the server."
+    e is RpcFailure.Http && e.status == 409 -> "Someone else is using that tab. Try again when they finish."
+    e is RpcFailure.Http && e.status == 429 -> "Too many live views are open on the server. Close one and try again."
+    e is RpcFailure.Http && e.status >= 500 -> "The server's browser failed (HTTP ${e.status}). Check OpenBot on the computer."
+    e is bot.openbot.nativeapp.data.openbot.ConnectionFailure && e.error == bot.openbot.nativeapp.data.openbot.ConnectionError.TIMEOUT ->
+        "The server took too long to answer. The page may still open; check the tabs, then try again."
+    e is bot.openbot.nativeapp.data.openbot.ConnectionFailure -> "The connection to the server dropped. Try again when it is back."
+    else -> integrationError(e)
+}

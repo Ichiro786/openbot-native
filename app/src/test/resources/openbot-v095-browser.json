@@ -1,0 +1,7 @@
+{
+  "source": "OpenBot v0.95.0 (13c95167): output of packages/contracts provider-aware-codec.ts for team protocol v10 over WebRTC, run on this app's request bodies and on the host's tab rows",
+  "openWithOwnerAgentId": {"url": "https://duckduckgo.com/?q=youtube", "ownerThreadId": null, "focus": true},
+  "openWithOwnerBotId": {"url": "https://duckduckgo.com/?q=youtube", "ownerThreadId": null, "ownerAgentId": "crown", "focus": true},
+  "opened": {"id": "3f0d8a52-6f0e-4a3c-9d53-0a4a5a3c1b11", "title": "youtube at DuckDuckGo", "url": "https://duckduckgo.com/?q=youtube", "loading": false, "ownerThreadId": null, "ownerBotId": "crown"},
+  "openedOwnerless": {"id": "3f0d8a52-6f0e-4a3c-9d53-0a4a5a3c1b11", "title": "youtube at DuckDuckGo", "url": "https://duckduckgo.com/?q=youtube", "loading": false, "ownerThreadId": null, "ownerBotId": null}
+}

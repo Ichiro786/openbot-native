@@ -94,10 +94,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -119,6 +117,7 @@ import androidx.compose.material.icons.rounded.Image
 import bot.openbot.nativeapp.protocol.pinnedMessageId
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -186,8 +185,6 @@ import bot.openbot.nativeapp.ui.theme.glass
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.CompositionLocalProvider
 import bot.openbot.nativeapp.ui.rooms.BulletinBar
 import bot.openbot.nativeapp.ui.rooms.PinsDrawer
@@ -358,18 +355,19 @@ private fun Conversation(
 
     var composerHeight by remember { mutableIntStateOf(0) }
     val still = LocalOpenBot.current.reducedMotion
-    suspend fun scrollToLatest() = if (still) list.scrollToItem(0) else list.animateScrollToItem(0)
-    val bottomPadAnim = remember { Animatable(0.dp, Dp.VectorConverter) }
-    var bottomPadSnapped by remember(threadId) { mutableStateOf(false) }
-    LaunchedEffect(composerHeight, still) {
-        if (composerHeight <= 0) return@LaunchedEffect
-        val target = with(density) { composerHeight.toDp() } + 8.dp
-        if (room != null || still || !bottomPadSnapped) {
-            bottomPadSnapped = true
-            bottomPadAnim.snapTo(target)
-        } else {
-            bottomPadAnim.animateTo(target, spring(stiffness = Spring.StiffnessMediumLow))
-        }
+    // Follow new, live and typing items only while pinned to latest. Scrolling up to read or reply unpins (even one
+    // message); insertions shifting indices do not. Sending, or the jump button, pins again.
+    var pinnedToLatest by remember(threadId) { mutableStateOf(true) }
+    // The list also reports the app's own scrolls as scrolling. Count them, so they are never taken for a finger.
+    val ownScrolls = remember(threadId) { IntArray(1) }
+    suspend fun scrollToLatest(animate: Boolean) {
+        ownScrolls[0]++
+        try { if (animate && !still) list.animateScrollToItem(0) else list.scrollToItem(0) }
+        finally { ownScrolls[0]-- }
+    }
+    fun followLatest() {
+        pinnedToLatest = true
+        if (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0) scope.launch { scrollToLatest(animate = true) }
     }
     val openedAt = remember(threadId) { System.currentTimeMillis() }
     val initial = remember(threadId, messages == null) { messages?.mapTo(HashSet()) { it.id } }
@@ -433,11 +431,10 @@ private fun Conversation(
     val canReact = online && (!ws.isOpenBot || bot != null)
     // LazyColumn reads padding during measurement, so composer resizing needn't recompose the chat.
     var headerHeight by remember { mutableIntStateOf(0) }
-    val topPad = if (headerHeight == 0) WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 84.dp
-        else with(density) { headerHeight.toDp() } + 8.dp
-    val transcriptPadding = remember(topPad) {
+    val topPad = ChatInsets.top(with(density) { headerHeight.toDp() }, WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+    val transcriptPadding = remember(topPad, density) {
         object : PaddingValues by PaddingValues(top = topPad) {
-            override fun calculateBottomPadding() = bottomPadAnim.value
+            override fun calculateBottomPadding() = ChatInsets.bottom(with(density) { composerHeight.toDp() })
         }
     }
     val pinned = pinnedId?.let { id -> messages?.firstOrNull { it.id == id } }
@@ -506,6 +503,8 @@ private fun Conversation(
         val target = focus?.first ?: return@LaunchedEffect
         val at = entries.indexOfFirst { entry -> entry.first.id == target || entry is Entry.Steps && entry.steps.any { it.id == target } }
         if (at >= 0) {
+            // Going to an older message is reading history: the next message must not pull the view back down.
+            pinnedToLatest = at == 0
             list.scrollToItem(at + if (showLive) 1 else 0)
             highlighted = target
             focus = null
@@ -521,19 +520,17 @@ private fun Conversation(
             highlighted = null
         }
     }
-    // Follow new/live/typing items only while pinned to latest. Scrolling up to read or reply
-    // unpins (even one message); insertions shifting indices do not. Jump button returns.
-    var pinnedToLatest by remember(threadId) { mutableStateOf(true) }
     LaunchedEffect(list, threadId) {
         snapshotFlow { Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
             .collect { (scrolling, index, offset) ->
-                pinnedToLatest = ScrollAnchor.nextPinned(pinnedToLatest, scrolling, index, offset)
+                pinnedToLatest = ScrollAnchor.nextPinned(pinnedToLatest, scrolling && ownScrolls[0] == 0, index, offset)
             }
     }
     val newest = messages?.lastOrNull()?.id
     LaunchedEffect(newest, showLive) {
-        if (ScrollAnchor.shouldFollow(pinnedToLatest)) list.scrollToItem(0)
+        if (ScrollAnchor.shouldFollow(pinnedToLatest)) scrollToLatest(animate = false)
     }
+    val slide = messagesSlide(messages?.lastOrNull { !it.hidden }?.isUser == true, hasLiveText)
     val scrolledUnder by remember { derivedStateOf { list.canScrollForward } }
     val memberNameMap = remember(memberBots) { memberBots.associate { it.id to it.name } }
     val messageById = remember(messages) { messages?.associateBy { it.id }.orEmpty() }
@@ -591,14 +588,14 @@ private fun Conversation(
             ) {
                 if (showLive) item(key = "live/$threadId", contentType = "live") {
                     val live by remember(ws, threadId) { ws.streaming.map { it[threadId] }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember(ws, threadId) { ws.streaming.value[threadId] })
-                    LiveBubble(live, bot?.body, bot?.tint, onShown = { handoff[0] = it }, modifier = Modifier.listMotion(this, still))
+                    LiveBubble(live, bot?.body, bot?.tint, onShown = { handoff[0] = it }, modifier = Modifier.listMotion(this, still, slide))
                 }
                 if (working && liveArtifact != null) item(key = "artifact-live/$threadId", contentType = "artifactLive") {
-                    ArtifactLiveRow(liveArtifact!!, messages, modifier = Modifier.listMotion(this, still))
+                    ArtifactLiveRow(liveArtifact!!, messages, modifier = Modifier.listMotion(this, still, slide))
                 }
                 if (bot != null && working) item(key = "thinking/$threadId", contentType = "thinking") {
                     val thought by remember(ws, threadId) { ws.thinking.map { it[threadId] }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember(ws, threadId) { ws.thinking.value[threadId] })
-                    thought?.takeIf { it.isNotBlank() }?.let { ThinkingBlock(it, Modifier.listMotion(this, still)) }
+                    thought?.takeIf { it.isNotBlank() }?.let { ThinkingBlock(it, Modifier.listMotion(this, still, slide)) }
                 }
                 val latestReply = completed
                 // The bot that asked for help on its computer here, and the message its pill sits under.
@@ -611,7 +608,7 @@ private fun Conversation(
                     val isNew = remember(entry.key) { message.id in arrived && played.add(entry.key) }
                     val takesOver = remember(entry.key) { if (isNew && !message.isUser && entry is Entry.One) handoff[0].also { handoff[0] = 0 } else 0 }
                     Column(
-                        Modifier.listMotion(this, still)
+                        Modifier.listMotion(this, still, slide)
                             .arrive(isNew && takesOver == 0, rise = if (message.isUser) 18.dp else 10.dp, origin = if (message.isUser) TransformOrigin(1f, 1f) else TransformOrigin(0f, 1f)),
                     ) {
                     entry.opensAt?.let { SessionLabel(it) }
@@ -741,7 +738,7 @@ private fun Conversation(
                     }
                     }
                 }
-                if (loadingOlder) item(key = "older", contentType = "older") { Box(Modifier.listMotion(this, still).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) } }
+                if (loadingOlder) item(key = "older", contentType = "older") { Box(Modifier.listMotion(this, still, slide).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) } }
                 if (entries.isEmpty() && !showLive) item(key = "empty", contentType = "empty") {
                     Column {
                         Empty(bot?.let { "Say hello to ${it.name}" } ?: "Say hello", bot?.description?.ifBlank { null } ?: "Messages you send here go to the computer this phone is paired with.", Modifier.fillMaxWidth())
@@ -751,6 +748,13 @@ private fun Conversation(
             }
         }
 
+        // Messages fade out on their way under the header instead of being cut by its edge.
+        val ground = MaterialTheme.colorScheme.background
+        if (headerHeight > 0) Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).height(with(density) { headerHeight.toDp() } + ChatInsets.Fade).drawBehind {
+            if (!scrolledUnder) return@drawBehind
+            val solid = size.height - (ChatInsets.HeaderCorner / 2 + ChatInsets.Fade).toPx()
+            drawRect(Brush.verticalGradient(0f to ground, 1f to ground.copy(alpha = 0f), startY = solid.coerceAtLeast(0f), endY = size.height))
+        }.testTag("chat.headerFade"))
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { headerHeight = it.height }) {
             androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides peer) {
                 ChatBar(
@@ -822,7 +826,7 @@ private fun Conversation(
                     AssistChip(onClick = { focus = id to (focus?.second ?: 0) + 1 },
                         label = { Text("NEW") }, modifier = Modifier.testTag("chat.jumpUnread"))
                 }
-                if (away) GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Jump to latest", { pinnedToLatest = true; scope.launch { scrollToLatest() } }, size = 48)
+                if (away) GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Jump to latest", ::followLatest, size = 48)
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
@@ -858,7 +862,7 @@ private fun Conversation(
                 bot?.id, if (bot == null) roomIdOf(state, threadId) else null, threadId,
                 working = working, online = state.link.takesMessages,
                 placeholder = bot?.let { "Message ${it.name}" } ?: "Message ${roomName ?: "the room"}",
-                onSent = { pinnedToLatest = true; scope.launch { scrollToLatest() } },
+                onSent = ::followLatest,
                 members = memberBots,
                 model = bot?.model,
                 instances = instances,
@@ -1042,11 +1046,11 @@ private fun SlashCommandPopup(composer: ComposerState, openBot: Boolean, onComma
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.listMotion(scope: LazyItemScope, still: Boolean): Modifier = with(scope) {
+private fun Modifier.listMotion(scope: LazyItemScope, still: Boolean, slide: Boolean): Modifier = with(scope) {
     if (still) this@listMotion
     else animateItem(
         fadeInSpec = Motion.effects(false),
-        placementSpec = Motion.offset(false),
+        placementSpec = if (slide) Motion.offset(false) else null,
         fadeOutSpec = Motion.effectsFast(false),
     )
 }

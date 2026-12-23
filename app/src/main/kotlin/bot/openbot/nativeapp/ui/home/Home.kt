@@ -74,6 +74,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import bot.openbot.nativeapp.ui.common.LocalRowAnchors
+import bot.openbot.nativeapp.ui.common.LocalFloatingReveal
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.Role
@@ -527,7 +531,12 @@ internal fun HomeSearchBar(style: Preset, modifier: Modifier, onClick: (() -> Un
     val press = remember { MutableInteractionSource() }
     val height = when (style) { Preset.Tonal -> 64.dp; Preset.Ink -> 52.dp; Preset.Amoled -> 60.dp }
     val shape = RoundedCornerShape(height / 2)
-    Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
+    val reveal = LocalFloatingReveal.current
+    val ground = scheme.background
+    // The list fades out under the bar, so no row shows its other half below it.
+    Box(modifier.fillMaxWidth().graphicsLayer { alpha = reveal() }
+        .drawBehind { drawRect(Brush.verticalGradient(0f to ground.copy(alpha = 0f), 0.45f to ground.copy(alpha = 0.82f), 0.7f to ground, 1f to ground)) }
+        .windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 18.dp)) {
         Row(
             Modifier.fillMaxWidth().height(height).pressScale(press, 0.98f).glass(shape, elevated = style != Preset.Ink, style = style)
                 .then(if (onClick == null) Modifier else Modifier.clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick))

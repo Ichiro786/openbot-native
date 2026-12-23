@@ -9,7 +9,8 @@ import java.io.IOException
 sealed class RpcFailure(message: String) : IOException(message) {
     class Unsupported(val reason: String? = null) : RpcFailure("Unsupported operation or capabilities")
     class Malformed : RpcFailure("Invalid RPC response")
-    class Http(val status: Int) : RpcFailure("HTTP $status")
+    /** [detail] is the host's own explanation. Show it on screen only, it can name a page address. */
+    class Http(val status: Int, val detail: String? = null) : RpcFailure("HTTP $status")
 }
 
 class Route internal constructor(val method: String, val path: String)
@@ -52,7 +53,7 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
             }
         }
 
-    internal suspend fun browserView(tab: String, ready: (suspend (JsonObject) -> Unit) -> Unit,
+    internal suspend fun browserView(tab: String, options: BrowserViewOptions, ready: (suspend (JsonObject) -> Unit) -> Unit,
         frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
         val peer = connection ?: throw RpcFailure.Unsupported()
         val result = http(Route("POST", "/v1/browser/view/sessions"), ref("tabId", tab), capabilities).obj()
@@ -60,7 +61,7 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
         val path = "/v1/browser/view/sessions/$id"
         try {
             if (result.string("tabId") != tab || result.string("streamPath") != "$path/stream") malformed()
-            peer.browserStream("$path/stream", ready, frame)
+            peer.browserStream("$path/stream" + options.query(), options.acks, ready, frame)
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 try { http(Route("DELETE", path), JsonNull, capabilities, 3_000) }
@@ -106,7 +107,7 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
         val status = (result["status"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
             ?.takeIf { it in 100..599 } ?: throw RpcFailure.Malformed()
         val value = result["body"] ?: throw RpcFailure.Malformed()
-        if (status !in 200..299) throw RpcFailure.Http(status)
+        if (status !in 200..299) throw RpcFailure.Http(status, (value as? JsonObject)?.text("error")?.hostText())
         return value
     }
 }

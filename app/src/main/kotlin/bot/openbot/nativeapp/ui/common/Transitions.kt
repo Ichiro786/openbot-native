@@ -194,6 +194,10 @@ internal fun Modifier.backLayer(progress: () -> Float): Modifier {
     }
 }
 
+/** How much of a page's floating bars shows while the page comes back from under another; 1 at rest. */
+internal val ShownInFull: () -> Float = { 1f }
+internal val LocalFloatingReveal = androidx.compose.runtime.compositionLocalOf { ShownInFull }
+
 @Composable
 internal fun Modifier.previousLayer(progress: () -> Float): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl

@@ -45,6 +45,9 @@ enum class ConnectionStage(val label: String, val timeout: ConnectionError) {
     CONFIRM("Waiting for Team confirmation", ConnectionError.AUTH_TIMEOUT),
 }
 
+/** The host closed a live browser view and said why. */
+internal class BrowserViewEnded(val reason: String) : IOException("Browser view ended")
+
 class ConnectionFailure(
     val error: ConnectionError,
     internal val rpcCode: String? = null,
@@ -265,7 +268,7 @@ class OpenBotConnection internal constructor(
             }
         }
 
-    internal suspend fun browserStream(path: String, ready: (suspend (JsonObject) -> Unit) -> Unit,
+    internal suspend fun browserStream(path: String, acks: Boolean, ready: (suspend (JsonObject) -> Unit) -> Unit,
         frame: suspend (BrowserFrame) -> Unit) {
         val stream = TeamAuth.randomNonce(16)
         val opened = CompletableDeferred<Unit>()
@@ -284,7 +287,16 @@ class OpenBotConnection internal constructor(
                     if (active === attempt && !closed.get()) attempt.desktop(stream, "text", "data", input.toString())
                 }
             }
-            for (image in frames) frame(image)
+            for (image in frames) {
+                frame(image)
+                // The host holds back frames until the last ones are drawn, so a slow link never falls behind.
+                if (acks) withContext(dispatcher) {
+                    if (active === attempt && !closed.get()) attempt.desktop(stream, "text", "data", buildJsonObject {
+                        put("type", "ack")
+                        put("sequence", image.sequence)
+                    }.toString())
+                }
+            }
         } finally {
             withContext(NonCancellable + dispatcher) {
                 attempt.browserStreams.remove(stream)
@@ -295,8 +307,8 @@ class OpenBotConnection internal constructor(
     }
 
     private class BrowserStream(val opened: CompletableDeferred<Unit>, val frames: Mailbox<BrowserFrame>) {
-        fun close() {
-            val error = ConnectionFailure(ConnectionError.CLOSED)
+        fun close(reason: String? = null) {
+            val error = if (reason.isNullOrBlank()) ConnectionFailure(ConnectionError.CLOSED) else BrowserViewEnded(reason)
             opened.completeExceptionally(error)
             frames.close(error)
         }
@@ -699,7 +711,8 @@ class OpenBotConnection internal constructor(
                 val stream = (signal["streamId"] as? JsonPrimitive)?.content?.let(browserStreams::get) ?: return
                 when ((signal["type"] as? JsonPrimitive)?.content) {
                     "opened" -> stream.opened.complete(Unit)
-                    "close", "error" -> stream.close()
+                    "close" -> stream.close((signal["reason"] as? JsonPrimitive)?.contentOrNull)
+                    "error" -> stream.close((signal["message"] as? JsonPrimitive)?.contentOrNull)
                 }
                 return
             }

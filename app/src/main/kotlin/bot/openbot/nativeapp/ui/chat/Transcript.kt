@@ -38,6 +38,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -950,31 +952,32 @@ fun QuotedReplyPill(quoted: QuotedReply, onClick: (() -> Unit)?, modifier: Modif
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier
-            .widthIn(max = 280.dp)
+            .widthIn(max = 320.dp)
+            .height(IntrinsicSize.Min)
             .clip(RoundedCornerShape(16.dp))
             .background(scheme.surfaceContainerHigh.copy(alpha = 0.85f))
             .let { if (onClick != null) it.clickable(role = Role.Button, onClickLabel = "Go to quoted message", onClick = onClick) else it }
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("bubble.quote"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
                 .width(3.dp)
-                .height(28.dp)
+                .fillMaxHeight()
                 .clip(CircleShape)
                 .background(if (quoted.found) scheme.primary else scheme.outline),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f, fill = false)) {
             if (!quoted.author.isNullOrBlank()) {
-                Text(quoted.author, style = MaterialTheme.typography.labelSmall, color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(quoted.author, style = MaterialTheme.typography.labelLarge, color = scheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(
                 quoted.snippet,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = if (quoted.found) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                maxLines = 2,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
         }
