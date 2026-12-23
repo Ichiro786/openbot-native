@@ -491,9 +491,10 @@ suspend fun WorkspaceClient.mcpSignInStatus(name: String, flowId: String): McpSi
 
 suspend fun WorkspaceClient.completeMcpSignIn(name: String, flow: McpSignInState, callbackUrl: String): McpSignInState {
     val id = requireNotNull(flow.flowId)
-    require(!flow.terminal && validCallback(flow.url, callbackUrl, requireState = true))
+    val validated = validateCallback(flow.url, callbackUrl, requireState = true) as? CallbackValidation.Valid
+    require(!flow.terminal && validated != null)
     val result = request("POST", "/api/mcp/servers/${encSeg(name)}/sign-in/${encSeg(id)}",
-        buildJsonObject { put("callbackUrl", callbackUrl) }, timeoutMs = 60_000)
+        buildJsonObject { put("callbackUrl", validated.callbackUrl) }, timeoutMs = 60_000)
     return McpSignInState.from(result as JsonObject)
 }
 

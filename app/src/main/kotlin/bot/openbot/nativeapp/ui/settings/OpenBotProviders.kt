@@ -9,11 +9,17 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import bot.openbot.nativeapp.protocol.CallbackValidation
+import bot.openbot.nativeapp.protocol.hasLoopback
+import bot.openbot.nativeapp.protocol.validateCallback
 import bot.openbot.nativeapp.ui.common.*
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.coroutines.CancellationException
@@ -68,7 +74,8 @@ internal fun OpenBotProviders(
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
-    val browser = LocalUriHandler.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     // Persist only the workspace binding and opaque account ID. Never save OAuth URLs or codes.
     var pending by pendingLogin
     val binding = "$placeId/$id/"
@@ -332,7 +339,16 @@ internal fun OpenBotProviders(
     relay?.let { flow ->
         GlassDialog("Browser sign-in", onDismiss = { relay = null }, confirm = DialogAction("Close") { relay = null },
             scrollBody = true) {
-            RelayReturn(session, flow, busy, ::submit, { relay = null }, { issue = it }) { refresh++ }
+            RelayReturn(
+                peer = session,
+                id = flow,
+                busy = busy,
+                run = ::submit,
+                close = { relay = null },
+                issue = { issue = it },
+                label = id.orEmpty().ifBlank { "provider" },
+                onRestart = if (id != null && api.relayPath(id) != null) ({ submit { relay = api.startRelay(id) } }) else null,
+            ) { refresh++ }
             issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
@@ -341,6 +357,54 @@ internal fun OpenBotProviders(
         val account = auth?.account ?: pendingPaste?.takeIf { it.isNotEmpty() }
         val paste = pendingPaste != null
         var code by remember(auth) { mutableStateOf("") }
+        var showInAppAuth by remember(auth) { mutableStateOf(false) }
+        var useExternal by remember(auth) { mutableStateOf(false) }
+        var resumeTick by remember { mutableIntStateOf(0) }
+        val authUrl = auth?.url?.toString()
+        val loopback = remember(authUrl) { hasLoopback(authUrl) }
+        LifecycleResumeEffect(auth) {
+            resumeTick++
+            onPauseOrDispose {}
+        }
+        LaunchedEffect(auth, paste, resumeTick) {
+            if (auth != null && !paste && !session.offline) {
+                while (true) {
+                    val connected = runCatching {
+                        if (account != null) api.accountConnected(id, account)
+                        else api.status().any { it.id == id && it.state == "available" }
+                    }.getOrDefault(false)
+                    if (connected) {
+                        started(null)
+                        break
+                    }
+                    delay(2500)
+                }
+            }
+        }
+        if (showInAppAuth && authUrl != null) {
+            InAppAuthSheet(
+                title = "Sign in to $id",
+                authorizationUrl = authUrl,
+                requireState = false,
+                onIntercepted = { valid ->
+                    showInAppAuth = false
+                    submit {
+                        api.finishLogin(id, valid.callbackUrl, account)
+                        code = ""
+                        started(null)
+                    }
+                },
+                onFallbackToBrowser = {
+                    showInAppAuth = false
+                    useExternal = true
+                    if (!openBrowserTab(context, authUrl)) issue = "No browser could open the sign-in link."
+                },
+                onDismiss = {
+                    showInAppAuth = false
+                    useExternal = true
+                },
+            )
+        }
         val cancel = {
             code = ""
             started(null)
@@ -350,7 +414,18 @@ internal fun OpenBotProviders(
             confirm = DialogAction(if (paste) "Submit" else "Check status", enabled = !busy && (!paste || code.isNotBlank())) {
                 submit {
                     if (paste) {
-                        api.finishLogin(id, code, account)
+                        val trimmed = code.trim()
+                        if (authUrl != null && ':' in trimmed) {
+                            when (val validated = validateCallback(authUrl, trimmed, requireState = false)) {
+                                is CallbackValidation.Valid -> api.finishLogin(id, validated.callbackUrl, account)
+                                is CallbackValidation.Invalid -> {
+                                    issue = validated.message
+                                    return@submit
+                                }
+                            }
+                        } else {
+                            api.finishLogin(id, trimmed, account)
+                        }
                         code = ""
                     } else {
                         val connected = if (account != null) api.accountConnected(id, account)
@@ -364,11 +439,29 @@ internal fun OpenBotProviders(
                 }
             }, dismiss = DialogAction("Cancel", enabled = !busy, onClick = cancel)) {
             if (auth != null) {
-                Text("Open ${auth.url.host} to authorize this server.")
-                auth.code?.let { Text("Enter this device code in the browser · $it") }
-                TextButton(onClick = { submit { browser.openUri(auth.url.toString()) } }, enabled = !busy) { Text("Open browser") }
+                Text("Authorize $id for this server.")
+                auth.code?.let { deviceCode ->
+                    Text("Enter this device code: $deviceCode")
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(deviceCode)) }) { Text("Copy code") }
+                }
+                if (loopback && !useExternal) {
+                    Button(onClick = { showInAppAuth = true }, enabled = !busy) { Text("Sign in in app") }
+                    TextButton(onClick = {
+                        useExternal = true
+                        if (!openBrowserTab(context, authUrl)) issue = "No browser could open the sign-in link."
+                    }, enabled = !busy) { Text("Open in browser") }
+                } else {
+                    TextButton(onClick = {
+                        if (!openBrowserTab(context, authUrl)) issue = "No browser could open the sign-in link."
+                    }, enabled = !busy) { Text("Open browser") }
+                }
             }
-            if (paste) SecretField(code, { code = it.take(2048) }, "Authorization code", enabled = !busy)
+            if (paste) {
+                if (loopback) {
+                    Text("If the browser shows a localhost / 127.0.0.1 error, copy the full URL from the address bar and paste it here.")
+                }
+                SecretField(code, { code = it.take(4096); issue = null }, if (loopback) "Callback URL or code" else "Authorization code", enabled = !busy)
+            }
             issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }

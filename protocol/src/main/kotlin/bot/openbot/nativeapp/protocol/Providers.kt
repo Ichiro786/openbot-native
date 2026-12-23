@@ -158,15 +158,56 @@ suspend fun WorkspaceClient.signInStatus(id: String, flowId: String): SignInFlow
     SignInFlow.from(request("GET", path(id, "auth/status") + "?flowId=" + java.net.URLEncoder.encode(flowId, "UTF-8")) as? JsonObject)
 
 /** The code the provider's page showed after signing in, pasted back. Security: sent only to the workspace that started the flow. */
+fun validateProviderReturn(flow: SignInFlow, value: String, allowCode: Boolean): CallbackValidation {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) {
+        return CallbackValidation.Invalid(CallbackProblem.Empty, "Paste the code or return URL from your browser.")
+    }
+    if (allowCode && ':' !in trimmed && !trimmed.startsWith("?") &&
+        !trimmed.startsWith("code=", ignoreCase = true) &&
+        !trimmed.startsWith("state=", ignoreCase = true) &&
+        !trimmed.startsWith("error=", ignoreCase = true)
+    ) {
+        if (trimmed.length > 4096) {
+            return CallbackValidation.Invalid(CallbackProblem.TooLong, "That authorization code is too long.")
+        }
+        if (trimmed.all { it in '!'..'~' }) {
+            return CallbackValidation.Valid(
+                callbackUrl = trimmed,
+                query = "",
+                code = trimmed,
+                error = null,
+            )
+        }
+        return CallbackValidation.Invalid(
+            CallbackProblem.UnsafeUrl,
+            "Authorization codes cannot contain spaces or control characters.",
+        )
+    }
+    val validation = validateCallback(flow.url, trimmed)
+    if (!allowCode && validation is CallbackValidation.Invalid && ':' !in trimmed && !trimmed.startsWith("?")) {
+        return CallbackValidation.Invalid(
+            CallbackProblem.WrongSignInUrl,
+            "This sign-in requires the full callback URL from the browser address bar, not just a code.",
+        )
+    }
+    return validation
+}
+
 fun validProviderReturn(flow: SignInFlow, value: String, allowCode: Boolean) =
-    validCallback(flow.url, value) || (allowCode && value.length in 1..4096 &&
-        value.all { it in '!'..'~' } && ':' !in value)
+    validateProviderReturn(flow, value, allowCode) is CallbackValidation.Valid
 
 suspend fun WorkspaceClient.finishSignIn(id: String, flow: SignInFlow, value: String, allowCode: Boolean) {
-    require(flow.waiting && validProviderReturn(flow, value, allowCode))
+    val validated = validateProviderReturn(flow, value, allowCode) as? CallbackValidation.Valid
+    require(flow.waiting && validated != null)
+    val payload = if (validated.query.isEmpty() && validated.code != null && ':' !in validated.callbackUrl) {
+        validated.code
+    } else {
+        validated.callbackUrl
+    }
     request("POST", path(id, "auth/complete"), buildJsonObject {
         put("flowId", requireNotNull(flow.flowId))
-        put(if (':' in value) "callbackUrl" else "code", value)
+        put(if (':' in payload) "callbackUrl" else "code", payload)
     }, timeoutMs = 60_000)
 }
 

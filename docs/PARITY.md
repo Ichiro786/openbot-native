@@ -9,6 +9,35 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc14
+
+Branch `fix/rc14-connector-signin` (versionCode `10109` + CI run number, versionName `1.3.0-rc14`). Builds directly on merged rc13.
+
+### Connector, app, and provider sign-in fixes (verified in source & JVM unit tests)
+
+- **Capability-based relay strategy (`LiveSync.kt`, `Apps.kt`, `OpenBotApps.kt`, `AndroidManifest.xml`, `MainActivity.kt`):**
+  - Advertises `sign-in-relay-return-v1` and `sign-in-relay-deep-link-v1` alongside `sign-in-relay-v1` in `LiveSync` capabilities and registers `openbot://mcp-sign-in` in `AndroidManifest.xml` + `MainActivity.kt` with an in-memory buffered return receiver so returns arriving before resume are not dropped.
+  - `startMcpRelay` selects `mcp/start-return` (`client: "app"`) when `sign-in-relay-return-v1` is offered, `mcp/start-deep-link` when `sign-in-relay-deep-link-v1` is offered, and falls back to `mcp/start` (loopback) otherwise or on `400`/`404`.
+  - Installed HTTP MCP servers in `OpenBotPluginDetail` / `OpenBotMcp` (`ServerControls`) now expose a direct Sign in / Reconnect button wired to the same relay flow.
+- **In-app WebView authorization surface (`InAppAuthSheet.kt`, `SignInReturnDialog.kt`, `OpenBotApps.kt`, `OpenBotProviders.kt`, `Plugins.kt`, `RichCards.kt`):**
+  - Whenever an authorization URL uses a loopback `redirect_uri` (`http://127.0.0.1`, `localhost`, `[::1]`), `SignInReturnDialog`, `RelayReturn`, `OpenBotProviders`, `PluginDetailScreen`, and `ConnectorCardView` open the M3E `InAppAuthSheet` instead of sending the user to an external browser to hit `ERR_CONNECTION_REFUSED`.
+  - Dual interception (`shouldInterceptRequest` + `shouldOverrideUrlLoading` + `onPageStarted`) captures the loopback/callback redirect BEFORE any loopback TCP connection is attempted, validates state/code, and submits automatically.
+  - Detects WebView-blocked providers (e.g. Google `disallowed_useragent` / `accounts.google.com/v3/signin/rejected` / HTTP 403 block text) and transitions gracefully to Custom Tabs external browser + paste fallback with clear guidance. Never logs or persists authorization URLs, codes, or state tokens.
+- **Loopback & paste-return validation (`LoopbackReturn.kt`, `Connectors.kt`, `Providers.kt`, `Apps.kt`):**
+  - `validateCallback` / `validateProviderReturn` / `validateRelayResponse` accept real browser copy-paste shapes: leading/trailing whitespace & newlines, `localhost` ↔ `127.0.0.1` ↔ `[::1]` equivalence on the same port, omitted `http://` prefix on loopback URLs, empty vs `/` path equivalence, percent-encoded paths/queries, extra harmless/repeated query parameters, trailing `#` / empty `&` segments, query-only `?code=...&state=...`, and bare authorization codes where accepted (`allowCode`).
+  - Preserves strict state/nonce validation, port/path matching, and safe scheme/host checks; surfaces specific `CallbackProblem` messages (`Empty`, `TooLong`, `SessionMissingOrExpired`, `WrongPortOrPath`, `WrongSignInUrl`, `StateMismatch`, `DuplicateParameter`, `MissingCodeOrError`) instead of generic mismatch text.
+- **Nine built-in connectors (`AppConnectors.kt`, `OpenBotConnectors.kt`):**
+  - **GitHub:** preserves `available`, `error`, `installUrl`, and `revokeUrl` in `connectorStatus("github")`; surfaces host-unconfigured state honestly (`Host setup required`) instead of throwing `Unsupported`; adds monospace code card, one-tap Copy / Copy & open GitHub, active polling + `ON_RESUME` refresh, error banner, `installUrl` repository picker link, and `IntegrationSession.notifyChanged()` list projection on completion.
+  - **Slack & Discord:** moves pending `nonce` + unconsumed `openbot://slack-workspace` / `openbot://discord-guild` deep-link buffer into `MessagingReturnViewModel` + `MutableStateFlow` so switching apps or transient WebRTC reconnects no longer wipe the nonce or drop the return; surfaces honest message if host returns `url = null`.
+  - **Telegram:** adds waiting guidance, `ON_RESUME` + automatic polling, and honest message if host Telegram bot is unconfigured.
+  - **WhatsApp:** `WhatsAppLinkViewModel` checks `link/state` on mount, preserves active pairing code across app switches, formats 8-character pairing code with Copy button, retries polling across transient reconnect errors, and invalidates hub on `"linked"`.
+  - **1Password, Bitwarden, Proton Pass:** preserves `error`, `vaultNames`, `loginCount`, `serverUrl`, and `expiresAt`; adds inline HTTPS URL validation & `https://vault.bitwarden.com` default for Bitwarden, `errorCode` (`plan`, `extra-password`, `expired`) mapping and link-copy/progress UI for Proton Pass, and automatic hub refresh when connecting/signing-in completes.
+- **Device & live-host verification boundaries (still requires Arshaan's device + real accounts):**
+  - Google WebView policy (`disallowed_useragent` vs allowed OAuth consent on Android System WebView) and live Chrome Custom Tabs `openbot://mcp-sign-in` bounce on GCP OpenBot v0.95.0.
+  - Live GitHub device-flow approval and repository selection against a configured host GitHub OAuth App.
+  - Live Slack/Discord workspace install (requires OpenBot auth API vendor OAuth registration + host messaging config), Telegram bot start, and WhatsApp linked-device pairing.
+  - Standard Gradle Android APK build on CI (`com.android.application` 8.13.0 plugin resolution requires CI/network).
+
 ## 1.3.0-rc13
 
 Branch `fix/rc13-neon-polish` (versionCode `10108` + CI run number, versionName `1.3.0-rc13`). Builds directly on merged rc12 (PR #28 `00d6b4f`).

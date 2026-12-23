@@ -366,6 +366,25 @@ fun ConnectorCardView(
     var busy by remember(message.id) { mutableStateOf(false) }
     var localError by remember(message.id) { mutableStateOf<String?>(null) }
     var dismissed by remember(message.id) { mutableStateOf(false) }
+    var inAppAuthUrl by remember(message.id) { mutableStateOf<String?>(null) }
+
+    val activeInAppUrl = inAppAuthUrl
+    if (activeInAppUrl != null) {
+        bot.openbot.nativeapp.ui.settings.InAppAuthSheet(
+            title = "Sign in · ${connector.label}",
+            authorizationUrl = activeInAppUrl,
+            requireState = false,
+            onIntercepted = { inAppAuthUrl = null },
+            onFallbackToBrowser = {
+                val fallback = activeInAppUrl
+                inAppAuthUrl = null
+                if (!bot.openbot.nativeapp.ui.settings.openBrowserTab(context, fallback)) {
+                    localError = "No browser could open the authorization link."
+                }
+            },
+            onDismiss = { inAppAuthUrl = null },
+        )
+    }
 
     if (connector.dismissed || connector.superseded || dismissed) return
 
@@ -432,8 +451,11 @@ fun ConnectorCardView(
                                 try {
                                     val url = workspace.authorizeConnector(botId, message.id, threadId, connector.alias)
                                     if (url != null && bot.openbot.nativeapp.protocol.safeAuthorizationUrl(url)) {
-                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                                            .onFailure { localError = "No browser could open the authorization link." }
+                                        if (bot.openbot.nativeapp.protocol.hasLoopback(url)) {
+                                            inAppAuthUrl = url
+                                        } else if (!bot.openbot.nativeapp.ui.settings.openBrowserTab(context, url)) {
+                                            localError = "No browser could open the authorization link."
+                                        }
                                     } else {
                                         localError = "The workspace did not return an authorization link."
                                     }
