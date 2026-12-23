@@ -642,7 +642,7 @@ private fun Conversation(
                             }
                         }
                         message.kind == "compaction" -> CompactionLine(message)
-                        message.card != null -> CardView(message, ws, bot?.id, threadId)
+                        message.card != null -> CardView(message, ws, bot?.id, threadId, openPlugin)
                         message.signIn != null -> SignInCardView(
                             message = message,
                             card = message.signIn!!,

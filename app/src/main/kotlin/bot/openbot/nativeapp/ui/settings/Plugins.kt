@@ -1041,7 +1041,7 @@ fun PluginDetailScreen(
 fun McpServersScreen(model: AppModel, onBack: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return MissingWorkspace(onBack)
-    if (ws.isOpenBot) return OpenBotAppPage(ws, "Custom MCP servers", onBack) { OpenBotMcp(it) }
+    if (ws.isOpenBot) return OpenBotAppPage(ws, "Custom MCP servers", onBack, collapsing = true) { OpenBotMcp(it) }
     val snackbar = LocalSnackbar.current
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()

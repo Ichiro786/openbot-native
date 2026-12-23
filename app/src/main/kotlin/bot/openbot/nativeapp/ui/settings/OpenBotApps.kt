@@ -1,11 +1,14 @@
 package bot.openbot.nativeapp.ui.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -68,8 +71,9 @@ internal class AppPage(val ws: Workspace, peer: IntegrationSession, private val 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun OpenBotAppPage(ws: Workspace, title: String, onBack: () -> Unit, content: @Composable (AppPage) -> Unit) {
+internal fun OpenBotAppPage(ws: Workspace, title: String, onBack: () -> Unit, collapsing: Boolean = false, content: @Composable (AppPage) -> Unit) {
     IntegrationPage(ws, title, onBack, showCache = true) { peer, revision ->
         val scope = rememberCoroutineScope()
         val page = remember { AppPage(ws,peer,scope).also { it.upstream = revision } }
@@ -77,15 +81,24 @@ internal fun OpenBotAppPage(ws: Workspace, title: String, onBack: () -> Unit, co
         LaunchedEffect(revision, peer) {
             if (page.upstream != revision) { page.upstream = revision; page.revision++ }
         }
-        Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
-            GlassTopBar(title, onBack, subtitle = ws.saved.shown) {
+        val scroll = if (collapsing) TopAppBarDefaults.exitUntilCollapsedScrollBehavior() else null
+        val modifier = if (scroll == null) Modifier else Modifier.nestedScroll(scroll.nestedScrollConnection)
+        Column(modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
+            val refresh: @Composable () -> Unit = {
                 IconButton({ page.revision++ }, enabled = !page.busy) { Icon(Icons.Rounded.Refresh,"Refresh") }
             }
+            if (scroll == null) GlassTopBar(title, onBack, subtitle = ws.saved.shown, actions = refresh)
+            else MediumTopAppBar(
+                title = { Text(title) },
+                navigationIcon = { GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.testTag("back")) },
+                actions = { refresh() },
+                scrollBehavior = scroll,
+            )
             if (peer.offline) Text("Offline · saved data", Modifier.padding(horizontal = 20.dp),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (page.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            page.notice?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.primary) }
-            content(page)
+            page.notice?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.primary) }
+            Column(Modifier.weight(1f).clipToBounds()) { content(page) }
         }
         page.confirm?.let { action ->
             GlassDialog("Confirm removal", { page.confirm = null }, action, DialogAction("Cancel") { page.confirm = null }) {
@@ -96,18 +109,27 @@ internal fun OpenBotAppPage(ws: Workspace, title: String, onBack: () -> Unit, co
 }
 
 @Composable
-internal fun <T : Any> AppData(page: AppPage, load: suspend IntegrationSession.() -> T, content: @Composable (T) -> Unit) {
+internal fun <T : Any> AppData(
+    page: AppPage,
+    load: suspend IntegrationSession.() -> T,
+    observe: (suspend IntegrationSession.((T) -> Unit) -> Unit)? = null,
+    content: @Composable (T) -> Unit,
+) {
     var data by remember { mutableStateOf<T?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(page.revision, page.peer) {
         error = null
         val peer = page.peer
+        if (peer.offline && data != null && observe == null) return@LaunchedEffect
         if (data == null && !peer.offline) {
             try { data = peer.cached?.let { load(it) } }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { }
         }
-        try { data = load(peer) }
+        try {
+            if (observe == null) data = load(peer)
+            else observe(peer) { data = it }
+        }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             if (e is RpcFailure.Http && e.status in setOf(401, 403, 404)) data = null
@@ -116,7 +138,10 @@ internal fun <T : Any> AppData(page: AppPage, load: suspend IntegrationSession.(
     }
     val value = data
     when {
-        value != null -> content(value)
+        value != null -> {
+            error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+            content(value)
+        }
         error != null -> Empty("Couldn’t load apps", error.orEmpty()) {
             TextButton({ page.revision++ }) { Text("Try again") }
         }
@@ -233,15 +258,10 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
 @Composable
 internal fun OpenBotPluginDetail(page: AppPage, appId: String, openMcp: () -> Unit) {
     if (appId.startsWith("connector:")) return OpenBotChatApps(page,appId)
-    AppData<Triple<CatalogPlugin?, List<McpRow>?, McpStatus?>>(page, {
-        coroutineScope {
-            val directory = async { plugins().find { it.slug == appId } }
-            val status = async { optionalAppRead { mcpStatus() } }
-            val servers = optionalAppRead { mcpConfigs() }
-            val plugin = directory.await()
-            Triple(plugin, servers?.map { McpRow(it, listOfNotNull(plugin)) }, status.await())
-        }
-    }) { (plugin, servers, status) ->
+    AppData(page, {
+        val plugin = plugins().find { it.slug == appId }
+        plugin to if (offline) null else installedApps(listOfNotNull(plugin))
+    }) { (plugin, installedApps) ->
         if (plugin == null) return@AppData Empty("Plugin unavailable", "This listing is unavailable for this workspace.")
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -252,15 +272,21 @@ internal fun OpenBotPluginDetail(page: AppPage, appId: String, openMcp: () -> Un
             Text("${plugin.info.string("creatorName")} · v${plugin.info.string("version")}", color = MaterialTheme.colorScheme.primary)
             Text(plugin.info.string("description"))
             plugin.apps.forEach { app ->
-                Text(app.info.string("name"),style = MaterialTheme.typography.titleLarge)
-                app.info.text("description")?.let { Text(it) }
-                if (servers == null || status == null) {
-                    SettingRow("Installation unavailable", "Refresh to check installed servers and permissions.")
-                    return@forEach
+                AppPanel {
+                    Text(app.info.string("name"), style = MaterialTheme.typography.titleLarge)
+                    app.info.text("description")?.let { Text(it) }
+                    val servers = installedApps?.servers
+                    if (servers == null) {
+                        Text(installedApps?.error ?: "Waiting for the server to check installation.")
+                        if (installedApps != null) TextButton({ page.revision++ }) { Text("Retry") }
+                    } else {
+                        val installed = servers.filter { app in it.apps }
+                        if (installed.isEmpty()) key(app.info) { InstallApp(page,app) }
+                        else installed.forEach { server ->
+                            key(server.id) { ServerControls(page, server, installedApps.status, installedApps.error) }
+                        }
+                    }
                 }
-                val installed = servers.filter { app in it.apps }
-                if (installed.isEmpty()) key(app.info) { InstallApp(page,app) }
-                else installed.forEach { server -> key(server.id) { ServerControls(page,server,status) } }
             }
             TextButton(openMcp) { Text("Manage MCP servers") }
         }
@@ -271,15 +297,23 @@ internal fun OpenBotPluginDetail(page: AppPage, appId: String, openMcp: () -> Un
 private fun InstallApp(page: AppPage, app: PluginApp) {
     val values = remember { mutableStateMapOf<String,String>() }
     val link = app.method == "link" && "sign-in-relay-v1" !in page.peer.absent
+    var useKey by rememberSaveable { mutableStateOf(false) }
     if (app.method == "local" || app.method == "link" && !link && app.fields.isEmpty()) {
-        Text("Finish setup in OpenBot on the host, then refresh.")
+        Text(if (app.method == "local") "This app requires local setup on the host."
+            else "The host disabled remote browser sign-in (sign-in-relay-v1).")
         return
     }
     if ((app.info["macAutomation"] as? JsonArray)?.isNotEmpty() == true) Text("Requires a Mac host.")
     if (!app.http) Text("The host will run ${app.server.string("command")} " +
         app.server.getValue("args").jsonArray.joinToString(" ") { it.jsonPrimitive.content })
     else Text("Server · ${app.server.string("url").toHttpUrlOrNull()?.host}")
-    if (link) {
+    if (link && app.fields.isNotEmpty()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!useKey, { useKey = false }, { Text("Browser") })
+            FilterChip(useKey, { useKey = true }, { Text("API key") })
+        }
+    }
+    if (link && !useKey) {
         RelayButton(page,app.config(link = true))
         return
     }
@@ -295,65 +329,248 @@ private fun InstallApp(page: AppPage, app: PluginApp) {
     }
 }
 
+private class InstalledApps(val servers: List<McpRow>?, val status: McpStatus?, val error: String? = null)
+
+private suspend fun IntegrationSession.installedApps(plugins: List<CatalogPlugin> = emptyList()): InstalledApps {
+    val servers = try { mcpServers(plugins) }
+    catch (e: CancellationException) { throw e }
+    catch (e: Exception) { return InstalledApps(null, null, integrationError(e)) }
+    if (offline || servers.isEmpty()) return InstalledApps(servers, null)
+    return try { InstalledApps(servers, mcpStatus()) }
+    catch (e: CancellationException) { throw e }
+    catch (e: Exception) { InstalledApps(servers, null, integrationError(e)) }
+}
+
 @Composable
-private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus) {
+private fun AppPanel(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+    }
+}
+
+@Composable
+private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, error: String?,
+    chatFlow: MutableState<String?>? = null) {
+    val chat = chatFlow != null
     val id = server.id
     val name = server.name
     val enabled = server.enabled
-    val canRelay = server.transport == "http" && "sign-in-relay-v1" !in page.peer.absent
-    var relayFlowId by rememberSaveable(id) { mutableStateOf<String?>(null) }
-    Text("$name · ${server.transport} · ${if (enabled) "Enabled" else "Disabled"}", style = MaterialTheme.typography.titleMedium)
-    if (id in status.signedIn) Text("Signed in", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-    if (!status.canManage(id)) {
-        Text("You can use this server. Management requires additional permission.")
-        return
-    }
-    val startServerRelay = {
+    val signed = status?.signedIn?.contains(id) == true
+    val manage = status?.canManage(id) == true && !page.peer.offline
+    val http = server.transport == "http"
+    val relay = http && "sign-in-relay-v1" !in page.peer.absent
+    var menu by remember { mutableStateOf(false) }
+    var flow by (chatFlow ?: rememberSaveable(id) { mutableStateOf<String?>(null) })
+    var configure by rememberSaveable(id) { mutableStateOf(false) }
+    var testError by remember(id) { mutableStateOf(false) }
+    val start = {
         page.run {
-            val cfg = page.peer.mcpServerConfig(id) ?: malformed()
-            relayFlowId = page.peer.startMcpRelay(cfg).checked(key = "flowId").string("flowId")
+            val config = page.peer.mcpServerConfig(id) ?: throw RpcFailure.Http(404)
+            if (config.text("transport") != "http" || config.text("name") != name) throw RpcFailure.Http(409)
+            flow = page.peer.startMcpRelay(config).checked(key = "flowId").string("flowId")
         }
     }
-    val activeFlow = relayFlowId
-    if (activeFlow != null) {
-        RelayReturn(
-            peer = page.peer,
-            id = activeFlow,
-            busy = page.busy,
-            run = page::run,
-            close = { relayFlowId = null },
-            issue = { page.notice = it },
-            label = name,
-            onRestart = startServerRelay,
-        ) {
-            page.peer.notifyChanged()
-            page.revision++
+    val test = {
+        page.run {
+            testError = false
+            try { page.notice = "${page.peer.testInstalledMcp(id)} tools available" }
+            catch (e: McpTestFailure) { testError = true; throw e }
         }
-        return
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (canRelay) {
-            Button(startServerRelay, enabled = !page.busy) {
-                Text(if (id in status.signedIn) "Reconnect" else "Sign in")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        BrandLogo(name, name, 48.dp)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text("${server.transport.uppercase()} · ${if (enabled) "Enabled" else "Disabled"}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (manage && !chat) Box {
+            IconButton({ menu = true }, enabled = !page.busy && flow == null) { Icon(Icons.Rounded.MoreVert, "Manage $name") }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem({ Text("Test") }, { menu = false; test() })
+                DropdownMenuItem({ Text(if (enabled) "Disable" else "Enable") }, {
+                    menu = false
+                    page.run { page.peer.changeMcp(id, !enabled) }
+                })
+                if (http && "mcp-sign-in-app-v1" !in page.peer.absent) {
+                    DropdownMenuItem({ Text("OAuth client") }, { menu = false; configure = true })
+                }
+                if (signed) DropdownMenuItem({ Text("Sign out") }, {
+                    menu = false
+                    page.remove("Sign out of $name on this server?") { page.peer.signOutMcp(id) }
+                })
+                DropdownMenuItem({ Text("Remove", color = MaterialTheme.colorScheme.error) }, {
+                    menu = false
+                    page.remove("Remove $name from ${page.ws.saved.shown}?") { page.peer.changeMcp(id, null) }
+                })
             }
         }
-        if (id in status.signedIn) TextButton({ page.remove("Sign out of $name on this server?") { page.peer.signOutMcp(id) } }) { Text("Sign out") }
-        OutlinedButton({ page.run { page.notice = "${page.peer.testInstalledMcp(id)} tools available" } }, enabled = !page.busy) { Text("Test") }
-        OutlinedButton({ page.run { page.peer.changeMcp(id,!enabled) } },enabled = !page.busy) { Text(if (enabled) "Disable" else "Enable") }
-        TextButton({ page.remove("Remove $name from ${page.ws.saved.shown}?") { page.peer.changeMcp(id,null) } },
-            enabled = !page.busy) { Text("Remove",color = MaterialTheme.colorScheme.error) }
+    }
+    val failed = error != null || testError
+    val label = when {
+        failed -> "Error"
+        status == null || page.peer.offline -> "Saved · offline"
+        signed -> if (chat) status.signInLabel(id) else "Signed in"
+        relay -> "Needs sign-in"
+        !enabled -> "Disabled"
+        else -> "Installed"
+    }
+    val colors = MaterialTheme.colorScheme
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.padding(vertical = 8.dp),
+            color = if (failed) colors.errorContainer else colors.secondaryContainer) {
+            Text(label, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium)
+        }
+        if (manage && flow == null && !(chat && signed)) {
+            when {
+                !enabled && !chat && (!relay || signed) -> Button({ page.run { page.peer.changeMcp(id, true) } }, enabled = !page.busy) { Text("Enable") }
+                relay -> Button(start, enabled = !page.busy) { Text(if (signed) "Reconnect" else "Sign in") }
+                !chat -> FilledTonalButton(test, enabled = !page.busy) { Text("Test") }
+            }
+        }
+    }
+    when {
+        error != null -> Text(error, color = colors.error)
+        status != null && !status.canManage(id) && !signed -> Text("Only a server manager can sign in.")
+        http && !relay && !signed -> Text("The host disabled remote browser sign-in (sign-in-relay-v1).")
+    }
+    if (manage && configure) OAuthClient(page, server) { configure = false }
+    flow?.let { active ->
+        RelayReturn(page.peer, active, page.busy, page::run, { flow = null }, name, start) {
+            page.revision++
+        }
+    }
+}
+
+@Composable
+private fun OAuthClient(page: AppPage, server: McpRow, close: () -> Unit) {
+    val id = server.id
+    AppData(page, { signInApp(id) }) { state ->
+        val app = state["app"] as? JsonObject
+        var client by remember(app) { mutableStateOf(app?.text("clientId").orEmpty()) }
+        var secret by remember(app) { mutableStateOf("") }
+        var scope by remember(app) { mutableStateOf(app?.text("scope").orEmpty()) }
+        HorizontalDivider()
+        Text("OAuth client", style = MaterialTheme.typography.titleMedium)
+        Text("Only set this up if the service requires your own OAuth app. Credentials are stored on ${page.ws.saved.shown}.")
+        state.text("redirectUrl")?.let { url ->
+            androidx.compose.foundation.text.selection.SelectionContainer { Text("Redirect URI · $url") }
+        }
+        OutlinedTextField(client, { client = it }, Modifier.fillMaxWidth(), label = { Text("Client ID") }, singleLine = true)
+        SecretField(secret, { secret = it }, if (app?.get("secretSaved") == JsonPrimitive(true))
+            "Client secret (blank keeps saved secret)" else "Client secret (optional)", password = true)
+        OutlinedTextField(scope, { scope = it }, Modifier.fillMaxWidth(), label = { Text("Scopes (optional)") })
+        FlowRow {
+            Button({ page.run {
+                page.peer.saveSignInApp(id, client, secret, scope)
+                secret = ""
+                close()
+            } }, enabled = client.isNotBlank() && !page.busy) { Text("Save") }
+            TextButton(close) { Text("Cancel") }
+            if (app != null) TextButton({ page.remove("Remove the OAuth client for ${server.name}?") {
+                page.peer.removeSignInApp(id)
+                close()
+            } }) { Text("Remove client") }
+        }
+    }
+}
+
+@Composable
+internal fun ChatConnectionCard(ws: Workspace, card: JsonObject, openPlugin: (String) -> Unit) {
+    val app = card.text("appId")
+    val id = app ?: card.text("mcpServerId") ?: return
+    val chatFlow = rememberSaveable(ws.saved.place.id, id) { mutableStateOf<String?>(null) }
+    val session by ws.integrations.collectAsStateWithLifecycle()
+    val revision by ws.integrationRevision.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    AppPanel {
+        val peer = session
+        if (peer == null) {
+            Text("Reconnect to check sign-in.")
+            return@AppPanel
+        }
+        val page = remember(ws, id) { AppPage(ws, peer, scope) }
+        SideEffect { page.peer = peer }
+        LaunchedEffect(revision) { page.revision++ }
+        if (app != null) {
+            val connector = connectorLabels[app]
+            val target = if (connector != null) "connector:$app" else app
+            AppData(page, {
+                if (connector != null) {
+                    val status = connectorStatus(app)
+                    connector to (status.text("state") == "connected" ||
+                        status.objects("connections").any { it.text("state") == "connected" })
+                } else {
+                    val plugin = plugins().find { it.slug == app } ?: throw RpcFailure.Http(404)
+                    val servers = mcpServers(listOf(plugin))
+                    val signed = if (offline || plugin.apps.none { it.method == "link" }) emptySet() else mcpStatus().signedIn
+                    plugin.info.string("name") to plugin.apps.all { entry ->
+                        servers.any { entry in it.apps && it.enabled && (entry.method != "link" || it.id in signed) }
+                    }
+                }
+            }) { (name, connected) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    BrandLogo(app, name)
+                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    if (connected) Text("Connected", color = MaterialTheme.colorScheme.primary)
+                    else Button({ openPlugin(target) }) { Text("Connect") }
+                }
+            }
+            return@AppPanel
+        }
+        page.notice?.let { Text(it) }
+        AppData(page, { installedApps() }) { data ->
+            val server = data.servers?.singleOrNull { it.id == id && it.transport == "http" }
+            if (server == null) Text(data.error ?: "This MCP server is no longer installed.")
+            else ServerControls(page, server, data.status, data.error, chatFlow)
+        }
     }
 }
 
 @Composable
 internal fun OpenBotMcp(page: AppPage) {
-    AppData(page,{ mcpServers() to mcpStatus() }) { (servers,status) ->
-        var add by remember { mutableStateOf(false) }
-        LazyColumn(Modifier.fillMaxSize().testTag("mcp"),contentPadding = PaddingValues(20.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Button({ add = !add }, Modifier.testTag("mcp.add")) { Text(if (add) "Cancel" else "Add MCP server") } }
-            if (add) item { CustomServer(page) { add = false } }
-            if (servers.isEmpty()) item { Text("No MCP servers configured.") }
-            items(servers,key = { it.id }) { server -> ServerControls(page,server,status) }
+    AppData(page, { installedApps() }) { data ->
+        var add by rememberSaveable { mutableStateOf(false) }
+        var query by rememberSaveable { mutableStateOf("") }
+        val servers = data.servers.orEmpty()
+        val search = servers.size > 5 || query.isNotEmpty()
+        val visible = servers.filter { it.name.contains(query, true) || it.transport.contains(query, true) }
+        LazyColumn(Modifier.fillMaxSize().testTag("mcp"), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Servers · ${servers.size}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    FilledTonalButton({ add = !add }, Modifier.testTag("mcp.add"), enabled = !page.peer.offline) {
+                        Text(if (add) "Cancel" else "Add server")
+                    }
+                }
+            }
+            if (add) item { AppPanel { CustomServer(page) { add = false } } }
+            if (search) item {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    shape = MaterialTheme.shapes.extraLarge, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    placeholder = { Text("Search servers or transport") })
+            }
+            if (visible.isEmpty()) item {
+                AppPanel {
+                    Text(when {
+                        data.error != null -> "Couldn’t load servers"
+                        servers.isEmpty() -> "Add your first server"
+                        else -> "No matching servers"
+                    }, style = MaterialTheme.typography.titleMedium)
+                    Text(data.error ?: if (servers.isEmpty()) "Connect a remote HTTP service or run a command on your host."
+                        else "Try a different name or transport.")
+                    if (data.error != null) TextButton({ page.revision++ }) { Text("Retry") }
+                }
+            }
+            visible.groupBy { it.enabled }.toSortedMap(reverseOrder()).forEach { (enabled, group) ->
+                item { Text(if (enabled) "Enabled" else "Disabled", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+                items(group, key = { it.id }) { server ->
+                    AppPanel { ServerControls(page, server, data.status, data.error) }
+                }
+            }
         }
     }
 }
@@ -370,11 +587,19 @@ private fun CustomServer(page: AppPage, close: () -> Unit) {
             FilterChip(http,{ http = true },{ Text("HTTP") })
             FilterChip(!http,{ http = false },{ Text("stdio") })
         }
-        OutlinedTextField(name,{ name = it },label = { Text("Server name") },singleLine = true)
+        OutlinedTextField(name,{ name = it }, Modifier.fillMaxWidth(), label = { Text("Server name") },singleLine = true)
         SecretField(address,{ address = it },if (http) "Server URL" else "Command on host")
         if (!http) SecretField(args,{ args = it },"Arguments, one per line",multiline = true)
         SecretField(credentials,{ credentials = it },if (http) "Headers, one Name: value per line" else "Environment, one KEY=value per line",multiline = true)
-        Button({ page.run {
+        val valid = !page.busy && name.isNotBlank() && address.isNotBlank()
+        if (http && credentials.isBlank() && "sign-in-relay-v1" !in page.peer.absent) {
+            Button({ page.run {
+                page.peer.saveForSignIn(mcpConfig(name.trim(), true, address.trim(), "", emptyList(), emptyMap()))
+                page.notice = "Saved disabled. Sign in from the server card, then enable it."
+                close()
+            } }, Modifier.fillMaxWidth(), enabled = valid) { Text("Save for browser sign-in") }
+        }
+        OutlinedButton({ page.run {
             val delimiter = if (http) ':' else '='
             val lines = credentials.lines().filter { it.isNotBlank() }
             val pairs = lines.associate {
@@ -384,22 +609,16 @@ private fun CustomServer(page: AppPage, close: () -> Unit) {
             require(pairs.size == lines.size)
             page.peer.installMcp(mcpConfig(name.trim(),http,address.trim(),address.trim(),args.lines().filter { it.isNotBlank() },pairs))
             close()
-        } },enabled = !page.busy && name.isNotBlank() && address.isNotBlank()) { Text("Test and save") }
+        } }, Modifier.fillMaxWidth(), enabled = valid) { Text("Test and save") }
     }
 }
 
 private val pendingMcpReturn = MutableStateFlow<String?>(null)
 
 internal fun receiveMcpSignInReturn(address: String): Boolean {
-    if (!address.startsWith("openbot://mcp-sign-in", ignoreCase = true)) return false
+    if (address.substringBefore('?') != "openbot://mcp-sign-in") return false
     if (address.length <= MAX_RETURN_LENGTH) pendingMcpReturn.value = address
     return true
-}
-
-internal fun consumeMcpSignInReturn(): String? {
-    val value = pendingMcpReturn.value
-    if (value != null) pendingMcpReturn.compareAndSet(value, null)
-    return value
 }
 
 /**
@@ -416,6 +635,7 @@ internal class OpenBotRelayViewModel : ViewModel() {
     var useExternalFallback by mutableStateOf(false)
     var pasteError by mutableStateOf<String?>(null)
     var completing by mutableStateOf(false)
+    var pendingQuery by mutableStateOf<String?>(null)
 
     fun bind(id: String) {
         if (flowId == id) return
@@ -428,6 +648,7 @@ internal class OpenBotRelayViewModel : ViewModel() {
         useExternalFallback = false
         pasteError = null
         completing = false
+        pendingQuery = null
     }
 
     fun reset() {
@@ -440,6 +661,7 @@ internal class OpenBotRelayViewModel : ViewModel() {
         useExternalFallback = false
         pasteError = null
         completing = false
+        pendingQuery = null
     }
 }
 
@@ -463,7 +685,6 @@ private fun RelayButton(page: AppPage, config: JsonObject) {
         busy = page.busy,
         run = page::run,
         close = { flow = null },
-        issue = { page.notice = it },
         label = name,
         onRestart = startRelay,
     ) {
@@ -480,14 +701,13 @@ internal fun RelayReturn(
     busy: Boolean,
     run: (suspend () -> Unit) -> Unit,
     close: () -> Unit,
-    issue: (String) -> Unit,
     label: String = "app",
     onRestart: (() -> Unit)? = null,
     success: suspend () -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val vm = viewModel<OpenBotRelayViewModel>()
+    val vm = viewModel<OpenBotRelayViewModel>(key = "relay:$id")
     SideEffect { vm.bind(id) }
     var address by remember(id) { mutableStateOf("") }
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -507,32 +727,43 @@ internal fun RelayReturn(
 
     fun submitQuery(query: String) {
         if (vm.completing) return
-        vm.completing = true
         vm.pasteError = null
-        run {
-            try {
-                peer.mcpRelay("complete", JsonObject(body + ("query" to JsonPrimitive(query))))
-                address = ""
-            } finally {
-                vm.completing = false
-            }
-        }
+        vm.pendingQuery = query
     }
 
-    LaunchedEffect(id, arrivedReturn, vm.authorizeUrl, peer) {
+    LaunchedEffect(id, arrivedReturn, vm.authorizeUrl, vm.phase) {
         val incoming = arrivedReturn ?: return@LaunchedEffect
         val authorize = vm.authorizeUrl ?: return@LaunchedEffect
-        if (peer.offline || vm.phase != "waiting") return@LaunchedEffect
+        if (vm.phase != "waiting") return@LaunchedEffect
         val state = authorize.toHttpUrlOrNull()?.queryParameter("state")
+        if (state.isNullOrBlank()) return@LaunchedEffect
         when (val checked = validateRelayResponse(authorize, incoming, state)) {
-            is CallbackValidation.Valid -> {
-                consumeMcpSignInReturn()
+            is CallbackValidation.Valid -> if (pendingMcpReturn.compareAndSet(incoming, null)) {
                 vm.showInAppAuth = false
                 submitQuery(checked.query)
             }
-            is CallbackValidation.Invalid -> {
-                consumeMcpSignInReturn()
-                vm.pasteError = checked.message
+            is CallbackValidation.Invalid -> vm.pasteError = checked.message
+        }
+    }
+
+    LaunchedEffect(peer, vm.pendingQuery, busy, vm.completing) {
+        val query = vm.pendingQuery ?: return@LaunchedEffect
+        if (peer.offline || busy || vm.completing || vm.phase != "waiting") return@LaunchedEffect
+        run {
+            vm.completing = true
+            try {
+                peer.mcpRelay("complete", JsonObject(body + ("query" to JsonPrimitive(query))))
+                vm.pendingQuery = null
+                address = ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e !is RpcFailure.Unsupported || e.reason != "retired") {
+                    vm.pendingQuery = null
+                    throw e
+                }
+            } finally {
+                vm.completing = false
             }
         }
     }
@@ -540,8 +771,18 @@ internal fun RelayReturn(
     LaunchedEffect(id, peer, resumeTick) {
         if (peer.offline || vm.phase in setOf("succeeded", "failed")) return@LaunchedEffect
         try {
+            var failures = 0
             while (isActive && vm.flowId == id && vm.phase == "waiting") {
-                val status = peer.mcpRelay("status", body)
+                val status = try {
+                    peer.mcpRelay("status", body)
+                } catch (e: java.io.IOException) {
+                    failures++
+                    if (e is RpcFailure.Unsupported || e is RpcFailure.Malformed ||
+                        e is RpcFailure.Http && e.status < 500 || failures >= 20) throw e
+                    delay(3000)
+                    continue
+                }
+                failures = 0
                 val result = status["result"] as? JsonObject
                 if (result != null) {
                     vm.showInAppAuth = false
@@ -549,7 +790,6 @@ internal fun RelayReturn(
                         val errText = result.text("error")?.takeIf { it.isNotBlank() } ?: "Sign-in failed."
                         vm.phase = "failed"
                         vm.failure = errText
-                        issue(errText)
                     } else {
                         success()
                         peer.notifyChanged()
@@ -577,6 +817,7 @@ internal fun RelayReturn(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (e is RpcFailure.Unsupported && e.reason == "retired") return@LaunchedEffect
             vm.showInAppAuth = false
             val msg = if (e is RpcFailure.Http && e.status == 404) {
                 "Sign-in expired on the server. Start again for a fresh link."
@@ -587,7 +828,6 @@ internal fun RelayReturn(
             }
             vm.phase = "failed"
             vm.failure = msg
-            issue(msg)
         }
     }
 
@@ -665,7 +905,7 @@ internal fun RelayReturn(
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Open ${url.host}") }
                 }
-                if (!state.isNullOrBlank() && (loopback || vm.useExternalFallback)) {
+                if (!state.isNullOrBlank()) {
                     Text(
                         if (loopback) "If the browser stops on a localhost / 127.0.0.1 error, copy the full URL from the address bar and paste it here."
                         else "If the browser didn’t return to the app automatically, paste the callback URL below.",

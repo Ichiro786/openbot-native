@@ -540,7 +540,7 @@ fun CompactionLine(message: Message) {
 }
 
 @Composable
-fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: String) {
+fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: String, openPlugin: (String) -> Unit) {
     val original = message.card ?: return
     var reviewed by remember(workspace, botId, message.raw) { mutableStateOf<JsonObject?>(null) }
     val card = reviewed ?: original
@@ -559,6 +559,9 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
         }) { Text(if (failed) "Couldn’t load full request · Retry" else "Review full request") }
     }
     if (workspace.isOpenBot) {
+        if (botId != null && card.str("kind") in setOf("mcp-sign-in", "marketplace-suggestion")) {
+            return bot.openbot.nativeapp.ui.settings.ChatConnectionCard(workspace, card, openPlugin)
+        }
         if (card.str("kind") == "a2ui") {
             val root = card["surface"] as? JsonObject
             if (root != null) A2uiCard(root)

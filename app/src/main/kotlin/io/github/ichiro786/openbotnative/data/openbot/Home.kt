@@ -77,6 +77,22 @@ internal fun JsonObject.visibleChatMessage(): Boolean = when (text("author")) {
     else -> false
 }
 
+private val signInMarker = Regex("mcp-sign-in:([A-Za-z0-9_-]{1,116})")
+
+private val appMarker = Regex("marketplace-suggestion:([a-z0-9][a-z0-9-]{0,62})")
+
+internal fun JsonObject.connectionCard(): JsonObject? {
+    if (text("author") != "system" || text("source") != "system" || text("status") != "completed") return null
+    val item = text("itemType") ?: return null
+    val server = signInMarker.matchEntire(item)?.groupValues?.get(1)
+    val app = appMarker.matchEntire(item)?.groupValues?.get(1)
+    return when {
+        server != null -> buildJsonObject { put("kind", "mcp-sign-in"); put("mcpServerId", server) }
+        app != null -> buildJsonObject { put("kind", "marketplace-suggestion"); put("appId", app) }
+        else -> null
+    }
+}
+
 private fun LogState.messages(chat: ChatKey, active: String?, pending: List<JsonObject>): List<JsonObject> {
     val ordered = rows.values.sortedBy { it.order }
     val traces = ordered.mapNotNull { row ->
@@ -95,6 +111,11 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
             if (outer.text("id") != row.key) continue
             if (chat.kind == TargetKind.AGENT) {
                 val turn = outer.text("turnId")
+                val connection = outer.connectionCard()
+                if (connection != null) {
+                    add(promptRow(row.key, turn, outer.text("createdAt").millis(), connection))
+                    continue
+                }
                 if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
                 val prompt = (outer["questionPrompt"] as? JsonObject)
                     ?.takeIf { outer.text("author") in setOf("agent", "assistant", "system") }

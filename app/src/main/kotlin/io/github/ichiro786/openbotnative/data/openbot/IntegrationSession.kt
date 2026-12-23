@@ -23,7 +23,7 @@ internal class IntegrationSession(
     val taskRevision = MutableStateFlow(0L)
     @Volatile private var active = true
     internal fun retire() { active = false }
-    private fun checkActive() { if (!active) throw RpcFailure.Unsupported() }
+    private fun checkActive() { if (!active) throw RpcFailure.Unsupported("retired") }
     internal fun notifyChanged() { if (!offline) changed() }
 
     // Share only overlapping reads. A later operation (and every write) checks the role again.
@@ -89,7 +89,7 @@ internal class IntegrationSession(
 
     suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false, admin: Boolean = false): JsonElement {
         val key = if (write) null else route.screenRead(body)
-        if (offline) return key?.let { screens?.get(it, admin) } ?: throw RpcFailure.Unsupported()
+        if (offline) return key?.let { screens?.get(it, admin) } ?: throw RpcFailure.Unsupported("offline")
         if (admin && !mayAdminister(me(write))) throw RpcFailure.Http(403)
         checkActive()
         try {
@@ -156,7 +156,17 @@ internal class IntegrationHub {
 }
 
 internal fun integrationError(e: Exception): String = when (e) {
-    is RpcFailure.Unsupported -> "This operation is unavailable for this account or server."
+    is RpcFailure.Unsupported -> when (e.reason) {
+        "retired" -> "The server reconnected. Refresh to use the new session."
+        "offline" -> "Waiting for a live connection to check this account."
+        "unsupported_operation" -> "The host rejected the Team API request format."
+        "capabilities_required" -> "The host requires capability negotiation. Reconnect to the server."
+        "client_update_required" -> "The host requires a newer OpenBot client."
+        "sign-in-relay-v1" -> "The host disabled remote browser sign-in (sign-in-relay-v1)."
+        "mcp-servers-v1" -> "The host disabled MCP server management (mcp-servers-v1)."
+        "mcp-sign-in-v1" -> "The host disabled MCP sign-in (mcp-sign-in-v1)."
+        else -> "The connected session does not support this action."
+    }
     is RpcFailure.Malformed -> "OpenBot returned an unexpected response. Check the server version."
     is RpcFailure.Http -> when (e.status) {
         401, 403 -> "Access denied. Check your sign-in and server permissions."
