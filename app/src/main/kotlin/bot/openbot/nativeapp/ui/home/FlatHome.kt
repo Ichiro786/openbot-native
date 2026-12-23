@@ -301,6 +301,7 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
         TeamFace(bot, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart)) {
             PixelSprite(bot.body, tint, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White, smooth = true, identity = bot.id, followTouch = true)
         }
+        if (bot.mood(state) == Mood.Working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = ink, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
             Text(bot.name, style = MaterialTheme.typography.headlineMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val unread = bot.unreadChats()
@@ -338,6 +339,7 @@ private fun PixelRoomTile(room: Room, state: WorkspaceState, modifier: Modifier,
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.room.${room.name}"),
     ) {
         RoomAvatar(members, PinnedCardFace, avatarModifier.align(Alignment.TopStart), working = room.working)
+        if (working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = scheme.onSurface, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
             Text(room.title(members), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = when {
