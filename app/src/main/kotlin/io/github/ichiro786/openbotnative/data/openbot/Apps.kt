@@ -159,6 +159,57 @@ internal suspend fun IntegrationSession.mcpServerConfig(id: String): JsonObject?
 internal suspend fun IntegrationSession.testInstalledMcp(id: String) =
     testMcp(mcpServerConfig(id) ?: malformed())
 
+internal sealed interface McpServerHealth {
+    data object Unknown : McpServerHealth
+    data object Checking : McpServerHealth
+    data class Connected(val toolCount: Long) : McpServerHealth
+    data class NeedsSignIn(val reason: String) : McpServerHealth
+    data class Error(val reason: String) : McpServerHealth
+}
+
+internal enum class McpFailureKind {
+    NeedsSignIn,
+    Forbidden,
+    Unreachable,
+    Connection,
+}
+
+private val MCP_AUTH_ERROR_PATTERN = Regex(
+    """\b(401|unauthorized|unauthenticated|invalid_grant|invalid_token|expired|re-?auth|oauth|sign[ -]?in|not signed in|authentication|token)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val MCP_FORBIDDEN_PATTERN = Regex(
+    """\b(403|forbidden|access denied|insufficient_scope)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val MCP_UNREACHABLE_PATTERN = Regex(
+    """\b(timeout|timed out|etimedout|econnrefused|econnreset|enotfound|unreachable|network|dns|502|503|504)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun classifyMcpFailureKind(rawReason: String?): McpFailureKind {
+    val text = rawReason?.trim().orEmpty()
+    if (text.isEmpty()) return McpFailureKind.Connection
+    return when {
+        MCP_AUTH_ERROR_PATTERN.containsMatchIn(text) -> McpFailureKind.NeedsSignIn
+        MCP_FORBIDDEN_PATTERN.containsMatchIn(text) -> McpFailureKind.Forbidden
+        MCP_UNREACHABLE_PATTERN.containsMatchIn(text) -> McpFailureKind.Unreachable
+        else -> McpFailureKind.Connection
+    }
+}
+
+internal fun mcpFailureHealth(kind: McpFailureKind): McpServerHealth = when (kind) {
+    McpFailureKind.NeedsSignIn -> McpServerHealth.NeedsSignIn("Sign-in required or expired. Reconnect to refresh access.")
+    McpFailureKind.Forbidden -> McpServerHealth.NeedsSignIn("Access denied by the server. Check permissions or reconnect.")
+    McpFailureKind.Unreachable -> McpServerHealth.Error("Server unreachable or timed out. Check the server and network.")
+    McpFailureKind.Connection -> McpServerHealth.Error("Connection test failed. Check sign-in and server availability.")
+}
+
+internal fun classifyMcpTestFailure(rawReason: String?): McpServerHealth =
+    mcpFailureHealth(classifyMcpFailureKind(rawReason))
+
 internal class McpStatus(private val access: JsonObject?, val signedIn: Set<String>) {
     fun signInLabel(id: String) = if (id in signedIn) "Connected" else "Sign in"
     fun canManage(id: String) = access == null || access.text(id) == "manage"
@@ -199,11 +250,23 @@ internal suspend fun IntegrationSession.signOutMcp(id: String) {
 
 internal suspend fun IntegrationSession.testMcp(config: JsonObject): Long {
     val result = mcp("/test", buildJsonObject { put("config", config) }).obj()
-    if (result["error"] != JsonNull) throw McpTestFailure()
+    val err = result.text("error")?.takeIf { it.isNotBlank() }
+    if (result["error"] != JsonNull && result["error"] != null || err != null) {
+        throw McpTestFailure(classifyMcpFailureKind(err))
+    }
     return result.count("toolCount")
 }
 
-internal class McpTestFailure : Exception()
+// Keep raw host error text out of Exception.message / toString() so secrets never leak to logs.
+internal class McpTestFailure(val kind: McpFailureKind = McpFailureKind.Connection) : Exception() {
+    val health: McpServerHealth get() = mcpFailureHealth(kind)
+    val safeReason: String
+        get() = when (val h = health) {
+            is McpServerHealth.NeedsSignIn -> h.reason
+            is McpServerHealth.Error -> h.reason
+            else -> "Connection test failed. Check sign-in and server availability."
+        }
+}
 
 internal suspend fun IntegrationSession.installMcp(config: JsonObject, signedIn: Boolean = false) {
     if (!signedIn) testMcp(config)
@@ -269,8 +332,15 @@ internal fun validateRelayResponse(authorizeUrl: String?, address: String, state
                 it.isHttps && it.username.isEmpty() && it.password.isEmpty() &&
                     it.encodedPath == "/mcp-sign-in/app" && it.query == null && it.fragment == null
             }
-        val forwarded = hosted != null && !state.isNullOrBlank() && address.substringBefore('?') == "openbot://mcp-sign-in"
-        val target = if (forwarded) hosted.toString() + address.removePrefix("openbot://mcp-sign-in") else address
+        val trimmedAddr = address.trim()
+        val schemePath = trimmedAddr.substringBefore('?').trimEnd('/').lowercase()
+        val forwarded = hosted != null && !state.isNullOrBlank() && schemePath == "openbot://mcp-sign-in"
+        val target = if (forwarded) {
+            val querySuffix = if ('?' in trimmedAddr) "?" + trimmedAddr.substringAfter('?') else ""
+            hosted.toString() + querySuffix
+        } else {
+            trimmedAddr
+        }
         val checked = validateCallback(authorizeUrl, target, requireState = !state.isNullOrBlank())
         if (checked is CallbackValidation.Valid) return checked
         if (checked is CallbackValidation.Invalid && checked.problem != CallbackProblem.SessionMissingOrExpired) {

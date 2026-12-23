@@ -691,7 +691,11 @@ private fun Conversation(
                             onRetry = { m -> ws.retryFailed(bot?.id, if (bot == null) roomIdOf(state, threadId) else null, threadId, m) },
                             onDiscard = { m -> m.sendId?.let { ws.discardFailed(threadId, it) } },
                             highlighted = highlighted == message.id,
-                            revealFrom = if (isNew && !message.isUser && takesOver > 0) takesOver else null,
+                            revealFrom = when {
+                                isNew && !message.isUser && takesOver > 0 -> takesOver
+                                isNew && !message.isUser && ws.isOpenBot && message.kind == "text" && !message.isRichCard -> 0
+                                else -> null
+                            },
                             held = held?.first?.id == message.id,
                             onReact = if (canReact && !message.id.startsWith(Workspace.LOCAL)) { emoji -> haptic(Haptic.CONFIRM); ws.react(threadId, message, emoji) } else null,
                             places = places,
@@ -808,7 +812,7 @@ private fun Conversation(
             }
         }
 
-        val away by remember { derivedStateOf { list.firstVisibleItemIndex > 3 } }
+        val away by remember { derivedStateOf { list.firstVisibleItemIndex > 3 || (showLive && list.firstVisibleItemIndex > 0) } }
         AnimatedVisibility(
             away || unreadDividerId != null, Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { composerHeight.toDp() } + 8.dp),
             enter = if (still) EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.6f), exit = if (still) ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.6f),

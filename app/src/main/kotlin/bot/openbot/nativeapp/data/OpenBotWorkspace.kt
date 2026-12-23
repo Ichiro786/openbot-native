@@ -31,9 +31,12 @@ internal class OpenBotWorkspace(
     private val log: ConnectionLog,
     private val error: (String) -> Unit,
     private val revoked: () -> Unit,
+    private val streaming: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap()),
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val live = LiveConnection(record, hub = hub)
+    private val streamGuard = StreamGuard()
+    private var publishStream: Job? = null
     private val pending = mutableMapOf<String, Pair<Outgoing, Message>>()
     private val failed = mutableSetOf<String>()
     /** Threads shown Working optimistically from send until the host turn/reply lands. */
@@ -124,6 +127,8 @@ internal class OpenBotWorkspace(
     suspend fun unregister() = platform.unregister()
 
     fun close() {
+        publishStream?.cancel()
+        streaming.value = emptyMap()
         hub.detach()
         scope.cancel()
         platform.close()
@@ -162,11 +167,28 @@ internal class OpenBotWorkspace(
             state.value = state.value.copy(link = Link.Connecting)
             var excluded = emptySet<String>()
             try {
-                live.run(context, progress = { stage ->
-                    log.add(stage)
-                    val detail = listOfNotNull(stage, lastFailure).joinToString("\n")
-                    state.value = state.value.copy(connectionDetail = detail)
-                }) { snapshot ->
+                live.run(
+                    context,
+                    progress = { stage ->
+                        log.add(stage)
+                        val detail = listOfNotNull(stage, lastFailure).joinToString("\n")
+                        state.value = state.value.copy(connectionDetail = detail)
+                    },
+                    onDelta = { delta ->
+                        val working = delta.threadId in base.working || delta.threadId in optimisticWorking
+                        if (streamGuard.onContentDelta(delta.threadId, delta.turnId, delta.messageId, delta.delta, working)) {
+                            if (publishStream?.isActive != true) publishStream = scope.launch {
+                                delay(24)
+                                streaming.value = streamGuard.liveSnapshot()
+                            }
+                        }
+                    },
+                    onStreamReset = {
+                        publishStream?.cancel()
+                        streamGuard.onSnapshot(emptyMap())
+                        streaming.value = emptyMap()
+                    },
+                ) { snapshot ->
                     val unavailable = SyncNames.AGENTS in snapshot.unavailable
                     val status = when {
                         unavailable -> Link.Offline("OpenBot chat unavailable", 0)
@@ -213,6 +235,12 @@ internal class OpenBotWorkspace(
                                 workspace.bots.firstOrNull { it.threadId == thread }?.messages
                                     ?.any { !it.isUser && it.at > sentAt } == true
                         }
+                        for (b in workspace.bots) {
+                            val rows = b.messages ?: continue
+                            streamGuard.onThreadLoaded(b.threadId, rows, b.threadId in workspace.working)
+                        }
+                        val nextLive = streamGuard.liveSnapshot()
+                        if (streaming.value != nextLive) streaming.value = nextLive
                     }
                     base = if (unavailable) WorkspaceState(link = status) else base.revalidated(workspace, denied)
                         .let { if (noRooms) it.copy(rooms = emptyList()) else it }.withSidebar()
@@ -482,6 +510,8 @@ internal class OpenBotWorkspace(
         val thread = bot?.let { "AGENT:$it" } ?: room?.let { "CHANNEL:$it" }
         if (thread != null) {
             optimisticWorking.remove(thread)
+            streamGuard.clearLive(thread)
+            streaming.value = streamGuard.liveSnapshot()
             base = base.copy(working = base.working - thread)
             render()
         }

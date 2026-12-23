@@ -837,8 +837,26 @@ fun Bubble(
                 )
             }
         }
-        val tally = message.reactions.tally()
-        ReactionChips(tally, alignEnd = mine, enabled = onReact != null) { emoji -> onReact?.invoke(emoji) }
+        val tally = remember(message.reactions) { message.reactions.tally() }
+        val reactors = remember(message.reactions) {
+            if (message.reactions.isEmpty()) emptyMap()
+            else message.reactions.groupBy({ it.emoji }) { r ->
+                when {
+                    r.by == "user" -> "You"
+                    !r.name.isNullOrBlank() -> r.name!!
+                    r.by.startsWith("bot:") -> r.by.removePrefix("bot:")
+                    r.by.isNotBlank() -> r.by
+                    else -> "Bot"
+                }
+            }
+        }
+        ReactionChips(
+            tally = tally,
+            alignEnd = mine,
+            enabled = onReact != null,
+            onToggle = { emoji -> onReact?.invoke(emoji) },
+            reactorsByEmoji = reactors,
+        )
         if (pending && failed) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Not sent", style = MaterialTheme.typography.labelMedium, color = scheme.error)
             TextButton(onClick = { onRetry(message) }) { Text("Retry") }
@@ -892,7 +910,7 @@ fun BubbleBody(
                 onOpenRef = onOpenRef,
             )
         } else {
-            MarkdownText(text, ink, streaming = streaming, refs = refs, onOpenRef = onOpenRef)
+            MarkdownText(text, ink, cursor = streaming, streaming = streaming, refs = refs, onOpenRef = onOpenRef)
         }
     }
 }
@@ -908,7 +926,10 @@ fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> U
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
                 .background(if (dusk.chat == Preset.Tonal) Color.Transparent else dusk.botBubble)
-                .animateContentSize(motion.size)
+                .then(
+                    if (dusk.reducedMotion) Modifier
+                    else Modifier.animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)),
+                )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             if (shown.isBlank()) Row(verticalAlignment = Alignment.CenterVertically) {

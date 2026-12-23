@@ -385,7 +385,7 @@ class Workspace(
     internal fun startOpenBot(context: android.content.Context,
         record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit) {
         check(isOpenBot && saved.place.id == record.id)
-        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked)
+        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked, _streaming)
         mobile?.connect()
     }
 
@@ -992,9 +992,9 @@ class Workspace(
                 val working = thread in _state.value.working
                 if (!streamGuard.onContentDelta(thread, frame.turnId, frame.messageId, delta, isWorking = working)) return
                 if (working) progress(thread, "Writing")
-                // Coalesce token bursts. Read the current buffers so a landed reply cannot reappear.
+                // Coalesce token bursts (~24ms frame-aligned cadence). Read the current buffers so a landed reply cannot reappear.
                 if (publishStream?.isActive != true) publishStream = scope.launch {
-                    delay(16)
+                    delay(24)
                     _streaming.value = streamGuard.liveSnapshot()
                 }
             }
@@ -1570,15 +1570,33 @@ class Workspace(
     /** Shows the person's reaction at once; the workspace's `message.patch` then settles it, and a refusal puts it back. */
     fun react(threadId: String, message: Message, emoji: String) {
         val on = emoji !in message.mine
-        if (isOpenBot && threadId.startsWith("AGENT:")) return team {
-            react(threadId.substringAfter(':'), message.id, emoji.takeIf { on })
-        }
         fun toggled(m: Message): Message {
             val kept = m.raw.arr("reactions")?.filterNot { (it as? JsonObject)?.let { r -> r.str("by") == "user" && r.str("emoji") == emoji } == true }.orEmpty()
             val next = if (on) kept + buildJsonObject { put("emoji", emoji); put("by", "user"); put("at", System.currentTimeMillis()) } else kept
             return Message.from(JsonObject(m.raw + ("reactions" to JsonArray(next)))) ?: m
         }
         mapThread(threadId) { list -> list.map { if (it.id == message.id) toggled(it) else it } }
+        if (isOpenBot) {
+            if (!threadId.startsWith("AGENT:")) {
+                mapThread(threadId) { list -> list.map { if (it.id == message.id) message else it } }
+                return
+            }
+            val agentId = threadId.substringAfter(':')
+            val peer = integrations.value
+            if (peer == null || peer.offline) {
+                mapThread(threadId) { list -> list.map { if (it.id == message.id) message else it } }
+                _errors.tryEmit("Reconnect to react to messages.")
+                return
+            }
+            scope.launch {
+                try { peer.react(agentId, message.id, emoji.takeIf { on }) } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    mapThread(threadId) { list -> list.map { if (it.id == message.id) message else it } }
+                    report(e)
+                }
+            }
+            return
+        }
         scope.launch {
             try { need().react(threadId, message.id, emoji, on) } catch (e: Exception) {
                 mapThread(threadId) { list -> list.map { if (it.id == message.id) message else it } }

@@ -12,12 +12,14 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -55,6 +57,8 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +89,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -311,32 +316,87 @@ private fun ActionCard(groups: List<List<MenuItem>>, appear: () -> Float, modifi
     }
 }
 
-/** Reactions under a bubble: each emoji once with its count; tapping one adds or takes back the person's own. */
+/**
+ * M3E reaction chips tucked against a bubble's bottom corner: each emoji once with its count.
+ * Tapping toggles the user's own reaction; long-pressing shows who reacted when actor info is present.
+ * Uses [FlowRow] so multiple emojis wrap cleanly instead of clipping horizontally.
+ */
 @Composable
-fun ReactionChips(tally: List<Triple<String, Int, Boolean>>, alignEnd: Boolean, enabled: Boolean, onToggle: (String) -> Unit) {
+fun ReactionChips(
+    tally: List<Triple<String, Int, Boolean>>,
+    alignEnd: Boolean,
+    enabled: Boolean,
+    onToggle: (String) -> Unit,
+    reactorsByEmoji: Map<String, List<String>> = emptyMap(),
+) {
     if (tally.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
     val still = LocalDusk.current.reducedMotion
-    Row(
-        Modifier.padding(top = 4.dp, start = if (alignEnd) 0.dp else 6.dp, end = if (alignEnd) 6.dp else 0.dp).testTag("reactions"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    FlowRow(
+        Modifier
+            .offset(y = (-6).dp)
+            .padding(start = if (alignEnd) 0.dp else 10.dp, end = if (alignEnd) 10.dp else 0.dp)
+            .testTag("reactions"),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, if (alignEnd) Alignment.End else Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         tally.forEach { (emoji, count, chosen) ->
-            val pop = remember(emoji, still) { Animatable(if (still) 1f else 0.4f) }
-            LaunchedEffect(emoji, count, still) { if (!still) { pop.snapTo(0.7f); pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 600f)) } }
-            Row(
-                Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-                    .background(if (chosen) scheme.primaryContainer else scheme.surfaceContainerHigh, CircleShape)
-                    .border(1.dp, if (chosen) scheme.primary.copy(alpha = 0.5f) else Color.Transparent, CircleShape)
-                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = if (chosen) "Remove $emoji" else "React $emoji") { onToggle(emoji) }
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                    .testTag("reaction.chip"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(emoji, fontSize = 15.sp)
-                if (count > 1) {
-                    Spacer(Modifier.width(4.dp))
-                    Text("$count", style = MaterialTheme.typography.labelMedium, color = if (chosen) scheme.onPrimaryContainer else scheme.onSurfaceVariant)
+            val pop = remember(emoji, still) { Animatable(if (still) 1f else 0.5f) }
+            LaunchedEffect(emoji, count, still) {
+                if (!still) {
+                    pop.snapTo(0.72f)
+                    pop.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium))
+                }
+            }
+            var showWho by remember(emoji) { mutableStateOf(false) }
+            val who = reactorsByEmoji[emoji].orEmpty()
+            val chipLabel = if (who.isNotEmpty()) "$emoji by ${who.joinToString(", ")}" else "$emoji ($count)"
+            Box {
+                Row(
+                    Modifier
+                        .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                        .clip(CircleShape)
+                        .background(if (chosen) scheme.primaryContainer else scheme.surfaceContainerHigh)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (chosen) scheme.primary.copy(alpha = 0.6f) else scheme.background,
+                            shape = CircleShape,
+                        )
+                        .combinedClickable(
+                            enabled = enabled || who.isNotEmpty(),
+                            role = Role.Button,
+                            onClickLabel = if (chosen) "Remove $emoji" else "React $emoji",
+                            onLongClickLabel = if (who.isNotEmpty()) "See who reacted" else null,
+                            onClick = { if (enabled) onToggle(emoji) },
+                            onLongClick = if (who.isNotEmpty()) ({ showWho = true }) else null,
+                        )
+                        .semantics {
+                            contentDescription = chipLabel
+                            if (who.isNotEmpty()) onLongClick("See who reacted") { showWho = true; true }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("reaction.chip"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(emoji, fontSize = 14.sp)
+                    if (count > 1) {
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            "$count",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (chosen) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (who.isNotEmpty()) {
+                    DropdownMenu(expanded = showWho, onDismissRequest = { showWho = false }) {
+                        who.forEach { label ->
+                            DropdownMenuItem(
+                                text = { Text("$emoji  $label", style = MaterialTheme.typography.bodyMedium) },
+                                onClick = { showWho = false },
+                            )
+                        }
+                    }
                 }
             }
         }

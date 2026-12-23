@@ -52,14 +52,21 @@ object Markdown {
         private var prefix = ""
         private val closed = mutableListOf<Block>()
         private var head = emptyList<Gen>()
+        private var lastTail = ""
+        private var lastTailGens = emptyList<Gen>()
+        private var lastOutput = emptyList<Gen>()
 
         fun render(text: String): List<Gen> {
             if (!text.startsWith(prefix)) {
                 prefix = ""
                 closed.clear()
                 head = emptyList()
+                lastTail = ""
+                lastTailGens = emptyList()
+                lastOutput = emptyList()
             }
             var tail = text.substring(prefix.length)
+            var headChanged = false
             val cut = settled(tail)
             if (cut > 0) {
                 closed += blocks(tail.substring(0, cut))
@@ -68,8 +75,14 @@ object Markdown {
                 val next = tail.indexOf('\n', cut) + 1
                 prefix = text.substring(0, prefix.length + next)
                 tail = tail.substring(next)
+                headChanged = true
             }
-            return head + blocks(tail).map { Gen.Plain(it) }
+            if (!headChanged && tail == lastTail) return lastOutput
+            val tailGens = if (tail == lastTail) lastTailGens else blocks(tail).map { Gen.Plain(it) }.also {
+                lastTail = tail
+                lastTailGens = it
+            }
+            return (head + tailGens).also { lastOutput = it }
         }
     }
 
