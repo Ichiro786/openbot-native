@@ -29,12 +29,13 @@ private class BloubArt(resources: Resources) {
     private var disk: FurDisk? = null
 
     // Startup and Compose use the same serial dispatcher. Never wait for disk in draw or icon calls.
-    fun warm(store: FurDisk, classic: Boolean) {
+    fun warm(store: FurDisk, procedural: Boolean) {
         disk = store
-        val recent = store.recent().filter { it.classic == classic }
+        val recent = store.recent().filter { it.classic != procedural }
         var budget = fur.maxSize()
         for (key in recent.take(32)) {
-            if (budget < key.size * key.size * 4) continue
+            val side = if (key.classic) FeltSide else key.size
+            if (budget < side * side * 4) continue
             val image = cached(key) ?: restore(key) ?: continue
             budget -= image.allocationByteCount
         }
@@ -62,45 +63,64 @@ private class BloubArt(resources: Resources) {
 
     @Synchronized fun body(key: FurKey): Bitmap {
         cached(key)?.let { return it }
-        val result = if (key.classic) texture(key.shape, key.color) else try {
-            generateFur(key, paths.getValue(key.shape))
+        val classic = tinted(key.shape, key.color)
+        val result = if (key.classic) classic else try {
+            generateFur(key, classic, felt(key.shape))
         } catch (failure: RuntimeException) {
-            android.util.Log.w("Bloub", "Falling back to tinted felt", failure)
-            return texture(key.shape, key.color)
+            android.util.Log.w("Bloub", "Falling back to classic fur", failure)
+            return classic
         }
         fur.put(key, result)
         return result
     }
 
-    private fun texture(shape: String, color: Int): Bitmap {
-        val source = bodies.getValue(if (shape == "goutte") "cercle" else shape).value
-        val pixels = IntArray(source.width * source.height)
+    private fun pixels(shape: String): IntArray {
+        val source = source(shape)
+        return IntArray(FeltSide * FeltSide).also { source.getPixels(it, 0, FeltSide, 0, 0, FeltSide, FeltSide) }
+    }
+
+    private fun felt(shape: String): Felt {
+        val pixels = pixels(shape)
+        return Felt(FeltSide, FloatArray(pixels.size) { (pixels[it] ushr 24) / 255f },
+            FloatArray(pixels.size) { (pixels[it] ushr 16 and 255).toFloat() })
+    }
+
+    private fun tinted(shape: String, color: Int): Bitmap {
+        val pixels = pixels(shape)
         val ramp = tintRamp(color)
-        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-        for (i in pixels.indices) {
-            val pixel = pixels[i]
-            pixels[i] = (pixel and -0x1000000) or ramp[(pixel ushr 16) and 255]
-        }
-        val felt = Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888)
-        if (shape != "goutte") return felt
-        // The droplet was added after the WebPs. Crop the circle's felt to its native outline.
-        val n = felt.width
+        for (i in pixels.indices) pixels[i] = (pixels[i] and -0x1000000) or ramp[(pixels[i] ushr 16) and 255]
+        return Bitmap.createBitmap(pixels, FeltSide, FeltSide, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun source(shape: String) = if (shape == "goutte") droplet else bodies.getValue(shape).value
+
+    // The droplet was added after the WebPs. Crop the circle's felt to its native outline.
+    private val droplet by lazy {
         val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            shader = BitmapShader(felt, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            shader = BitmapShader(bodies.getValue("cercle").value, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
                 setLocalMatrix(Matrix().apply {
-                    setScale(316f / n, 420f / n)
+                    setScale(316f / FeltSide, 420f / FeltSide)
                     postTranslate(-158f, -210f)
                 })
             }
         }
-        return Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).also {
+        Bitmap.createBitmap(FeltSide, FeltSide, Bitmap.Config.ARGB_8888).also {
             Canvas(it).apply {
-                scale(n / 316f, n / 316f)
+                scale(FeltSide / 316f, FeltSide / 316f)
                 translate(158f, 158f)
-                drawPath(paths.getValue(shape), brush)
+                drawPath(paths.getValue("goutte"), brush)
             }
         }
     }
+
+    /** Decode the pieces every face needs, so the first composition does no asset work. */
+    fun prepare() {
+        paths
+        plush
+        horizontal
+        vertical
+    }
+
     val horizontal by lazy { bitmap("fred-oeil0-x") }
     val vertical by lazy { bitmap("fred-oeil0-y") }
     val paths by lazy {
@@ -188,6 +208,8 @@ private class Eye(values: List<Float>, private val art: BloubArt) {
     }
 }
 
+private const val MeshCells = 6
+
 @Volatile private var cached: BloubArt? = null
 
 internal class Bloub private constructor(
@@ -199,7 +221,17 @@ internal class Bloub private constructor(
             cached ?: BloubArt(resources).also { cached = it }
         }
 
-        fun warm(resources: Resources, store: FurDisk, classic: Boolean) = shared(resources).warm(store, classic)
+        fun prepare(resources: Resources) = shared(resources).prepare()
+
+        fun warm(resources: Resources, store: FurDisk, procedural: Boolean) = shared(resources).warm(store, procedural)
+
+        /** Where the shape's drawn coat has ink, measured from the decoded art. For tests. */
+        internal fun measure(resources: Resources, shape: String): List<Int> {
+            val image = shared(resources).body(FurKey(shape, -1, 0))
+            val covered = (0 until image.width * image.height).filter { android.graphics.Color.alpha(image.getPixel(it % image.width, it / image.width)) >= 8 }
+            return listOf(covered.minOf { it % image.width }, covered.first() / image.width,
+                covered.maxOf { it % image.width } + 1, covered.last() / image.width + 1)
+        }
 
         fun load(resources: Resources, body: String?, color: Color): Bloub {
             val avatar = AgentAvatar.fromBody(body)
@@ -208,11 +240,8 @@ internal class Bloub private constructor(
         }
     }
 
-    fun key(pixels: Int, classic: Boolean = false, density: Float = 1f) = when {
-        flat || pixels <= 0 -> null
-        classic -> FurKey(shape, color, 0)
-        else -> furKey(shape, color, pixels, density)
-    }
+    fun key(pixels: Int, procedural: Boolean = false, density: Float = 1f) =
+        if (flat || pixels <= 0) null else furKey(shape, color, pixels, procedural, density)
     fun loadBody(key: FurKey) = art.load(key)
     fun persist(key: FurKey) = art.persist(key)
     fun cachedBody(key: FurKey?) = key?.let(art::cached)
@@ -223,10 +252,11 @@ internal class Bloub private constructor(
     // Check canonical widths before shape-specific scaling, as in Bloub sizesFor.
     private val narrow = !flat && art.plush.getValue("cercle" to expression).all { it.w <= 24f }
     private val canvasBounds = RectF(-158f, -158f, 158f, 158f)
-    private val ink = RectF().also {
-        path.computeBounds(it, true)
-        if (!flat) it.inset(-15f, -15f)
-    }
+    private val outline = RectF().also { path.computeBounds(it, true) }
+    // Both coats fill the slot by the plush art's own ink, exactly as before the procedural coat existed.
+    private val ink = (if (flat) null else feltInk(shape))?.let { RectF(it[0], it[1], it[2], it[3]) } ?: outline
+    private val toInk = Matrix().apply { setRectToRect(outline, ink, Matrix.ScaleToFit.FILL) }
+    private val mesh = FloatArray(2 * (MeshCells + 1) * (MeshCells + 1))
     private val clip = Path()
     private val motion = Matrix()
     private val posedInk = RectF()
@@ -277,12 +307,29 @@ internal class Bloub private constructor(
         bodyPaint.alpha = if (fading) 255 else opacity
         if (bitmap == null || reveal < 1f) {
             if (!flat) bodyPaint.shader = baseLight
-            drawPath(path, bodyPaint)
+            // The outline differs from the art. Fit it so the coat fades in without a size change.
+            withSave {
+                concat(toInk)
+                drawPath(path, bodyPaint)
+            }
             bodyPaint.shader = null
         }
         if (bitmap != null) {
             bodyPaint.alpha = (bodyPaint.alpha * reveal).toInt()
-            drawBitmap(bitmap, null, canvasBounds, bodyPaint)
+            if (pose.swayX == 0f && pose.swayY == 0f) drawBitmap(bitmap, null, canvasBounds, bodyPaint)
+            else {
+                // The pile trails the body: free at the rim, fixed where the eyes sit.
+                val unit = side / grid / scale
+                var at = 0
+                for (row in 0..MeshCells) for (col in 0..MeshCells) {
+                    val px = canvasBounds.width() * col / MeshCells - 158f
+                    val py = canvasBounds.height() * row / MeshCells - 158f
+                    val loose = ((px * px + py * py) / (110f * 110f)).coerceAtMost(1.4f)
+                    mesh[at++] = px + pose.swayX * unit * loose
+                    mesh[at++] = py + pose.swayY * unit * loose
+                }
+                drawBitmapMesh(bitmap, MeshCells, MeshCells, mesh, 0, null, 0, bodyPaint)
+            }
         }
         if (fading) restore()
         if (morph > 0) {

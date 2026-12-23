@@ -16,6 +16,9 @@ import bot.openbot.nativeapp.ui.avatar.BloubState
 import bot.openbot.nativeapp.ui.avatar.sample
 import androidx.compose.ui.graphics.Color
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
+import bot.openbot.nativeapp.ui.avatar.Felt
+import bot.openbot.nativeapp.ui.avatar.FeltSide
+import bot.openbot.nativeapp.ui.avatar.feltBounds
 import bot.openbot.nativeapp.ui.avatar.furKey
 import bot.openbot.nativeapp.ui.avatar.generateFur
 import bot.openbot.nativeapp.ui.profile.hsv
@@ -54,8 +57,8 @@ class BotAvatarTest {
         val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
         val body = AgentAvatar("test").withFace("cercle", "attentif").body
         val art = Bloub.load(res, body, Color.Red)
-        val fur = art.render(art.key(160))
-        val felt = art.render(art.key(160, classic = true))
+        val fur = art.render(art.key(160, procedural = true))
+        val felt = art.render(art.key(160))
         assertTrue(!checkNotNull(fur).sameAs(checkNotNull(felt)))
         val frame = android.graphics.Bitmap.createBitmap(160, 160, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(frame)
@@ -80,12 +83,20 @@ class BotAvatarTest {
     }
 
     @Test fun regeneratingAnEvictedBodyReproducesItsPixels() {
-        val path = android.graphics.Path().apply { addCircle(0f, 0f, 100f, android.graphics.Path.Direction.CW) }
-        val key = furKey("cercle", 0xff2084a8.toInt(), 80)
-        val first = generateFur(key, path)
-        assertTrue(first.sameAs(generateFur(key, path)))
+        val side = FeltSide
+        fun far(i: Int) = kotlin.math.hypot(i % side - side / 2f, i / side - side / 2f)
+        val felt = Felt(side, FloatArray(side * side) { (64f - far(it)).coerceIn(0f, 1f) }, FloatArray(side * side) { 140f })
+        val base = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
+        val key = furKey("cercle", 0xff2084a8.toInt(), 80, procedural = true)
+        val first = generateFur(key, base, felt)
+        assertTrue(first.sameAs(generateFur(key, base, felt)))
         assertEquals(0, first.getPixel(0, 0))
         assertTrue(first.getPixel(64, 64) != 0)
+    }
+
+    @Test fun theBoundsTableMatchesTheShippedArt() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        for ((shape, expected) in feltBounds) assertEquals(shape, expected, Bloub.measure(res, shape))
     }
 
     @Test fun bloubStillChangesWithShapeEyesStyleAndColour() {

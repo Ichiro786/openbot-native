@@ -20,10 +20,11 @@ class OpenBotApp : Application() {
         super.onCreate()
         CoroutineScope(furWorker).launch {
             val store = FurDisk(filesDir.resolve("fur"))
-            Settings(this@OpenBotApp).appearance.map { it.classicFur }.distinctUntilChanged()
-                .catch { emit(false) }.collect { classic ->
-                    Avatars.classicIcons = classic
-                    Bloub.warm(resources, store, classic)
+            Bloub.prepare(resources)
+            Settings(this@OpenBotApp).appearance.map { it.proceduralFur }.distinctUntilChanged()
+                .catch { emit(false) }.collect { procedural ->
+                    Avatars.proceduralIcons = procedural
+                    Bloub.warm(resources, store, procedural)
                 }
         }
         bot.openbot.nativeapp.ui.theme.BotTints.load(this)

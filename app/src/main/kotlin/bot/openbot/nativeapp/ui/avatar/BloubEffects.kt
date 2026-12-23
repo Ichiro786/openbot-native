@@ -21,9 +21,11 @@ internal fun DrawScope.effects(state: BloubState, t: Float, side: Float, alpha: 
     val beat = sin(Tau * t)
     val center = point(.5f, .5f)
     when (state) {
+        // Thought bubbles rise into the free corner, clear of the head.
         BloubState.Thinking -> repeat(3) { i ->
-            val pulse = sin(Tau * t - i * 1.6f)
-            drawCircle(Color.White, side * (.041f + .012f * pulse), point(.36f + .14f*i, .075f - .015f*pulse), alpha)
+            val pulse = sin(Tau * t * .7f - i * 1.1f)
+            drawCircle(Color.White, side * (.022f + .012f * i + .006f * pulse), point(.79f + .065f*i, .21f - .07f*i - .008f*pulse),
+                alpha * (.75f + .25f * pulse))
         }
         BloubState.Notify, BloubState.Waiting -> {
             val radius = side * (.096f + .016f * beat)
@@ -37,14 +39,16 @@ internal fun DrawScope.effects(state: BloubState, t: Float, side: Float, alpha: 
             line(point(x, .1f), point(x, .17f))
             drawCircle(Color.White, .021f * side, point(x, .23f), alpha)
         }
-        BloubState.Sleep -> {
-            val y = .11f + .048f * beat
-            val a = point(.73f, y)
-            val b = point(.85f, y)
-            val h = point(0f, .13f)
-            line(a, b)
-            line(b, a + h)
-            line(a + h, b + h)
+        BloubState.Sleep -> repeat(2) { i ->
+            val rise = (t * .3f + .5f * i) % 1
+            val a = point(.74f + .1f * rise, .2f - .15f * rise)
+            val w = point(.05f + .05f * rise, 0f)
+            val h = point(0f, .055f + .05f * rise)
+            val fade = alpha * sin(rise * Tau / 2)
+            fun stroke(from: Offset, to: Offset) = drawLine(Color.White, from, to, side * .024f, StrokeCap.Round, alpha = fade)
+            stroke(a, a + w)
+            stroke(a + w, a + h)
+            stroke(a + h, a + h + w)
         }
         BloubState.Orbit, BloubState.Swirl -> {
             val orbit = state == BloubState.Orbit
@@ -59,7 +63,15 @@ internal fun DrawScope.effects(state: BloubState, t: Float, side: Float, alpha: 
                 if (orbit) drawCircle(Gold, .042f * side, center + point(.45f*cos(t*4), y*sin(t*4)), alpha)
             }
         }
-        BloubState.Burst, BloubState.Happy -> repeat(10) { i ->
+        // Sparkles in the corners, where the body leaves room.
+        BloubState.Happy -> repeat(6) { i ->
+            val angle = Tau * (if (i < 3) -.155f + .03f * i else -.405f + .03f * (i - 3))
+            val direction = point(cos(angle), sin(angle))
+            val pulse = (t * 1.3f + (i % 3) * .2f) % 1
+            val start = center + direction * (.5f + .06f * pulse)
+            line(start, start + direction * .05f, if (i % 2 == 0) Gold else Color.White, .026f*sin(pulse*Tau/2) + .002f)
+        }
+        BloubState.Burst -> repeat(10) { i ->
             val angle = Tau * i / 10
             val direction = point(cos(angle), sin(angle))
             val pulse = (t + (i % 2) * .22f) % 1
