@@ -299,7 +299,7 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.${bot.name}"),
     ) {
         TeamFace(bot, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart)) {
-            PixelSprite(bot.body, tint, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
+            PixelSprite(bot.body, tint, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White, identity = bot.id)
         }
         if (bot.mood(state) == Mood.Working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = ink, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
@@ -398,7 +398,7 @@ private fun BareTile(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
     ) {
         Box(Modifier.size(PinnedBotFace + 8.dp), contentAlignment = Alignment.Center) {
             TeamFace(bot, Modifier.size(PinnedBotFace)) {
-                PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(PinnedBotFace), bot.mood(state))
+                PixelSprite(bot.body, BotColors.of(bot.tint), Modifier.size(PinnedBotFace), bot.mood(state), identity = bot.id)
             }
             when {
                 bot.mood(state) == Mood.Working -> CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
@@ -469,10 +469,10 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
 @Composable
 private fun Face(bot: Bot, state: WorkspaceState, style: FlatStyle) {
     TeamFace(bot, Modifier.size(RowBotFace)) {
-        if (style == FlatStyle.Pixel) BotAvatar(bot.name, bot.body, bot.tint, RowBotFace, mood = bot.mood(state))
+        if (style == FlatStyle.Pixel) BotAvatar(bot.name, bot.body, bot.tint, RowBotFace, mood = bot.mood(state), identity = bot.id)
         else Box(Modifier.size(RowBotFace), contentAlignment = Alignment.Center) {
             PixelSprite(bot.body, BotColors.of(bot.tint),
-                Modifier.size(if (bot.body?.startsWith("bloub:") == true) RowBotFace else 44.dp), bot.mood(state))
+                Modifier.size(RowBotFace), bot.mood(state), identity = bot.id)
         }
     }
 }

@@ -1,7 +1,8 @@
 package bot.openbot.nativeapp.ui.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -15,9 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,7 +28,10 @@ import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.data.WorkspaceState
 import bot.openbot.nativeapp.protocol.ReadyBots
 import bot.openbot.nativeapp.ui.Routes
-import bot.openbot.nativeapp.ui.avatar.Avatars
+import bot.openbot.nativeapp.ui.avatar.BloubTileFill
+import bot.openbot.nativeapp.ui.avatar.PixelSprite
+import bot.openbot.nativeapp.ui.theme.BotColors
+import bot.openbot.nativeapp.ui.theme.mix
 import bot.openbot.nativeapp.ui.common.*
 import bot.openbot.nativeapp.ui.settings.*
 import bot.openbot.nativeapp.ui.theme.LocalHaze
@@ -417,11 +420,11 @@ private fun MarketCard(entry: BrowseItem, modifier: Modifier, highlight: Boolean
 @Composable
 private fun MarketLogo(entry: BrowseItem, size: androidx.compose.ui.unit.Dp) {
     if (entry.body != null) {
-        val resources = LocalContext.current.resources
-        val avatar = remember(resources, entry.body, entry.color) {
-            Avatars.renderBitmap(resources, entry.body, entry.color).asImageBitmap()
+        val tint = BotColors.of(entry.color)
+        val ground = mix(tint, Color(0xFF0B0B0C), .28f)
+        Box(Modifier.size(size).background(ground, CircleShape), contentAlignment = Alignment.Center) {
+            PixelSprite(entry.body, tint, Modifier.size(size * BloubTileFill), static = true)
         }
-        Image(avatar, null, Modifier.size(size))
         return
     }
     for (brand in listOf(entry.id, entry.name.lowercase().replace(" ", "-"))) {

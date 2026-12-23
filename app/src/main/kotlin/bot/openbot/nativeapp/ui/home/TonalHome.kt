@@ -219,7 +219,7 @@ private fun PinnedCookie(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
         Box(Modifier.size(78.dp)) {
             Box(Modifier.size(78.dp).clip(Cookie9).background(ground), contentAlignment = Alignment.Center) {
                 TeamFace(bot, Modifier.size(PinnedBotFace)) {
-                    PixelSprite(bot.body, tint, Modifier.size(PinnedBotFace), bot.mood(state), eyes = Color.White)
+                    PixelSprite(bot.body, tint, Modifier.size(PinnedBotFace), bot.mood(state), eyes = Color.White, identity = bot.id)
                 }
             }
             val ring = scheme.surfaceContainer
@@ -348,12 +348,12 @@ private fun EntryRow(
 }
 
 @Composable
-private fun RoundSprite(body: String?, color: String?, size: androidx.compose.ui.unit.Dp, mood: Mood = Mood.Idle) {
+private fun RoundSprite(body: String?, color: String?, size: androidx.compose.ui.unit.Dp, mood: Mood, identity: String) {
     val theme = LocalOpenBot.current
     val tint = BotColors.of(color)
     val ground = if (theme.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
     Box(Modifier.size(size).background(ground, CircleShape), contentAlignment = Alignment.Center) {
-        PixelSprite(body, tint, Modifier.size(size * if (body?.startsWith("bloub:") == true) BloubTileFill else .78f), mood)
+        PixelSprite(body, tint, Modifier.size(size * BloubTileFill), mood, identity = identity)
     }
 }
 
@@ -363,7 +363,7 @@ private fun androidx.compose.foundation.layout.RowScope.BotRowBody(bot: Bot, sta
     val mood = bot.mood(state)
     val unread = bot.unreadChats()
     TeamFace(bot, Modifier.size(RowBotFace)) {
-        RoundSprite(bot.body, bot.tint, RowBotFace, mood)
+        RoundSprite(bot.body, bot.tint, RowBotFace, mood, bot.id)
     }
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {

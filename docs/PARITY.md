@@ -9,6 +9,13 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc17
+
+- Fluffy is the default for new and legacy bodies. Explicit flat seeds retain cutout eyes. The editor offers 14 shapes, 16 expressions and six character approximations using catalogue colours or the nearest host hue. Explicit droplet seeds use a native two-circle outline and scaled circle poses. Older hosts can display the pebble fallback. Existing automatic seed replacement is unchanged.
+- Native Canvas draws deterministic, curved strands once per shape, colour and pixel bucket. A shared 12 MiB LRU caches the result. The existing tinted WebPs remain the fallback. The WebGL demo is absent from upstream Bloub, so the native lighting and strand field are independent approximations.
+- Eight workspace moods drive the face. Additional states are available through PixelSprite. Egg uses scaling, hexagon and play use clipping. Idle gaze wanders. Hero and active chat clocks target 25 fps, lists 8 fps, rails and reduced motion use stills.
+- Device verdict pending for fur appearance, small eyes, scrolling, gesture continuity and battery cost. No claim of frame-for-frame WebGL parity.
+
 ## 1.3.0-rc16
 
 Branch `fix/rc16-linear-reactions-streaming` (versionCode `10111` + CI run number, versionName `1.3.0-rc16`). Builds directly on merged rc15 (PR #31 `cfe4505`).

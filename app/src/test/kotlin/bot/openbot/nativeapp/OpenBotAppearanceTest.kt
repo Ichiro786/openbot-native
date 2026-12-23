@@ -28,7 +28,7 @@ class OpenBotAppearanceTest {
     }
 
     @Test fun everyOfficialFaceRoundTripsThroughMobileSeeds() {
-        val shapes = "cercle galet squircle capsule triangle hexagone nuage carre losange pentagone fantome meduse poulpe".split(" ")
+        val shapes = "cercle galet squircle capsule triangle hexagone nuage carre losange pentagone fantome meduse poulpe goutte".split(" ")
         val eyes = "neutre attentif surpris excite heureux hilare colere triste effraye mefiant confus curieux fier timide blase somnolent".split(" ")
         assertEquals(shapes, AgentAvatar.shapes)
         assertEquals(eyes, AgentAvatar.expressions)
@@ -68,7 +68,7 @@ class OpenBotAppearanceTest {
             assertTrue(rows.all { it.size == 18 && it.drop(2).all { n -> n.toFloat().isFinite() } })
         }
         assertEquals(AgentAvatar.shapes, root.resolve("paths.txt").readLines().map { it.substringBefore(' ') })
-        val textures = AgentAvatar.shapes.map { "forme-$it" } + listOf("fred-oeil0-x", "fred-oeil0-y")
+        val textures = (AgentAvatar.shapes - "goutte").map { "forme-$it" } + listOf("fred-oeil0-x", "fred-oeil0-y")
         assertEquals(textures.size, textures.map { root.resolve("$it.webp").readBytes().contentHashCode() }.distinct().size)
     }
 }

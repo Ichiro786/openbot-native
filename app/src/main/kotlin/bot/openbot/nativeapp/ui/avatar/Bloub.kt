@@ -19,35 +19,27 @@ private class BloubArt(resources: Resources) {
         checkNotNull(BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 }))
     }
     private val bodies = AgentAvatar.shapes.associateWith { lazy { bitmap("forme-$it") } }
-    private val silhouettes = bodies.mapValues { (_, source) -> lazy {
-        val image = source.value
-        val pixels = IntArray(image.width * image.height)
-        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-        var left = image.width
-        var right = 0
-        var top = image.height
-        var bottom = 0
-        for (y in 0 until image.height) for (x in 0 until image.width) {
-            if ((pixels[y * image.width + x] ushr 24) < 8) continue
-            left = min(left, x)
-            right = max(right, x + 1)
-            top = min(top, y)
-            bottom = max(bottom, y + 1)
-        }
-        fun horizontal(x: Int) = 316f * x / image.width - 158f
-        fun vertical(y: Int) = 316f * y / image.height - 158f
-        RectF(horizontal(left), vertical(top), horizontal(right), vertical(bottom))
-    } }
-
-    fun silhouette(shape: String) = silhouettes.getValue(shape).value
-    private val tinted = object : android.util.LruCache<Pair<String, Int>, Bitmap>(4 * 1024 * 1024) {
-        override fun sizeOf(key: Pair<String, Int>, value: Bitmap) = value.byteCount
+    private val fur = object : android.util.LruCache<FurKey, Bitmap>(12 * 1024 * 1024) {
+        override fun sizeOf(key: FurKey, value: Bitmap) = value.allocationByteCount
     }
 
-    fun body(shape: String, color: Int): Bitmap {
-        val key = shape to color
-        tinted.get(key)?.let { return it }
-        val source = bodies.getValue(shape).value
+    fun cached(key: FurKey): Bitmap? = fur.get(key)
+
+    // Serialized on the worker so identical requests share one render.
+    @Synchronized fun body(key: FurKey): Bitmap {
+        cached(key)?.let { return it }
+        val result = try {
+            generateFur(key, paths.getValue(key.shape))
+        } catch (failure: RuntimeException) {
+            android.util.Log.w("Bloub", "Falling back to tinted felt", failure)
+            texture(key.shape, key.color)
+        }
+        fur.put(key, result)
+        return result
+    }
+
+    private fun texture(shape: String, color: Int): Bitmap {
+        val source = bodies.getValue(if (shape == "goutte") "galet" else shape).value
         val pixels = IntArray(source.width * source.height)
         val ramp = tintRamp(color)
         source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
@@ -56,7 +48,6 @@ private class BloubArt(resources: Resources) {
             pixels[i] = (pixel and -0x1000000) or ramp[(pixel ushr 16) and 255]
         }
         return Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888)
-            .also { tinted.put(key, it) }
     }
     val horizontal by lazy { bitmap("fred-oeil0-x") }
     val vertical by lazy { bitmap("fred-oeil0-y") }
@@ -147,31 +138,45 @@ private class Eye(values: List<Float>, private val art: BloubArt) {
 
 @Volatile private var cached: BloubArt? = null
 
-internal class Bloub private constructor(art: BloubArt, avatar: AgentAvatar, tintColor: Color) {
+internal class Bloub private constructor(
+    private val art: BloubArt, private val shape: String, expression: String,
+    private val flat: Boolean, private val color: Int,
+) {
     companion object {
-        fun load(resources: Resources, body: String?, color: Color): Bloub? {
-            val avatar = AgentAvatar.fromBody(body) ?: return null
+        fun load(resources: Resources, body: String?, color: Color): Bloub {
+            val avatar = AgentAvatar.fromBody(body)
             val art = cached ?: synchronized(BloubArt::class.java) {
                 cached ?: BloubArt(resources).also { cached = it }
             }
-            return Bloub(art, avatar, color)
+            return Bloub(art, avatar?.shape ?: legacyShape(body), avatar?.expression ?: "attentif",
+                avatar?.flat == true, color.toArgb())
         }
     }
 
-    private val bitmap = if (avatar.flat) null else art.body(avatar.shape, tintColor.toArgb())
-    private val path = if (avatar.flat) art.paths.getValue(avatar.shape) else null
-    private val eyes = (if (avatar.flat) art.flat else art.plush).getValue(avatar.shape to avatar.expression)
+    fun key(pixels: Int) = if (flat || pixels <= 0) null else furKey(shape, color, pixels)
+    fun cachedBody(key: FurKey?) = key?.let(art::cached)
+    fun render(key: FurKey?) = key?.let(art::body)
+
+    private val path = art.paths.getValue(shape)
+    private val eyes = (if (flat) art.flat else art.plush).getValue(shape to expression)
+    // Check canonical widths before shape-specific scaling, as in Bloub sizesFor.
+    private val narrow = !flat && art.plush.getValue("cercle" to expression).all { it.w <= 24f }
     private val canvasBounds = RectF(-158f, -158f, 158f, 158f)
-    private val ink = path?.let { RectF().also { bounds -> it.computeBounds(bounds, true) } } ?: art.silhouette(avatar.shape)
+    private val ink = RectF().also {
+        path.computeBounds(it, true)
+        if (!flat) it.inset(-15f, -15f)
+    }
+    private val clip = Path()
     private val motion = Matrix()
     private val posedInk = RectF()
-    private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = tintColor.toArgb() }
+    private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = this@Bloub.color }
     private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-        if (avatar.flat) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        if (flat) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
     }
 
-    fun draw(canvas: Canvas, side: Float, face: PlushFace, pose: Pose, grid: Int, tint: Color, preference: Float) = canvas.withSave {
-        val (scale, x, y) = avatarPlacement(ink.left, ink.top, ink.right, ink.bottom, side, preference)
+    fun draw(canvas: Canvas, side: Float, bitmap: Bitmap?, pose: Pose, tint: Color, preference: Float, dp: Float) = canvas.withSave {
+        val grid = 16
+        val (scale, x, y) = avatarPlacement(ink.left, ink.top, ink.right, ink.bottom, side, preference * (1 - pose.inset))
         if (pose.dx != 0f || pose.dy != 0f || pose.tilt != 0f || pose.squash != 1f) {
             // Fit the moving silhouette inside the same slot, including the top of a jump.
             val footX = side / 2
@@ -187,9 +192,29 @@ internal class Bloub private constructor(art: BloubArt, avatar: AgentAvatar, tin
         }
         translate(x, y)
         scale(scale, scale)
-        if (bitmap == null) saveLayer(ink, null)
+        if (flat) saveLayer(ink, null)
+        val morph = max(pose.hex, pose.play)
+        if (morph > 0) {
+            save()
+            val sides = if (pose.hex > 0) 6 else 3
+            val radius = ink.width().coerceAtLeast(ink.height()) * (1.5f - max(pose.hex, pose.play))
+            clip.rewind()
+            repeat(sides) { i ->
+                val angle = Tau * i / sides
+                val px = ink.centerX() + radius * kotlin.math.cos(angle)
+                val py = ink.centerY() + radius * kotlin.math.sin(angle)
+                if (i == 0) clip.moveTo(px, py) else clip.lineTo(px, py)
+            }
+            clip.close()
+            clipPath(clip)
+        }
         bodyPaint.alpha = (255 * pose.alpha).toInt()
-        if (bitmap != null) drawBitmap(bitmap, null, canvasBounds, bodyPaint) else drawPath(checkNotNull(path), bodyPaint)
+        if (bitmap != null) drawBitmap(bitmap, null, canvasBounds, bodyPaint) else drawPath(path, bodyPaint)
+        if (morph > 0) {
+            restore()
+            val shrink = 1f - .52f * pose.play - .15f * pose.hex
+            scale(shrink, shrink, ink.centerX(), ink.centerY())
+        }
         eyePaint.color = tint.toArgb()
         eyePaint.alpha = bodyPaint.alpha
         eyePaint.colorFilter = if (tint == Color.White) null else PorterDuffColorFilter(tint.toArgb(), PorterDuff.Mode.SRC_IN)
@@ -197,16 +222,12 @@ internal class Bloub private constructor(art: BloubArt, avatar: AgentAvatar, tin
         eyes.forEachIndexed { i, eye ->
             withSave {
                 concat(eye.matrix)
-                val wide = if (face == PlushFace.Wide) 1.18f else 1f
-                val height = when {
-                    face == PlushFace.Happy -> .35f
-                    face == PlushFace.Wink && i == 0 -> .1f
-                    else -> wide
-                }
-                scale(wide, height * pose.eyeOpen)
-                eye.draw(this, bitmap == null, eyePaint)
+                rotate(pose.sad * if (i == 0) -24f else 24f)
+                val width = if (narrow) eyeWidth(dp) else 1f
+                scale(pose.wide * width, pose.wide * pose.eyeOpen * (1 + .33f * (width - 1)) * if (i == 0) pose.wink else 1f)
+                eye.draw(this, flat, eyePaint)
             }
         }
-        if (bitmap == null) restore()
+        if (flat) restore()
     }
 }

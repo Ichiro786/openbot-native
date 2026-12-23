@@ -139,7 +139,11 @@ internal fun AppModel.watchNotices(context: android.app.Application) {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 val avatar = if (notice.botBody != null || notice.botColor != null) {
-                    runCatching { Avatars.renderBitmap(context.resources, notice.botBody, notice.botColor) }.getOrNull()
+                    try {
+                        Avatars.icon(context.resources, notice.botBody, notice.botColor)
+                    } catch (failure: kotlinx.coroutines.CancellationException) {
+                        throw failure
+                    } catch (_: Exception) { null }
                 } else null
                 val layout = bot.openbot.nativeapp.protocol.NoticeText.layout(notice.kind, notice.botName, notice.roomName, notice.title, notice.body)
                 if (!bot.openbot.nativeapp.data.NoticeRules.allows(notice.botId, notice.kind, layout.mentionsYou)) return@collect

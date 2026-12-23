@@ -36,9 +36,9 @@ class MoodTest {
         assertEquals(Mood.Sleeping, bot("working").mood(online.copy(link = Link.Asleep)))
     }
 
-    @Test fun everyStateDrawsAKnownSpriteSet() {
-        val sets = Mood.entries.map { it.sprite }.toSet()
-        assertTrue(sets.size in 2..Mood.entries.size)
-        Mood.entries.forEach { assertTrue(it.sprite in Mood.entries) }
+    @Test fun everyMoodHasADistinctAnimation() {
+        val sets = Mood.entries.map { it.state }.toSet()
+        assertTrue(sets.size == Mood.entries.size)
+        Mood.entries.forEach { assertTrue(it.state in BloubState.entries) }
     }
 }

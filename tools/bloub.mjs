@@ -33,6 +33,19 @@ for (const { id, radii } of SHAPES) {
     poses.push([id, face.id, ...eyes.flatMap(felt)].join(","))
   }
 }
+// Explicit mobile droplet. Approximate Bloub core's two-circle hull and lower the
+// face into its round base. Automatic OpenBot seeds still replace goutte.
+paths.push("goutte M-5 -99 Q0 -108 5 -99 L59 -4 A68 68 0 1 1 -59 -4 Z")
+for (const rows of [poses, flat]) {
+  for (const row of rows.filter(line => line.startsWith("cercle,"))) {
+    const fields = row.split(",")
+    fields[0] = "goutte"
+    for (const i of [2, 3, 8, 9, 10, 11, 16, 17]) {
+      fields[i] = +(Number(fields[i]) * .68 + (i === 9 || i === 17 ? 29 : 0)).toFixed(4)
+    }
+    rows.push(fields.join(","))
+  }
+}
 copy("fred-oeil0-x")
 copy("fred-oeil0-y")
 writeFileSync(base + "poses.csv", poses.join("\n") + "\n")

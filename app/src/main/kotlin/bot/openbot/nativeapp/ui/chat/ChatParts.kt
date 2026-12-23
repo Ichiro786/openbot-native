@@ -377,7 +377,7 @@ private fun RoundFace(bot: Bot, state: WorkspaceState, listening: () -> Boolean,
         motion.spatialFast(), label = "Bot header")
     Box(Modifier.size(44.dp).background(ground, RoundedCornerShape(radius.coerceIn(0f, 22f).dp)), contentAlignment = Alignment.Center) {
         val mood = bot.mood(state).let { if (it == Mood.Idle && typing) Mood.Listening else it }
-        TeamFace(bot, Modifier.size(44.dp)) { PixelSprite(bot.body, tint, Modifier.size(26.dp), mood) }
+        TeamFace(bot, Modifier.size(44.dp)) { PixelSprite(bot.body, tint, Modifier.size(26.dp), mood, smooth = true, identity = bot.id) }
     }
 }
 

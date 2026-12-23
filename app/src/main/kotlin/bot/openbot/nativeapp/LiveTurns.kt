@@ -73,7 +73,7 @@ internal fun AppModel.watchTurns(app: Application) {
                             .setContentIntent(intent).setOnlyAlertOnce(true).setOngoing(!done)
                             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setAutoCancel(done)
                             .setTimeoutAfter(if (done) 6_000L else 600_000L)
-                        if (agent != null) builder.setLargeIcon(Avatars.renderBitmap(app.resources, agent.body, agent.color))
+                        if (agent != null) builder.setLargeIcon(Avatars.icon(app.resources, agent.body, agent.color))
                             .setColor(BotColors.of(agent.color).toArgb())
                         if (!done && Build.VERSION.SDK_INT >= 36) {
                             builder.setRequestPromotedOngoing(true).setShortCriticalText(if (ask || update.percent == null) turnChip(status) else "${update.percent}%")
