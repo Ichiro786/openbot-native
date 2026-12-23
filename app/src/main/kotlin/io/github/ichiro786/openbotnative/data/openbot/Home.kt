@@ -198,12 +198,18 @@ private fun LogRow.message(chat: ChatKey): JsonObject? {
         put("sendId", message.text("clientMessageId"))
         putJsonArray("reactions") {
             val reactions = message.objects("reactions")
+            val seen = HashSet<String>()
             for (reaction in reactions) {
                 val actor = reaction["actor"] as? JsonObject ?: continue
                 val emoji = reaction.text("emoji") ?: continue
+                val by = if (actor.text("kind") == "user") "user"
+                    else actor.text("agentId")?.let { "bot:$it" } ?: "bot"
+                if (!seen.add("$by\u0000$emoji")) continue
                 addJsonObject {
                     put("emoji", emoji)
-                    put("by", if (actor.text("kind") == "user") "user" else "bot")
+                    put("by", by)
+                    actor.text("name")?.let { put("name", it) }
+                    reaction.text("updatedAt")?.millis()?.takeIf { it > 0 }?.let { put("at", it) }
                 }
             }
             if (reactions.isEmpty()) message.text("reaction")?.let { emoji ->

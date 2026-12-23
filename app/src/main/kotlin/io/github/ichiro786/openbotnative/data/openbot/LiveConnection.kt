@@ -9,6 +9,33 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonObject
 
+/** Parsed OpenBot `conversation-delta` streaming chunk (Team protocol `provider-aware-codec.ts`). */
+internal data class ConversationDelta(
+    val threadId: String,
+    val turnId: String?,
+    val messageId: String?,
+    val delta: String,
+)
+
+private val HIDDEN_DELTA_ITEMS = setOf(
+    "commentary", "reasoning", "reasoning_text", "plan", "subagents",
+    "tool", "tool_call", "tool_result", "command_execution", "question_prompt",
+)
+
+internal fun parseConversationDelta(payload: JsonObject?): ConversationDelta? {
+    if (payload == null || payload.text("type") != "conversation-delta") return null
+    val itemType = payload.text("itemType")
+    if (itemType != null && itemType in HIDDEN_DELTA_ITEMS) return null
+    val botId = payload.text("botId") ?: payload.text("agentId") ?: return null
+    val delta = payload.text("delta")?.takeIf { it.isNotEmpty() } ?: return null
+    return ConversationDelta(
+        threadId = "AGENT:$botId",
+        turnId = payload.text("turnId"),
+        messageId = payload.text("messageId"),
+        delta = delta,
+    )
+}
+
 /** The callback queue and the peer have exactly the same lifetime. A new peer never drains old events. */
 internal class LiveConnection(
     private val record: StoredSession,
@@ -20,13 +47,27 @@ internal class LiveConnection(
     var rpc: OpenBotRpc? = null
         private set
 
-    suspend fun run(context: Context, progress: (String) -> Unit = {}, publish: suspend (ServerState) -> Unit) =
+    suspend fun run(
+        context: Context,
+        progress: (String) -> Unit = {},
+        onDelta: (ConversationDelta) -> Unit = {},
+        onStreamReset: () -> Unit = {},
+        publish: suspend (ServerState) -> Unit,
+    ) =
         run({ OpenBotConnection(context, record.account, record.host.id, record.host.pem, record.identity, it) },
-            progress, publish)
+            progress, onDelta, onStreamReset, publish)
 
     suspend fun run(
         connect: (OpenBotConnection.Callback) -> OpenBotConnection,
         progress: (String) -> Unit,
+        publish: suspend (ServerState) -> Unit,
+    ): Unit = run(connect, progress, {}, {}, publish)
+
+    suspend fun run(
+        connect: (OpenBotConnection.Callback) -> OpenBotConnection,
+        progress: (String) -> Unit,
+        onDelta: (ConversationDelta) -> Unit,
+        onStreamReset: () -> Unit,
         publish: suspend (ServerState) -> Unit,
     ): Unit = coroutineScope {
         val events = Channel<JsonObject>(256)
@@ -78,6 +119,8 @@ internal class LiveConnection(
                 val message = (frame as? Event)?.message
                 val event = (message as? Other)?.payload as? JsonObject
                 val change = event?.text("type")
+                if (frame is Reset) onStreamReset()
+                else parseConversationDelta(event)?.let(onDelta)
                 hub.session.value?.let { session ->
                     when {
                         frame is Reset -> session.browserRequests.value = emptyList()

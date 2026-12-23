@@ -26,7 +26,11 @@ import kotlinx.coroutines.launch
 
 val Emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 
-/** Shows [target] growing smoothly from [from] characters, so text that arrives in bursts reads as steady typing. */
+/**
+ * Shows [target] growing smoothly from [from] characters, so text that arrives in bursts reads as steady typing.
+ * Emits on a frame-aligned cadence ([StreamReveal.MIN_EMIT_INTERVAL_NANOS]) so 90/120Hz displays do not recompose
+ * markdown on every single VSync while preserving smooth perceived streaming and exact final settlement.
+ */
 @Composable
 fun rememberReveal(target: String, from: Int = 0): String {
     val still = !LocalCustom.current.animate(Option.Reveal, LocalDusk.current.reducedMotion)
@@ -37,19 +41,27 @@ fun rememberReveal(target: String, from: Int = 0): String {
         snapshotFlow { latest.length }.collectLatest { length ->
             if (shown > length) shown = length
             var last = 0L
+            var lastEmit = 0L
             var carry = 0f
-            while (shown < latest.length) {
+            var pendingIndex = shown
+            while (pendingIndex < latest.length) {
                 withFrameNanos { now ->
-                    val dt = if (last == 0L) 0.016f else (now - last) / 1_000_000_000f
+                    val dt = if (last == 0L) 0.016f else ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
                     last = now
-                    carry += revealSpeed(latest.length - shown) * dt
+                    carry += revealSpeed(latest.length - pendingIndex) * dt
                     val step = carry.toInt()
                     if (step > 0) {
                         carry -= step
-                        shown = safeCut(latest, shown + step)
+                        pendingIndex = safeCut(latest, pendingIndex + step)
+                    }
+                    val reached = pendingIndex >= latest.length
+                    if (pendingIndex != shown && StreamReveal.shouldEmit(lastEmit, now, reached)) {
+                        shown = pendingIndex
+                        lastEmit = now
                     }
                 }
             }
+            if (shown != pendingIndex) shown = pendingIndex
         }
     }
     return if (still || shown >= target.length) target else target.substring(0, shown)

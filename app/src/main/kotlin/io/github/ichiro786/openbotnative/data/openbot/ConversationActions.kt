@@ -33,7 +33,7 @@ internal suspend fun IntegrationSession.react(agent: String, message: String, em
     call(Route("POST", "/v1/agents/${segment(agent)}/reactions"), buildJsonObject {
         put("messageId", message)
         put("emoji", emoji)
-    }).obj()
+    })
 }
 
 internal suspend fun IntegrationSession.hideAgent(agent: String, hidden: Boolean) {

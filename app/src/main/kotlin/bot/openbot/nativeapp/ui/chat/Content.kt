@@ -240,3 +240,14 @@ fun safeCut(text: String, index: Int): Int {
 
 /** Characters per second for a reveal [backlog] characters behind: steady when close, quicker the further it lags. */
 fun revealSpeed(backlog: Int): Float = (backlog * 4.5f).coerceIn(55f, 1800f)
+
+/**
+ * Pure frame-aligned reveal coalescer (target ~24ms / ~41 updates/sec) so high-refresh displays (90/120Hz)
+ * never recompose markdown paragraphs on every single VSync during streaming while keeping motion buttery smooth.
+ */
+object StreamReveal {
+    const val MIN_EMIT_INTERVAL_NANOS: Long = 24_000_000L
+
+    fun shouldEmit(lastEmitNanos: Long, nowNanos: Long, reachedTarget: Boolean): Boolean =
+        reachedTarget || lastEmitNanos == 0L || (nowNanos - lastEmitNanos) >= MIN_EMIT_INTERVAL_NANOS
+}

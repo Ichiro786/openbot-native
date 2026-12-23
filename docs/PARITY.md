@@ -9,6 +9,37 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc16
+
+Branch `fix/rc16-linear-reactions-streaming` (versionCode `10111` + CI run number, versionName `1.3.0-rc16`). Builds directly on merged rc15 (PR #31 `cfe4505`).
+
+### Changes implemented
+
+- **Linear & Custom MCP truthful status (`Apps.kt`, `OpenBotApps.kt`):**
+  - OpenBot v0.95.0 `POST /v1/admin/mcp-servers/sign-ins` (`src/backend/mcp-oauth-provider.ts:699-703`) only checks whether a token record exists with a `refresh_token` or unexpired `access_token`, never whether the remote server still accepts it. `testMcp()` also previously discarded `result["error"]` by throwing an empty `McpTestFailure()`.
+  - Added `McpServerHealth` (`Unknown`, `Checking`, `Connected(toolCount)`, `NeedsSignIn(reason)`, `Error(reason)`), `McpFailureKind`, `classifyMcpFailureKind()`, and `mcpFailureHealth()` so `testMcp()` keeps raw host error text out of exception messages/logs while still classifying auth/forbidden/unreachable failures cleanly. `Custom MCP servers` verifies enabled signed-in HTTP servers once per screen load/refresh/sign-in via non-mutating `testInstalledMcp(id)`, displays `"Connected · N tools"` only when verified, flips dead/rejected tokens to `"Needs sign-in"` / `"Error"` with the safe inline reason and working `Sign in` / `Reconnect` button, and caches verification in `OpenBotMcpHealthViewModel` across scrolling/recycling (cleared explicitly on Refresh, toggle, sign-out, remove, or completed sign-in).
+  - Hardened `validateRelayResponse()` for hosted app returns with RFC 9207 `iss` query params (advertised by Linear `https://mcp.linear.app/.well-known/oauth-authorization-server`), optional trailing slash, and case-insensitive `openbot://mcp-sign-in` prefix.
+  - Fixed `RelayReturn` result error check to handle both `JsonNull` and missing `error` field cleanly while surfacing safe categorized `McpTestFailure.safeReason` inline.
+- **Reactions stay reactions (`Home.kt`, `ConversationActions.kt`, `Workspace.kt`, `MessageMenu.kt`, `Transcript.kt`):**
+  - Client preserves unique bot actor keys (`bot:<agentId>` instead of collapsing all bots to `"bot"`), actor names, and timestamps in `LogRow.message()`, deduplicates `(by, emoji)`, updates OpenBot reactions optimistically with rollback on failure, and calls only `POST /v1/agents/:id/reactions` (never `sendMessage`).
+  - Upgraded `ReactionChips` to M3E corner-overlapping pill badges inside `FlowRow` (multi-emoji wrap without clipping), spring pop animation honouring reduced motion, tap-to-toggle, and long-press actor breakdown menu when actor info exists.
+- **Dusknative-grade streaming (`LiveConnection.kt`, `OpenBotWorkspace.kt`, `Workspace.kt`, `Content.kt`, `Motion.kt`, `Markdown.kt`, `Transcript.kt`, `Chat.kt`):**
+  - Added `parseConversationDelta()` and wired OpenBot Team `"conversation-delta"` events through `StreamGuard` (skipping internal/reasoning/tool `itemType`s) with ~24 ms coalescing into `Workspace._streaming` and clean reset/settle handoff to `Bubble`.
+  - When a brand-new OpenBot assistant reply arrives without prior live deltas (e.g., full row snapshot via `agent-messages.v1`), `Chat.kt` starts a smooth reveal (`revealFrom = 0`) with the trailing pulsing dot cursor instead of popping the whole bubble in one frame.
+  - Added `StreamReveal` (~24 ms frame-aligned emit gate) to `rememberReveal()` and tail memoization to `Markdown.Stream.render()` so 90/120 Hz displays avoid redundant recompositions and markdown re-parses during streaming.
+  - Switched `LiveBubble` height animation to a no-bounce spring and surfaced the jump-to-latest chip immediately when scrolling above the live item.
+
+### Proven host blockers (OpenBot v0.95.0, requires upstream host fix)
+
+- **Reactions trigger user messages & bot turns on host (`src/backend/agent-service.ts:9689-9737`, `src/main/team-api/route-agent-conversation.ts:127-142`):** OpenBot v0.95.0's `setMessageReaction` unconditionally calls `this.#sendUserMessage({ agentId, text: input.emoji, replyToMessageId: input.messageId })` whenever a user reacts with a new emoji on a completed assistant message. There is no silent/background-only reaction route or opt-out flag on the host. Client calls the real reaction API only and never sends emoji messages. Fixing the unwanted quoted copy and bot reply requires an upstream host change to deliver reactions as background context without `#sendUserMessage`.
+- **Team sync-logs streaming granularity:** OpenBot v0.95.0 Team v10 `agent-messages.v1` pushes full row updates; live token deltas depend on the host emitting `conversation-delta` events on the connected peer. OpenBot Native now consumes `conversation-delta` whenever emitted and falls back to smooth frame-aligned reveal when full rows arrive.
+
+### Device verification pending (Arshaan)
+
+- Live Linear OAuth sign-in, honest status badge, tool listing/Test on GCP OpenBot v0.95.0 (including `parallel` card behavior).
+- Reaction chip placement, long-press reactor list, and host-side message-echo blocker until GCP host updates.
+- Answer streaming cadence, cursor, bubble growth, and scroll anchoring vs Dusknative reference video.
+
 ## 1.3.0-rc14
 
 Branch `fix/rc14-connector-signin` (versionCode `10109` + CI run number, versionName `1.3.0-rc14`). Builds directly on merged rc13.
