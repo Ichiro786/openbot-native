@@ -2,6 +2,7 @@ package bot.openbot.nativeapp.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -36,7 +37,8 @@ data class Appearance(
     val textScale: Float = 1f,
     val haptics: Boolean = true,
     val reducedMotion: Boolean = false,
-    val classicFur: Boolean = false,
+    /** Experimental. The classic plush coat is the default. */
+    val proceduralFur: Boolean = false,
     /** Clean mode: tool steps between messages are hidden, leaving only what was said. */
     val hideTools: Boolean = false,
     val hideMessageFooter: Boolean = false,
@@ -74,6 +76,11 @@ private object K {
     val textScale = floatPreferencesKey("appearance.textScale")
     val haptics = booleanPreferencesKey("appearance.haptics")
     val reducedMotion = booleanPreferencesKey("appearance.reducedMotion")
+    val proceduralFur = booleanPreferencesKey("appearance.proceduralFur")
+    /**
+     * rc18 only, and never read. True asked for the classic coat, which is now the default. False or absent meant the
+     * procedural coat, which rc18 gave everyone, so it is not an opt-in.
+     */
     val classicFur = booleanPreferencesKey("appearance.classicFur")
     val hideTools = booleanPreferencesKey("appearance.hideTools")
     val hideMessageFooter = booleanPreferencesKey("appearance.hideMessageFooter")
@@ -115,10 +122,15 @@ internal fun readAppearance(p: Preferences): Appearance {
         textScale = p[K.textScale] ?: defaults.textScale,
         haptics = p[K.haptics] ?: defaults.haptics,
         reducedMotion = p[K.reducedMotion] ?: defaults.reducedMotion,
-        classicFur = p[K.classicFur] ?: defaults.classicFur,
+        proceduralFur = p[K.proceduralFur] ?: defaults.proceduralFur,
         hideTools = p[K.hideTools] ?: defaults.hideTools,
         hideMessageFooter = p[K.hideMessageFooter] ?: defaults.hideMessageFooter,
     )
+}
+
+internal fun writeProceduralFur(p: MutablePreferences, value: Boolean) {
+    p[K.proceduralFur] = value
+    p.remove(K.classicFur)
 }
 
 /** Appearance and drafts. Only keys the user sets are written, so a new version's defaults never overwrite a choice. */
@@ -153,7 +165,7 @@ class Settings(private val context: Context) {
     suspend fun setTextScale(value: Float) = context.store.edit { it[K.textScale] = value }
     suspend fun setHaptics(value: Boolean) = context.store.edit { it[K.haptics] = value }
     suspend fun setReducedMotion(value: Boolean) = context.store.edit { it[K.reducedMotion] = value }
-    suspend fun setClassicFur(value: Boolean) = context.store.edit { it[K.classicFur] = value }
+    suspend fun setProceduralFur(value: Boolean) = context.store.edit { writeProceduralFur(it, value) }
     suspend fun setHideTools(value: Boolean) = context.store.edit { it[K.hideTools] = value }
     suspend fun setHideMessageFooter(value: Boolean) = context.store.edit { it[K.hideMessageFooter] = value }
 

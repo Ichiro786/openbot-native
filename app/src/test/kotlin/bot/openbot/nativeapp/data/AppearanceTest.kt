@@ -1,17 +1,36 @@
 package bot.openbot.nativeapp.data
 
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AppearanceTest {
-    @Test fun classicFurIsOptIn() {
-        assertEquals(false, readAppearance(preferencesOf()).classicFur)
+    private val procedural = booleanPreferencesKey("appearance.proceduralFur")
+    private val rc18Classic = booleanPreferencesKey("appearance.classicFur")
+
+    @Test fun classicFurIsTheDefaultAndProceduralIsOptIn() {
+        assertEquals(false, Appearance().proceduralFur)
+        assertEquals(false, readAppearance(preferencesOf()).proceduralFur)
         for (enabled in listOf(true, false)) {
-            val saved = preferencesOf(booleanPreferencesKey("appearance.classicFur") to enabled)
-            assertEquals(enabled, readAppearance(saved).classicFur)
+            assertEquals(enabled, readAppearance(preferencesOf(procedural to enabled)).proceduralFur)
+        }
+    }
+
+    @Test fun noRc18FurChoiceCountsAsAnOptIn() {
+        for (classic in listOf(true, false)) {
+            assertEquals(false, readAppearance(preferencesOf(rc18Classic to classic)).proceduralFur)
+        }
+    }
+
+    @Test fun theFurToggleRoundTripsAndRetiresTheRc18Key() {
+        val saved = mutablePreferencesOf(rc18Classic to true)
+        for (enabled in listOf(true, false)) {
+            writeProceduralFur(saved, enabled)
+            assertEquals(enabled, readAppearance(saved).proceduralFur)
+            assertEquals(null, saved[rc18Classic])
         }
     }
 

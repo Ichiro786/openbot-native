@@ -2,6 +2,7 @@ package bot.openbot.nativeapp.ui.avatar
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.boundsInWindow
@@ -49,7 +50,7 @@ import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.mix
 import kotlinx.coroutines.delay
 
-/** Workspace activity drives both the plush expression and the existing motion clock. */
+/** Workspace activity drives both the plush expression and its motion. */
 enum class Mood {
     /** At rest: an occasional blink and a slow breath. */
     Idle,
@@ -70,7 +71,7 @@ enum class Mood {
 }
 
 object Avatars {
-    @Volatile internal var classicIcons = false
+    @Volatile internal var proceduralIcons = false
 
     val bodies: List<String> get() = AvatarData.names.keys.toList()
     fun name(body: String) = AvatarData.names[body] ?: body
@@ -91,7 +92,7 @@ object Avatars {
         val tint = BotColors.of(color)
         val art = Bloub.load(resources, body, tint)
         val side = sizePx * BloubTileFill
-        val fur = art.render(art.key(side.toInt(), classicIcons))
+        val fur = art.render(art.key(side.toInt(), proceduralIcons))
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(sizePx.toFloat(), sizePx.toFloat())) {
             drawCircle(mix(tint, Color(0xFF0B0B0C), 0.28f))
             translate((sizePx - side) / 2, (sizePx - side) / 2) {
@@ -104,6 +105,10 @@ object Avatars {
 
 private data class Frame(val state: BloubState, val time: Float, val pose: Pose,
     val previous: BloubState = state, val previousTime: Float = time, val blend: Float = 1f)
+
+// Waits before the next display frame: at most 8 fps for list faces, about 30 for hero and chat faces.
+private const val ListWait = 125L
+private const val HeroWait = 30L
 
 internal val furWorker = Dispatchers.IO.limitedParallelism(1)
 
@@ -121,9 +126,9 @@ fun PixelSprite(
     val art = remember(resources, body, tint) { Bloub.load(resources, body, tint) }
     var pixels by remember { mutableIntStateOf(0) }
     var visible by remember { mutableStateOf(false) }
-    val classic = LocalOpenBot.current.classicFur
+    val procedural = LocalOpenBot.current.proceduralFur
     val scale = LocalDensity.current.density
-    val key = remember(art, pixels, classic, scale) { art.key(pixels, classic, scale) }
+    val key = remember(art, pixels, procedural, scale) { art.key(pixels, procedural, scale) }
     val bitmap = remember(key) { mutableStateOf(art.cachedBody(key)) }
     val reveal = remember(key) { Animatable(if (bitmap.value == null) 0f else 1f) }
     LaunchedEffect(key, visible, still) {
@@ -139,13 +144,17 @@ fun PixelSprite(
     val idle = if (mood == Mood.Idle && prefs.moods.isNotEmpty()) Mood.valueOf(prefs.moods.first()) else mood
     val target = state ?: idle.state
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val phase = remember(identity, body) { kotlin.random.Random(identity.hashCode() xor (31 * body.hashCode())).nextFloat() * 4.7f }
+    val phase = remember(identity, body) { kotlin.random.Random(identity.hashCode() xor (31 * body.hashCode())).nextFloat() * 600f }
     var gaze by remember(still, followTouch) { mutableStateOf(Offset.Zero) }
+    var touching by remember(still, followTouch) { mutableStateOf(false) }
+    var pokes by remember { mutableIntStateOf(0) }
     val track = if (still || !followTouch) modifier else modifier.pointerInput(Unit) {
         // Observe without consuming scroll, tap or back gestures.
         awaitPointerEventScope {
             while (true) {
                 val touch = awaitPointerEvent().changes.firstOrNull { it.pressed }
+                if (touch != null && !touching) pokes++
+                touching = touch != null
                 gaze = if (touch == null) Offset.Zero else Offset(
                     (2 * touch.position.x / size.width - 1).coerceIn(-1f, 1f),
                     (2 * touch.position.y / size.height - 1).coerceIn(-1f, 1f),
@@ -153,7 +162,9 @@ fun PixelSprite(
             }
         }
     }
-    val frame = remember(identity, still) { mutableStateOf(Frame(target, 0f, target.sample(0f))) }
+    val start = remember(identity, still) { target.sample(phase) }
+    val frame = remember(identity, still) { mutableStateOf(Frame(target, 0f, start)) }
+    val motion = remember(identity, still) { PlushMotion(start) }
     LaunchedEffect(target, visible, lifecycle, still, smooth, phase) {
         if (still || !visible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -161,23 +172,27 @@ fun PixelSprite(
             var current = if (state == null && target == BloubState.Idle &&
                 (from.state == BloubState.Thinking || from.state == BloubState.Working)) BloubState.Happy else target
             var elapsed = 0f
-            var look = Offset.Zero
-            val step = if (smooth) 40L else 125L
+            var poked = pokes
+            var last = 0L
             while (true) {
-                if (current == BloubState.Happy && current != target && elapsed >= 2f) {
+                // Real frame times keep the springs even when a frame is late. A pause never becomes a jump.
+                val now = withInfiniteAnimationFrameNanos { it }
+                val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceIn(0f, .25f)
+                last = now
+                elapsed += dt
+                if (current == BloubState.Happy && current != target && elapsed >= 1.6f) {
                     from = frame.value
                     current = target
                     elapsed = 0f
                 }
                 val time = elapsed + if (current == BloubState.Idle || current == BloubState.Sleep) phase else 0f
+                if (poked != pokes) motion.poke()
+                poked = pokes
+                val goal = current.sample(time)
+                val pose = motion.step(if (!touching) goal else goal.copy(eyeDx = gaze.x, eyeDy = gaze.y, squash = goal.squash * .95f), dt)
                 val fraction = (elapsed / .32f).coerceAtMost(1f)
-                val blend = fraction * fraction * (3 - 2 * fraction)
-                look += (gaze - look) * .32f
-                val pose = current.sample(time)
-                val tracked = if (look == Offset.Zero) pose else pose.copy(eyeDx = pose.eyeDx + look.x, eyeDy = pose.eyeDy + look.y)
-                frame.value = Frame(current, time, from.pose.toward(tracked, blend), from.state, from.time, blend)
-                delay(step)
-                elapsed += step / 1000f
+                frame.value = Frame(current, time, pose, from.state, from.time, fraction * fraction * (3 - 2 * fraction))
+                delay(if (smooth) HeroWait else ListWait)
             }
         }
     }
@@ -192,7 +207,7 @@ fun PixelSprite(
         translate((size.width - side) / 2, (size.height - side) / 2) {
             // The first draw can precede recomposition after onGloballyPositioned.
             val first = key == null && side >= 1f
-            val image = if (first) art.cachedBody(art.key(side.toInt(), classic, density)) else bitmap.value
+            val image = if (first) art.cachedBody(art.key(side.toInt(), procedural, density)) else bitmap.value
             art.draw(drawContext.canvas.nativeCanvas, side, image, f.pose, eyes, prefs.size / 100f,
                 side / density, if (first || still) 1f else reveal.value)
             if (f.blend < 1 && f.previous != f.state) effects(f.previous, f.previousTime, side, 1 - f.blend)

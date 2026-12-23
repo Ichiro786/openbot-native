@@ -299,7 +299,7 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.${bot.name}"),
     ) {
         TeamFace(bot, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart)) {
-            PixelSprite(bot.body, tint, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White, identity = bot.id)
+            PixelSprite(bot.body, tint, avatarModifier.size(PinnedCardFace).align(Alignment.TopStart), bot.mood(state), eyes = Color.White, smooth = true, identity = bot.id, followTouch = true)
         }
         if (bot.mood(state) == Mood.Working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = ink, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {

@@ -9,6 +9,15 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc19
+
+- The classic plush coat is the default again. Settings → Appearance → Experimental procedural fur is off until someone turns it on. The rc18 Classic fur key is no longer read: on already meant classic, and off was rc18's default rather than an opt-in, so everyone from rc18 starts on classic. Changing the new switch removes the old key.
+- Fixed the small avatars. Up to rc16 a body filled its slot by the ink measured in its plush WebP. rc17 replaced that with the vector outline padded by 15 units, and the art does not match the outline. The octopus drew at 79% of its rc16 size, the diamond at 89% and the other shapes at 86 to 94%. The measured bounds are back for both coats. The 84 dp pinned card, 56 dp row and room tile slots never changed. Thinking, Working, Waiting and Sleeping no longer shrink the body by a further 8 to 16%. Happy still gives up 10% for its hop.
+- The experimental coat takes its silhouette and grey levels from the plush WebP, then draws short bent strands over it. Offline Skia renders of the Kotlin strands put mean colour within 5 of 255 per channel of the classic coat and silhouette extent within about 1%, for the seven shape and colour pairs compared at 232 px. These are not device captures.
+- Both coats share one motion path. Damped springs carry the body, gaze and lids. The rim of the coat trails the body through a 6 by 6 mesh. Blinks are 1 to 7 seconds apart and sometimes double. A tap squashes pinned, profile, chat header and large preview avatars. Pinned cards moved from the 8 fps list clock to the hero clock, now about 30 fps. List rows stay at or below 8 fps. Reduced motion, off-screen and background faces draw stills or stop.
+- Fur cache version 3 discards rc17 and rc18 coats. Startup also decodes the shared eye and outline assets off the main thread. An uncached coat shows a silhouette of the same size and fades in over 120 ms, so the first launch after updating still generates each coat once.
+- CI runs the JVM tests, lint and release assembly. The instrumented tests, including the one that checks the bounds table against the shipped art, do not run in CI. Device verdict pending Arshaan for size, coat, motion, scrolling, cold start and battery.
+
 ## 1.3.0-rc18
 
 - Default procedural coats use shorter, denser, round-ended strands and a soft rim. Shading uses the original linear-light tint curve and keeps the chosen colour at midtone.
