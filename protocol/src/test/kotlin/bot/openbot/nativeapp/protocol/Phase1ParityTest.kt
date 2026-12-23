@@ -278,7 +278,7 @@ class Phase1ParityTest {
     @Test
     fun notificationRouteHandlesRoomAndBotTargetsAndRoundTrips() {
         val roomUri = NotificationRoute.buildOpenUri(botId = "bot-1", roomId = "room-9", threadId = "t-room")
-        assertEquals("duskbot://open?group=room-9&thread=t-room", roomUri)
+        assertEquals("openbot-native://open?group=room-9&thread=t-room", roomUri)
         val parsedRoom = Links.parseOpenLink(roomUri)
         assertEquals("room-9", parsedRoom?.get("group"))
         assertEquals("t-room", parsedRoom?.get("thread"))
@@ -286,7 +286,7 @@ class Phase1ParityTest {
         assertEquals("group:room-9", NotificationRoute.stackKey("bot-1", "room-9"))
 
         val botUri = NotificationRoute.buildOpenUri(botId = "bot-1", roomId = null, threadId = "t-bot")
-        assertEquals("duskbot://open?bot=bot-1&thread=t-bot", botUri)
+        assertEquals("openbot-native://open?bot=bot-1&thread=t-bot", botUri)
         val parsedBot = Links.parseOpenLink(botUri)
         assertEquals("bot-1", parsedBot?.get("bot"))
         assertEquals("t-bot", parsedBot?.get("thread"))

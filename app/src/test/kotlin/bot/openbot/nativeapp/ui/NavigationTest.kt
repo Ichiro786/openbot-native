@@ -32,6 +32,6 @@ class NavigationTest {
         assertEquals("chat/a%2Fb?thread=a%26b&message=%23%20%2B", Routes.chat("a/b", "a&b", "# +"))
         assertEquals("room/a%3Fb", Routes.room("a?b"))
         assertEquals("settings/templates?url=https%3A%2F%2Fgithub.com%2Fa%2Fb", Routes.templates("https://github.com/a/b"))
-        assertEquals("artifact?url=https%3A%2F%2Fartifacts.dusk.bot%2Fa1&title=Plan%20v2", Routes.artifact("https://artifacts.dusk.bot/a1", "Plan v2"))
+        assertEquals("artifact?url=https%3A%2F%2Fartifacts.openbot.run%2Fa1&title=Plan%20v2", Routes.artifact("https://artifacts.openbot.run/a1", "Plan v2"))
     }
 }

@@ -292,7 +292,7 @@ data class BrowserEngine(
      * the view stops with this instead of reconnecting at once, again and again, behind "Connecting…".
      */
     val cannotStart: String
-        get() = if (noChrome) "dusk bot's browser engine is installed, but the computer it runs on has no Chrome or Chromium to start. Install one there (duskbot browser install), then try again."
+        get() = if (noChrome) "OpenBot's browser engine is installed, but the computer it runs on has no Chrome or Chromium to start. Install one there (openbot browser install), then try again."
         else "The workspace couldn't start a browser for this bot. If the bot uses its own computer, make sure that computer is on, then try again."
 
     companion object {

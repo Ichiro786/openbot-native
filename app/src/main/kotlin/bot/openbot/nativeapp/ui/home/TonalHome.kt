@@ -78,7 +78,7 @@ import bot.openbot.nativeapp.ui.common.rememberHaptic
 import bot.openbot.nativeapp.ui.common.whenText
 import bot.openbot.nativeapp.ui.theme.BotColors
 import bot.openbot.nativeapp.ui.theme.Cookie9
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.motion
 import bot.openbot.nativeapp.ui.theme.mix
 
@@ -202,10 +202,10 @@ private fun Label(text: String) {
 @Composable
 private fun PinnedCookie(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
     val haptic = rememberHaptic()
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val scheme = MaterialTheme.colorScheme
     val tint = BotColors.of(bot.tint)
-    val ground = if (dusk.dark) mix(tint, scheme.surface, 0.30f) else mix(tint, Color.White, 0.20f)
+    val ground = if (theme.dark) mix(tint, scheme.surface, 0.30f) else mix(tint, Color.White, 0.20f)
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
     val point = pressPoint(press)
@@ -275,7 +275,7 @@ private fun PinnedRoomCookie(room: Room, state: WorkspaceState, onClick: () -> U
 }
 
 @Composable
-private fun segmentColor() = if (LocalDusk.current.dark) MaterialTheme.colorScheme.surfaceContainerHigh
+private fun segmentColor() = if (LocalOpenBot.current.dark) MaterialTheme.colorScheme.surfaceContainerHigh
     else MaterialTheme.colorScheme.surfaceContainerLowest
 
 @Composable
@@ -349,9 +349,9 @@ private fun EntryRow(
 
 @Composable
 private fun RoundSprite(body: String?, color: String?, size: androidx.compose.ui.unit.Dp, mood: Mood = Mood.Idle) {
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val tint = BotColors.of(color)
-    val ground = if (dusk.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
+    val ground = if (theme.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
     Box(Modifier.size(size).background(ground, CircleShape), contentAlignment = Alignment.Center) {
         PixelSprite(body, tint, Modifier.size(size * if (body?.startsWith("bloub:") == true) BloubTileFill else .78f), mood)
     }

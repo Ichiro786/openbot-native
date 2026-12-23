@@ -214,7 +214,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val _wakeOnOpen = MutableStateFlow(true)
-    /** Whether opening dusk bot wakes the current place when it's a sleeping Cloud. */
+    /** Whether opening OpenBot wakes the current place when it's a sleeping Cloud. */
     val wakeOnOpen: StateFlow<Boolean> = _wakeOnOpen
     private var wakeSetting: Job? = null
 
@@ -233,7 +233,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun folderOrder(placeId: String): Flow<List<String>> = settings.folderOrder(placeId)
 
     /**
-     * Reads the person's synced folder order (`duskbot.sidebarSectionOrder.v1`, the one the desktop sidebar keeps) and
+     * Reads the person's synced folder order (`openbot.sidebarSectionOrder.v1`, the one the desktop sidebar keeps) and
      * keeps it on the phone. A workspace that keeps no synced preferences for this session (403 or 404) leaves the phone's
      * own order as it is.
      */
@@ -573,7 +573,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             else session.begin(PairState.Failed(PairFailure.Invalid))
             return true
         }
-        if (openBotActive && (text.startsWith(AccountClient.REDIRECT) || text.startsWith("duskbot://signin"))) return true
+        if (openBotActive && (text.startsWith(AccountClient.REDIRECT) || text.startsWith("openbot-native://signin"))) return true
         if (external && (linkPrompt.value != null || !pair.value.editing) && Links.readScanned(text) != null) return true
         if (text.startsWith(AccountClient.REDIRECT)) {
             accounts.providerFinish(text)

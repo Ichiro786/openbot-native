@@ -48,7 +48,7 @@ class MessageActsTest {
     }
 
     @Test fun linksAndCodeAreFound() {
-        assertEquals(listOf("https://dusk.bot/a", "http://x.io"), linksIn("See https://dusk.bot/a. Or (http://x.io), https://dusk.bot/a"))
+        assertEquals(listOf("https://openbot.run/a", "http://x.io"), linksIn("See https://openbot.run/a. Or (http://x.io), https://openbot.run/a"))
         assertEquals(listOf("val a = 1", "b"), codeIn("x\n```kotlin\nval a = 1\n```\ny\n```\nb\n```"))
     }
 

@@ -33,7 +33,7 @@ import bot.openbot.nativeapp.protocol.MAX_RETURN_LENGTH
 import bot.openbot.nativeapp.protocol.hasLoopback
 import bot.openbot.nativeapp.protocol.safeAuthorizationUrl
 import bot.openbot.nativeapp.ui.common.*
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -187,7 +187,7 @@ internal fun PluginList(plugins: List<CatalogPlugin>, servers: List<McpRow>?, op
         list.scrollToItem(0)
         if (category == "all") filters.scrollToItem(0)
     }
-    val reduced = LocalDusk.current.reducedMotion
+    val reduced = LocalOpenBot.current.reducedMotion
     val categories = remember(plugins) { listOf("all","connected","connectors") + plugins.map { it.info.string("category") }.distinct().sorted() }
     val installed = remember(plugins,servers) { plugins.filter { servers != null && it.installed(servers) }.toSet() }
     val custom = remember(plugins,servers) { servers.orEmpty().filter { it.apps.isEmpty() } }

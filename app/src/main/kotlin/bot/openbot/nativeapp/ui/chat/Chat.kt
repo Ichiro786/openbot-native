@@ -178,7 +178,7 @@ import bot.openbot.nativeapp.ui.common.whenText
 import bot.openbot.nativeapp.ui.home.mood
 import bot.openbot.nativeapp.ui.home.status
 import bot.openbot.nativeapp.ui.theme.LocalHaze
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Motion
 import bot.openbot.nativeapp.ui.theme.TrackScrolling
 import bot.openbot.nativeapp.data.Preset
@@ -246,8 +246,8 @@ fun ChatScreen(
     }
     val threadId = bot?.threadId ?: room!!.threadId
     val messages = bot?.messages ?: room?.messages
-    // `dusk.chat.open`: from this screen's first composition to the first frame that draws its transcript.
-    val opening = remember { AsyncTrace("dusk.chat.open").apply { begin() } }
+    // `theme.chat.open`: from this screen's first composition to the first frame that draws its transcript.
+    val opening = remember { AsyncTrace("theme.chat.open").apply { begin() } }
     if (messages != null) LaunchedEffect(opening) { androidx.compose.runtime.withFrameNanos { }; opening.end() }
     androidx.compose.runtime.DisposableEffect(opening) { onDispose { opening.end() } }
     val online = state.link is Link.Online
@@ -331,8 +331,8 @@ private fun Conversation(
     val online = state.link is Link.Online
     val working = threadId in state.working || (!ws.isOpenBot && bot?.busy == true)
     val hasLiveText by remember(ws, threadId) { ws.streaming.map { threadId in it }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember(ws, threadId) { threadId in ws.streaming.value })
-    val clean = LocalDusk.current.hideTools
-    val hideFooter = LocalDusk.current.hideMessageFooter
+    val clean = LocalOpenBot.current.hideTools
+    val hideFooter = LocalOpenBot.current.hideMessageFooter
     // Clean mode drops the tool steps between messages; a running turn still shows its live bubble and thinking.
     val entries = remember(messages, clean) { (messages?.let(ChatWarmup::timeline) ?: emptyList()).let { all -> if (clean) all.filterNot { it is Entry.Steps } else all }.asReversed() }
     // Each turn's digest shows under the last reply of that turn.
@@ -357,7 +357,7 @@ private fun Conversation(
     }
 
     var composerHeight by remember { mutableIntStateOf(0) }
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     suspend fun scrollToLatest() = if (still) list.scrollToItem(0) else list.animateScrollToItem(0)
     val bottomPadAnim = remember { Animatable(0.dp, Dp.VectorConverter) }
     var bottomPadSnapped by remember(threadId) { mutableStateOf(false) }
@@ -754,7 +754,7 @@ private fun Conversation(
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { headerHeight = it.height }) {
             androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides peer) {
                 ChatBar(
-                    LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
+                    LocalOpenBot.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
                     openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = if (ws.isOpenBot && bot != null) ({ openBrowser(threadId, null, false) }) else openComputer,
                     openBot = ws.isOpenBot,
                     shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },

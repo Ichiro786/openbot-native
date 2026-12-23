@@ -90,14 +90,14 @@ class AccountTest {
             val (url, pending) = account.providerStart("google")
             val query = url.substringAfter('?').split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
             assertEquals("S256", query["code_challenge_method"])
-            assertEquals("duskbot://auth", query["redirect_uri"])
+            assertEquals("openbot-native://auth", query["redirect_uri"])
             assertEquals(pending.state, query["state"])
             assertTrue(pending.verifier !in url, "the verifier never leaves the phone")
             service.challenge = query["code_challenge"]
-            assertEquals("invalid_state", assertFailsWith<AccountError> { account.providerFinish("duskbot://auth?code=one-time&state=forged", pending) }.code)
-            assertEquals("invalid_state", assertFailsWith<AccountError> { account.providerFinish("duskbot://auth?code=one-time&state=${pending.state}", null) }.code)
-            assertEquals("oauth_denied", assertFailsWith<AccountError> { account.providerFinish("duskbot://auth?error=oauth_denied&state=${pending.state}", pending) }.code)
-            val grant = account.providerFinish("duskbot://auth?code=one-time&state=${pending.state}", pending)
+            assertEquals("invalid_state", assertFailsWith<AccountError> { account.providerFinish("openbot-native://auth?code=one-time&state=forged", pending) }.code)
+            assertEquals("invalid_state", assertFailsWith<AccountError> { account.providerFinish("openbot-native://auth?code=one-time&state=${pending.state}", null) }.code)
+            assertEquals("oauth_denied", assertFailsWith<AccountError> { account.providerFinish("openbot-native://auth?error=oauth_denied&state=${pending.state}", pending) }.code)
+            val grant = account.providerFinish("openbot-native://auth?code=one-time&state=${pending.state}", pending)
             assertEquals("acc_1", grant.account.id)
         }
     }
@@ -108,7 +108,7 @@ class AccountTest {
             val account = AccountClient(service.url, AccountDevice("Pixel", "0.4.0"), now = { clock })
             val (_, pending) = account.providerStart("google")
             clock += AccountClient.PENDING_MS
-            assertEquals("invalid_state", assertFailsWith<AccountError> { account.providerFinish("duskbot://auth?code=one-time&state=${pending.state}", pending) }.code)
+            assertEquals("invalid_state", assertFailsWith<AccountError> { account.providerFinish("openbot-native://auth?code=one-time&state=${pending.state}", pending) }.code)
         }
     }
 

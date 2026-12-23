@@ -19,7 +19,7 @@ import bot.openbot.nativeapp.data.Appearance
 import bot.openbot.nativeapp.ui.chat.ComposerBar
 import bot.openbot.nativeapp.ui.chat.ComposerState
 import bot.openbot.nativeapp.ui.chat.ComposerTags
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -36,7 +36,7 @@ class ComposerKeyboardTest {
         val state = ComposerState()
         rule.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(rule.activity.window, false) }
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 val menus = androidx.compose.runtime.remember { bot.openbot.nativeapp.ui.common.Menus() }
                 androidx.compose.runtime.CompositionLocalProvider(bot.openbot.nativeapp.ui.common.LocalMenus provides menus) {
                     Box(Modifier.fillMaxSize().imePadding()) {

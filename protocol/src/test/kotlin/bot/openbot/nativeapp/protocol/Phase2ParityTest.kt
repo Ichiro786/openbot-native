@@ -118,7 +118,7 @@ class Phase2ParityTest {
             })
         }
         val state = "a".repeat(64)
-        val link = DeepLinks.parse("duskbot://slack/oauth?code=$response&state=$state") as DeepLinkTarget.SlackOAuth
+        val link = DeepLinks.parse("openbot-native://slack/oauth?code=$response&state=$state") as DeepLinkTarget.SlackOAuth
         server.enqueue(MockResponse().setBody("{}"))
         client.exchangeSlack(link)
         val req = server.takeRequest()
@@ -131,7 +131,7 @@ class Phase2ParityTest {
 
     @Test
     fun callbackBoundToAuthorizationAndSingleResult() {
-        for (base in listOf("http://127.0.0.1:47615", "http://localhost:4567", "http://[::1]:4567", "https://example.org", "duskbot://return")) {
+        for (base in listOf("http://127.0.0.1:47615", "http://localhost:4567", "http://[::1]:4567", "https://example.org", "openbot-native://return")) {
             val auth = "https://example.org/start?redirect_uri=$base/back&state=expected"
             val valid = "$base/back?state=expected&error=denied"
             assertTrue(validCallback(auth, valid))
@@ -353,14 +353,14 @@ class Phase2ParityTest {
         assertEquals(3, teams[0].memberCount)
         assertEquals("/api/team-library/catalog", server.takeRequest().path)
 
-        server.enqueue(MockResponse().setBody("""{"manifest":{"format":"dusk.package","name":"Engineering","members":[]}}"""))
+        server.enqueue(MockResponse().setBody("""{"manifest":{"format":"theme.package","name":"Engineering","members":[]}}"""))
         val manifest = client.teamLibraryTeam("eng-team")
         assertEquals("Engineering", manifest.str("name"))
         assertEquals("/api/team-library/teams/eng-team", server.takeRequest().path)
 
         // GitHub import fetch
-        server.enqueue(MockResponse().setBody("""{"manifest":{"format":"dusk.package","name":"GH Team","members":[{"name":"A"}]}}"""))
-        val gh = client.teamLibraryGithub("https://github.com/dusk/example")
+        server.enqueue(MockResponse().setBody("""{"manifest":{"format":"theme.package","name":"GH Team","members":[{"name":"A"}]}}"""))
+        val gh = client.teamLibraryGithub("https://github.com/OpenBot/example")
         assertEquals("GH Team", gh.str("name"))
         val ghReq = server.takeRequest()
         assertEquals("POST", ghReq.method)
@@ -388,10 +388,10 @@ class Phase2ParityTest {
         assertEquals("/api/org-library/add", server.takeRequest().path)
 
         // Export preset
-        server.enqueue(MockResponse().setBody("""{"document":{"format":"dusk.package","name":"Nova Preset","members":[{"id":"b1"}]}}"""))
+        server.enqueue(MockResponse().setBody("""{"document":{"format":"theme.package","name":"Nova Preset","members":[{"id":"b1"}]}}"""))
         val exported = client.exportBotPreset(listOf("b1"), "Nova Preset", "My bot")
-        assertEquals("nova-preset.dusk.json", exported.filename)
-        assertTrue(exported.jsonText.contains("dusk.package"))
+        assertEquals("nova-preset.openbot.json", exported.filename)
+        assertTrue(exported.jsonText.contains("theme.package"))
         val expReq = server.takeRequest()
         assertEquals("POST", expReq.method)
         assertEquals("/api/teams/export", expReq.path)
@@ -458,8 +458,8 @@ class Phase2ParityTest {
         assertTrue(ReadyBots.filter("", "design").all { it.category == "design" })
 
         // JSON import
-        val jsonBytes = """{"format":"dusk.package","name":"Ops Pack","members":[{"name":"Ops"},{"name":"Notes"}]}""".toByteArray()
-        val parsedJson = TeamImportParser.parseBytes(jsonBytes, "ops.dusk.json")
+        val jsonBytes = """{"format":"theme.package","name":"Ops Pack","members":[{"name":"Ops"},{"name":"Notes"}]}""".toByteArray()
+        val parsedJson = TeamImportParser.parseBytes(jsonBytes, "ops.openbot.json")
         assertEquals("Ops Pack" to 2, TeamImportParser.previewSummary(parsedJson))
 
         // Valid ZIP import
@@ -468,7 +468,7 @@ class Phase2ParityTest {
             zos.putNextEntry(ZipEntry("readme.txt"))
             zos.write("hello".toByteArray())
             zos.closeEntry()
-            zos.putNextEntry(ZipEntry("team.dusk.json"))
+            zos.putNextEntry(ZipEntry("team.openbot.json"))
             zos.write(jsonBytes)
             zos.closeEntry()
         }

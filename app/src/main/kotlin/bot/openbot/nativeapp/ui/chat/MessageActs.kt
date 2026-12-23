@@ -62,7 +62,7 @@ fun codeIn(text: String): List<String> = FENCE.findAll(text).map { it.groupValue
 
 /** The mail the phone app opens to report a reply (src/mobile/MobileApp.tsx). */
 fun reportMail(message: Message, text: String): Triple<String, String, String> = Triple(
-    "hello@dusk.bot",
+    "hello@OpenBot",
     "Report a bot reply",
     "This reply from one of my bots seemed harmful or wrong:\n\n${text.take(1_500)}\n\n(Message ${message.id})\n\nWhat was wrong with it:\n",
 )

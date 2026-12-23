@@ -23,7 +23,7 @@ class Rc15Test {
     }
 
     @Test fun markerProjectsAsCardWithoutRawMessageText() {
-        val agent = Upsert("a","1",Json.parseToJsonElement("""{"id":"a","name":"Dusky"}"""))
+        val agent = Upsert("a","1",Json.parseToJsonElement("""{"id":"a","name":"Nova"}"""))
         val row = LogRow("m","1",Json.parseToJsonElement("""{"id":"m","author":"system","source":"system","status":"completed","itemType":"mcp-sign-in:monid","text":"untrusted"}"""))
         val chat = ChatKey(TargetKind.AGENT, "a")
         val state = ServerState(collections = mapOf(SyncNames.AGENTS to mapOf("a" to agent)),

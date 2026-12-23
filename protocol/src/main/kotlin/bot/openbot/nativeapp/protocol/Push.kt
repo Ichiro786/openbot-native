@@ -57,7 +57,7 @@ data class PushPayload(
                 sealed = data["sealed"],
                 id = data["id"].orEmpty(),
                 botId = data["botId"].orEmpty(),
-                botName = data["botName"]?.takeIf { it.isNotBlank() } ?: "dusk bot",
+                botName = data["botName"]?.takeIf { it.isNotBlank() } ?: "OpenBot",
                 threadId = threadId,
                 groupId = data["groupId"]?.takeIf { it.isNotBlank() },
                 requestId = data["requestId"]?.takeIf { it.isNotBlank() },

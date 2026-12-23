@@ -17,7 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import bot.openbot.nativeapp.data.Appearance
 import bot.openbot.nativeapp.ui.settings.OpenBotProviders
 import bot.openbot.nativeapp.ui.chat.OpenBotModelSheet
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
@@ -32,7 +32,7 @@ class OpenBotProvidersUiTest {
     @Test fun titleIgnoresTapAndUnarmedSwipe() {
         var selected = 0
         val pages = HomePages(0) { selected = it }
-        rule.setContent { DuskTheme(Appearance()) { PageTitle(pages, 0) } }
+        rule.setContent { OpenBotTheme(Appearance()) { PageTitle(pages, 0) } }
         val title = rule.onNodeWithText("Your bots")
         title.performTouchInput { click() }
         title.performTouchInput { swipeUp() }
@@ -51,7 +51,7 @@ class OpenBotProvidersUiTest {
             buildJsonObject { put("status", 200); put("body", Json.parseToJsonElement(reply)) }
         })
         var opened = ""
-        rule.setContent { DuskTheme(Appearance()) { OpenBotProviders(session, 0L) { opened = it } } }
+        rule.setContent { OpenBotTheme(Appearance()) { OpenBotProviders(session, 0L) { opened = it } } }
         rule.onNodeWithText("Hosted Claude").assertIsDisplayed()
         rule.onNodeWithTag("provider.claude").performClick()
         rule.runOnIdle { assertEquals("claude", opened) }
@@ -74,7 +74,7 @@ class OpenBotProvidersUiTest {
             }
             buildJsonObject { put("status", 200); put("body", Json.parseToJsonElement(reply)) }
         })
-        rule.setContent { DuskTheme(Appearance()) { OpenBotModelSheet(session, 0L, "a", {}, null) } }
+        rule.setContent { OpenBotTheme(Appearance()) { OpenBotModelSheet(session, 0L, "a", {}, null) } }
         rule.onNodeWithTag("model.pick.old").assertDoesNotExist()
         rule.onNodeWithContentDescription("Favourite two").performClick()
         rule.onNodeWithText("Favourites").assertIsDisplayed()
@@ -103,7 +103,7 @@ class OpenBotProvidersUiTest {
             }
             buildJsonObject { put("status", 200); put("body", Json.parseToJsonElement(reply)) }
         }, absent = setOf("provider-accounts-v1", "provider-use-v1", "provider-default-v1", "model-visibility-v1"))
-        rule.setContent { DuskTheme(Appearance()) { OpenBotProviders(session, 0L, id = "claude") {} } }
+        rule.setContent { OpenBotTheme(Appearance()) { OpenBotProviders(session, 0L, id = "claude") {} } }
         rule.onNodeWithTag("providers.key").performClick()
         rule.onNodeWithTag("provider.key.input").performTextInput("sample")
         rule.onNodeWithTag("provider.key.confirm").performClick()

@@ -15,7 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import bot.openbot.nativeapp.BuildConfig
-import bot.openbot.nativeapp.DuskApp
+import bot.openbot.nativeapp.OpenBotApp
 import bot.openbot.nativeapp.MainActivity
 import bot.openbot.nativeapp.R
 import bot.openbot.nativeapp.protocol.Codec
@@ -199,7 +199,7 @@ object Push {
         style.setGroupConversation(layout.conversation != null)
         if (layout.conversation != null) style.setConversationTitle(layout.conversation)
         style.addMessage(NotificationCompat.MessagingStyle.Message(layout.text, System.currentTimeMillis(), sender))
-        return NotificationCompat.Builder(context, DuskApp.CHANNEL_MESSAGES)
+        return NotificationCompat.Builder(context, OpenBotApp.CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(layout.conversation?.let { "${layout.sender} · $it" } ?: layout.sender)
             .setContentText(layout.text)
@@ -237,7 +237,7 @@ object Push {
 }
 
 /** Receives the workspace's data-only pushes; only drawn while the app isn't on screen. */
-class DuskPushService : FirebaseMessagingService() {
+class OpenBotPushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) = Push.tokenChanged(token)
 
     override fun onMessageReceived(message: RemoteMessage) {

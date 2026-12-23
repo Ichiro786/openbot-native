@@ -69,12 +69,12 @@ class ContentTest {
         val list = listOf(target, reply, missing)
         val byId = list.associateBy { it.id }
 
-        val resolved = quotedReply(reply, list, botName = "Dusk", byId = byId)!!
+        val resolved = quotedReply(reply, list, botName = "OpenBot", byId = byId)!!
         assertTrue(resolved.found)
-        assertEquals("Dusk", resolved.author)
+        assertEquals("OpenBot", resolved.author)
         assertEquals("Hello world", resolved.snippet)
 
-        val fallback = quotedReply(missing, list, botName = "Dusk", byId = byId)!!
+        val fallback = quotedReply(missing, list, botName = "OpenBot", byId = byId)!!
         assertFalse(fallback.found)
         assertEquals("Original message unavailable", fallback.snippet)
     }

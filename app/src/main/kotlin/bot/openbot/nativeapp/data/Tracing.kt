@@ -4,7 +4,7 @@ import android.os.Build
 import android.os.Trace
 
 /**
- * Named sections in system traces (Perfetto, Macrobenchmark's TraceSectionMetric): `dusk.*`. Free when no trace is
+ * Named sections in system traces (Perfetto, Macrobenchmark's TraceSectionMetric): `theme.*`. Free when no trace is
  * being recorded. [traced] is for work on one thread; [AsyncTrace] for spans that cross threads or frames.
  */
 inline fun <T> traced(name: String, block: () -> T): T {

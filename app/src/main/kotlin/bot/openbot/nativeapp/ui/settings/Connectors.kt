@@ -131,7 +131,7 @@ private data class PhoneApp(val key: String, val title: String, val body: String
 private val PHONE_APPS = listOf(
     PhoneApp("calendar", "Calendar", "Read events, find free time, add and change events", Icons.Rounded.CalendarMonth, arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)),
     PhoneApp("contacts", "Contacts", "Search, read, add and update contacts", Icons.Rounded.Contacts, arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)),
-    PhoneApp("location", "Location", "Where this phone is, while dusk bot is open", Icons.Rounded.LocationOn, arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)),
+    PhoneApp("location", "Location", "Where this phone is, while OpenBot is open", Icons.Rounded.LocationOn, arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)),
     PhoneApp("messages", "Messages & WhatsApp", "Prepare a text; you approve it, then tap Send yourself", Icons.Rounded.Sms, emptyArray()),
 )
 
@@ -165,7 +165,7 @@ fun PhoneAppsScreen(model: AppModel, onBack: () -> Unit) {
         GlassTopBar("Phone apps", onBack, subtitle = workspace?.saved?.shown)
         SettingRow(
             "Offer this phone's apps",
-            "Bots on ${workspace?.saved?.shown ?: "the workspace"} can use the apps below while dusk bot is open. Choose which bots may use them below.",
+            "Bots on ${workspace?.saved?.shown ?: "the workspace"} can use the apps below while OpenBot is open. Choose which bots may use them below.",
             Icons.Rounded.PhoneAndroid,
             trailing = { Switch(state.enabled, { bridge.setEnabled(it) }, Modifier.testTag("phoneApps.enabled")) },
         )
@@ -175,7 +175,7 @@ fun PhoneAppsScreen(model: AppModel, onBack: () -> Unit) {
                     state.error != null -> state.error!!
                     state.registered == null -> "Connecting to ${workspace?.saved?.shown ?: "the workspace"}…"
                     state.listening -> "Ready" + (state.lastJob?.let { " · last used: $it" } ?: "")
-                    else -> "Registered · waits while dusk bot is in the background"
+                    else -> "Registered · waits while OpenBot is in the background"
                 },
                 Modifier.padding(horizontal = 24.dp, vertical = 4.dp).testTag("phoneApps.status"),
                 style = MaterialTheme.typography.bodyMedium,

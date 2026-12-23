@@ -22,7 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Motion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -35,7 +35,7 @@ internal fun OverlayBack(
     peek: Float = .04f,
     onCommit: () -> Unit,
 ) {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val scope = rememberCoroutineScope()
     PredictiveBackHandler { events ->
         if (closing) {
@@ -55,7 +55,7 @@ internal fun OverlayBack(
 
 @Composable
 internal fun DismissOnBack(shown: Animatable<Float, AnimationVector1D>, onDismiss: () -> Unit, peek: Float = .04f) {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val scope = rememberCoroutineScope()
     val closing = remember(shown) { mutableStateOf(false) }
     OverlayBack(shown, closing.value, peek) {
@@ -96,7 +96,7 @@ internal fun Modifier.behindDetail(covered: Boolean): Modifier {
     if (!covered) return this
     val hidden = clearAndSetSemantics {}
     val detail = LocalDetailMotion.current ?: return hidden
-    if (LocalDusk.current.reducedMotion) return hidden
+    if (LocalOpenBot.current.reducedMotion) return hidden
     return hidden.previousLayer { detail.progress.value?.invoke() ?: 0f }
 }
 

@@ -15,7 +15,7 @@ import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.profile.hsv
 import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +25,7 @@ class BotAvatarTest {
 
     @Test fun namedSlotShowsTexturedPlushInsteadOfSolidPixelPaths() {
         compose.setContent {
-            CompositionLocalProvider(LocalDusk provides LocalDusk.current.copy(reducedMotion = true)) {
+            CompositionLocalProvider(LocalOpenBot provides LocalOpenBot.current.copy(reducedMotion = true)) {
                 BotAvatar("Scout", "kit", "blue", 56.dp)
             }
         }

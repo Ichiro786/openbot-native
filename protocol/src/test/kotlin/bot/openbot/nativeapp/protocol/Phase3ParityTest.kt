@@ -225,20 +225,20 @@ class Phase3ParityTest {
         )
         assertEquals(listOf("Today", "Yesterday"), groups.map { it.first })
 
-        val botLink = DeepLinks.parse("duskbot://bot/bot-1?thread=t-9")
+        val botLink = DeepLinks.parse("openbot-native://bot/bot-1?thread=t-9")
         assertIs<DeepLinkTarget.OpenBot>(botLink)
         assertEquals("bot-1", botLink.botId)
         assertEquals("t-9", botLink.threadId)
 
-        val threadLink = DeepLinks.parse("duskbot://thread/t-55?bot=b2")
+        val threadLink = DeepLinks.parse("openbot-native://thread/t-55?bot=b2")
         assertIs<DeepLinkTarget.OpenThread>(threadLink)
         assertEquals("t-55", threadLink.threadId)
 
-        val appLink = DeepLinks.parse("https://dusk.bot/m/apps/Linear")
+        val appLink = DeepLinks.parse("https://openbot.run/m/apps/Linear")
         assertIs<DeepLinkTarget.OpenPlugin>(appLink)
         assertEquals("linear", appLink.appId)
 
-        val link = "duskbot://slack/oauth?code=${java.util.UUID.randomUUID()}&state=${"a".repeat(64)}"
+        val link = "openbot-native://slack/oauth?code=${java.util.UUID.randomUUID()}&state=${"a".repeat(64)}"
         assertTrue(DeepLinks.parse(link) is DeepLinkTarget.SlackOAuth)
         assertNull(DeepLinks.parse(link + "&state=other"))
         assertNull(DeepLinks.parse(link + "#fragment"))

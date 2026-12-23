@@ -50,7 +50,7 @@ class PhoneTools(private val context: Context) {
 
     private fun need(vararg permissions: String) {
         val missing = permissions.filterNot(::granted)
-        if (missing.isNotEmpty()) throw PhoneRefusal(PhoneApps.Failure.Denied, "This phone hasn't allowed dusk bot to use ${what(missing.first())}.")
+        if (missing.isNotEmpty()) throw PhoneRefusal(PhoneApps.Failure.Denied, "This phone hasn't allowed OpenBot to use ${what(missing.first())}.")
     }
 
     private fun what(permission: String) = when (permission) {

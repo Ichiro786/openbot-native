@@ -23,7 +23,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import bot.openbot.nativeapp.ui.theme.Cookie9
 import bot.openbot.nativeapp.ui.theme.mix
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.avatar.Mood
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -183,7 +183,7 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
 
     val tint = BotColors.of(bot.tint)
     val scheme = MaterialTheme.colorScheme
-    val dark = LocalDusk.current.dark
+    val dark = LocalOpenBot.current.dark
     val wash = if (dark) mix(tint, scheme.background, 0.26f) else mix(tint, Color.White, 0.30f)
     val place = ws.saved.shown
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding().testTag("profile")) {
@@ -347,7 +347,7 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
         }
         AgentRow(
             title = if (busyAction == "export") "Exporting…" else "Share / export preset",
-            value = "Save or share ${bot.name} as a .dusk.json package",
+            value = "Save or share ${bot.name} as a .openbot.json package",
             icon = Icons.Rounded.Share,
             tag = "profile.action.export",
         ) {
@@ -367,7 +367,7 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
                     val share = Intent(Intent.ACTION_SEND).apply {
                         type = "application/json"
                         putExtra(Intent.EXTRA_STREAM, uri)
-                        putExtra(Intent.EXTRA_SUBJECT, "${bot.name} DuskBot preset")
+                        putExtra(Intent.EXTRA_SUBJECT, "${bot.name} OpenBot preset")
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     context.startActivity(Intent.createChooser(share, "Share ${bot.name} preset"))

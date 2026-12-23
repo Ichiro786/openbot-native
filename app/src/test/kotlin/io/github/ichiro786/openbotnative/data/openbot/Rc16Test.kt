@@ -60,7 +60,7 @@ class Rc16Test {
     }
 
     @Test fun reactionsPreserveUniqueActorsDeduplicateAndNeverProjectAsMessages() {
-        val agent = Upsert("a", "1", Json.parseToJsonElement("""{"id":"a","name":"Dusky"}"""))
+        val agent = Upsert("a", "1", Json.parseToJsonElement("""{"id":"a","name":"Nova"}"""))
         val row = LogRow(
             "m1",
             "1",
@@ -109,9 +109,9 @@ class Rc16Test {
             bodies += payload.jsonObject.record("body")
             Json.parseToJsonElement("""{"status":204,"body":{}}""")
         })
-        peer.react("dusky", "m1", "😭")
-        peer.react("dusky", "m1", null)
-        assertEquals(listOf("/v1/agents/dusky/reactions", "/v1/agents/dusky/reactions"), paths)
+        peer.react("nova", "m1", "😭")
+        peer.react("nova", "m1", null)
+        assertEquals(listOf("/v1/agents/nova/reactions", "/v1/agents/nova/reactions"), paths)
         assertEquals(JsonPrimitive("😭"), bodies[0]["emoji"])
         assertEquals(JsonNull, bodies[1]["emoji"])
     }
@@ -119,11 +119,11 @@ class Rc16Test {
     @Test fun parseConversationDeltaAcceptsFinalAndFiltersInternalItems() {
         val valid = parseConversationDelta(
             Json.parseToJsonElement(
-                """{"type":"conversation-delta","botId":"dusky","turnId":"t1","messageId":"m1","delta":"Hi "}""",
+                """{"type":"conversation-delta","botId":"nova","turnId":"t1","messageId":"m1","delta":"Hi "}""",
             ).jsonObject,
         )
         assertNotNull(valid)
-        assertEquals("AGENT:dusky", valid!!.threadId)
+        assertEquals("AGENT:nova", valid!!.threadId)
         assertEquals("Hi ", valid.delta)
 
         val hidden = listOf("reasoning", "reasoning_text", "commentary", "tool", "tool_call", "plan")
@@ -131,13 +131,13 @@ class Rc16Test {
             assertNull(
                 parseConversationDelta(
                     Json.parseToJsonElement(
-                        """{"type":"conversation-delta","botId":"dusky","itemType":"$itemType","delta":"secret"}""",
+                        """{"type":"conversation-delta","botId":"nova","itemType":"$itemType","delta":"secret"}""",
                     ).jsonObject,
                 ),
             )
         }
-        assertNull(parseConversationDelta(Json.parseToJsonElement("""{"type":"other","botId":"dusky","delta":"x"}""").jsonObject))
-        assertNull(parseConversationDelta(Json.parseToJsonElement("""{"type":"conversation-delta","botId":"dusky","delta":""}""").jsonObject))
+        assertNull(parseConversationDelta(Json.parseToJsonElement("""{"type":"other","botId":"nova","delta":"x"}""").jsonObject))
+        assertNull(parseConversationDelta(Json.parseToJsonElement("""{"type":"conversation-delta","botId":"nova","delta":""}""").jsonObject))
     }
 
     @Test fun streamRevealCoalescesHighRefreshFramesAndAlwaysEmitsOnCompletion() {

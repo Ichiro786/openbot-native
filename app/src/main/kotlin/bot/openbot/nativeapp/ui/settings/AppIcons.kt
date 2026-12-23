@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.protocol.PluginKind
 import bot.openbot.nativeapp.protocol.WorkspaceClient
 import bot.openbot.nativeapp.protocol.siteIconBytes
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import io.github.ichiro786.openbotnative.data.openbot.connectorBrands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -160,8 +160,8 @@ fun PluginIcon(
         return
     }
     val scheme = MaterialTheme.colorScheme
-    val dark = LocalDusk.current.dark
-    val reducedMotion = LocalDusk.current.reducedMotion
+    val dark = LocalOpenBot.current.dark
+    val reducedMotion = LocalOpenBot.current.reducedMotion
     val queries = remember(slug, domain, kind, remoteUrl) { AppIconResolver.queriesFor(slug, domain, kind, remoteUrl) }
     val initial = remember(queries) { queries.firstNotNullOfOrNull { AppIconCache.peek(it.cacheKey) } }
     var bitmap by remember(slug, domain, kind) { mutableStateOf(initial) }

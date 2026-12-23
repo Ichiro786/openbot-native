@@ -55,7 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.common.SettingsSkeleton
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -79,7 +79,7 @@ import bot.openbot.nativeapp.ui.common.SettingRow
 fun AccountScreen(model: AppModel, onBack: () -> Unit) {
     val account by model.account.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { model.refreshAccount() }
-    val reduced = LocalDusk.current.reducedMotion
+    val reduced = LocalOpenBot.current.reducedMotion
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("account")) {
         GlassTopBar("Account", onBack)
         AnimatedContent(
@@ -120,13 +120,13 @@ private fun SignedIn(model: AppModel, account: AccountState) {
             }
         }
         if (account.clouds.isNotEmpty()) {
-            SectionLabel("Your dusk clouds")
+            SectionLabel("Your OpenBot clouds")
             account.clouds.forEach { cloud ->
                 SettingRow(
                     cloud.name,
                     listOfNotNull(
                         when {
-                            cloud.asleep -> "Asleep · wakes when you open dusk bot or message a bot"
+                            cloud.asleep -> "Asleep · wakes when you open OpenBot or message a bot"
                             cloud.status == "ready" -> "Awake"
                             else -> cloud.status.replaceFirstChar { it.uppercase() }
                         },
@@ -145,10 +145,10 @@ private fun SignedIn(model: AppModel, account: AccountState) {
             val uri = LocalUriHandler.current
             if (account.clouds.any { it.status.contains("trial", ignoreCase = true) || it.status.contains("paused", ignoreCase = true) }) {
                 SectionLabel("Billing & plan")
-                SettingRow("Manage billing or trial", "View subscription status and invoices on dusk.bot", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { runCatching { uri.openUri("https://dusk.bot/account") } })
+                SettingRow("Manage billing or trial", "View subscription status and invoices on OpenBot", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { runCatching { uri.openUri("https://openbot.run") } })
             }
             SectionLabel("This phone")
-            SettingRow("Manage avatar & account", "Update profile photo, billing, or delete account on dusk.bot", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { runCatching { uri.openUri("https://dusk.bot/account") } })
+            SettingRow("Manage avatar & account", "Update profile photo, billing, or delete account on OpenBot", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { runCatching { uri.openUri("https://openbot.run") } })
             SettingRow("Sign out", "Your paired workspaces stay on this phone", Icons.AutoMirrored.Rounded.Logout, onClick = { leaving = true })
         }
     }
@@ -219,9 +219,9 @@ private fun SignIn(model: AppModel, account: AccountState) {
     }
     Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Spacer(Modifier.height(8.dp))
-        Text("Sign in to dusk", style = MaterialTheme.typography.headlineSmall)
+        Text("Sign in to OpenBot", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Your account puts your photo here and lets this phone wake your dusk cloud from the account, whichever network it is on.",
+            "Your account puts your photo here and lets this phone wake your OpenBot cloud from the account, whichever network it is on.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (!entering && step is SignInStep.Failed) {
@@ -230,12 +230,12 @@ private fun SignIn(model: AppModel, account: AccountState) {
         when {
             step is SignInStep.Working -> Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
             step is SignInStep.Browser -> {
-                Text("Finish signing in in the browser. dusk bot opens again by itself.", style = MaterialTheme.typography.bodyLarge)
+                Text("Finish signing in in the browser. OpenBot opens again by itself.", style = MaterialTheme.typography.bodyLarge)
                 TextButton(onClick = model::dismissSignIn) { Text("Cancel") }
             }
             step is SignInStep.Code -> Unit
             usePhoneCode -> {
-                Text("On your computer, open dusk bot's Settings and choose to sign in a phone. Type the code it shows.", style = MaterialTheme.typography.bodyLarge)
+                Text("On your computer, open OpenBot's Settings and choose to sign in a phone. Type the code it shows.", style = MaterialTheme.typography.bodyLarge)
                 OutlinedTextField(
                     phoneCode, { phoneCode = it.filter(Char::isLetter).uppercase().take(8) }, Modifier.fillMaxWidth().testTag("account.phoneCode"),
                     label = { Text("Code from your computer") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, shape = RoundedCornerShape(18.dp),
@@ -253,7 +253,7 @@ private fun SignIn(model: AppModel, account: AccountState) {
                 Button(onClick = { entering = true; model.dismissSignIn() }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                     Text("Sign in by email")
                 }
-                SettingRow("Use a code from your computer", "When dusk bot on your computer is signed in", Icons.Rounded.Computer, onClick = { usePhoneCode = true; model.dismissSignIn() })
+                SettingRow("Use a code from your computer", "When OpenBot on your computer is signed in", Icons.Rounded.Computer, onClick = { usePhoneCode = true; model.dismissSignIn() })
             }
         }
         Text(

@@ -24,6 +24,6 @@ dependencies {
 
 tasks.test {
     useJUnit()
-    systemProperty("dusk.fixture", System.getProperty("dusk.fixture") ?: "")
+    systemProperty("theme.fixture", System.getProperty("theme.fixture") ?: "")
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }

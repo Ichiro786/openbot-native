@@ -211,7 +211,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
     val defaults = bots.take(limit).map { it.id }.toSet()
     val selected = remember(place) { place?.let { model.settings.shareBots(it) } }
         ?.collectAsStateWithLifecycle(null)?.value ?: defaults
-    val style = bot.openbot.nativeapp.ui.theme.LocalDusk.current.home
+    val style = bot.openbot.nativeapp.ui.theme.LocalOpenBot.current.home
     val colors = MaterialTheme.colorScheme
     val surface = when (style) {
         Preset.Amoled -> colors.surfaceContainerLow
@@ -276,7 +276,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
                     .isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT))
                 add(Entry("Bots & AI", "Default assistant", "Choose OpenBot in Android", Icons.Rounded.Tune, "assistant"))
         }
-        add(Entry("Account & places", profile?.name ?: profile?.email ?: if (workspace?.isOpenBot == true) "OpenBot account" else "Sign in to dusk",
+        add(Entry("Account & places", profile?.name ?: profile?.email ?: if (workspace?.isOpenBot == true) "OpenBot account" else "Sign in to OpenBot",
             listOfNotNull(profile?.email, account.server).joinToString(" · ").ifBlank { "Account and server access" }, Icons.Rounded.AccountCircle, Routes.ACCOUNT, "profile email sign in"))
         add(Entry("Account & places", "Workspaces", workspace?.saved?.shown?.let { "Using $it · ${places?.places?.size ?: 0} paired" } ?: "Pair a workspace", Icons.Rounded.Computer, Routes.PLACES, "instabox wake"))
         if (workspace != null) {
@@ -435,7 +435,7 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit, open
         LazyColumn(Modifier.weight(1f)) {
             if (workspace?.isOpenBot == false) item(key = "wake") {
                 SettingRow(
-                    "Wake when you open dusk bot",
+                    "Wake when you open OpenBot",
                     if (wakeOnOpen) "A sleeping Cloud starts as soon as you open the app" else "A sleeping Cloud starts when you send a message or tap Wake now",
                     Icons.Rounded.Bedtime,
                     onClick = { model.setWakeOnOpen(!wakeOnOpen) },
@@ -463,7 +463,7 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit, open
                     listOfNotNull(
                         if (active) "In use" else null,
                         saved.name?.let { "${place.label} on the workspace" },
-                        when (place.transport) { "relay" -> "Through the dusk relay"; "companion" -> "On your network"; else -> place.origin?.removePrefix("https://") },
+                        when (place.transport) { "relay" -> "Through the OpenBot relay"; "companion" -> "On your network"; else -> place.origin?.removePrefix("https://") },
                         "paired ${whenText(place.addedAt)}",
                     ).joinToString(" · "),
                     if (active) Icons.Rounded.Check else Icons.Rounded.Computer,
@@ -696,7 +696,7 @@ fun AboutScreen(allowUpdates: Boolean = false, onBack: () -> Unit) {
         }
         if (allowUpdates && BuildConfig.BUILD_TYPE != "play" && Releases.REPO.isNotBlank()) UpdateRows()
         SectionLabel("Licences")
-        SettingRow("dusk bot", "PolyForm Noncommercial 1.0.0", onClick = { reading = "LICENSE" })
+        SettingRow("OpenBot", "PolyForm Noncommercial 1.0.0", onClick = { reading = "LICENSE" })
         SettingRow("OpenBot", "PolyForm Noncommercial 1.0.0", onClick = { reading = "OpenBot-LICENSE" })
         SettingRow("OpenBot notices", null, onClick = { reading = "OpenBot-NOTICE" })
         SettingRow("Google Sans Flex", "SIL Open Font License 1.1", onClick = { reading = "google-sans-flex-OFL.txt" })

@@ -87,7 +87,7 @@ import androidx.compose.ui.window.PopupProperties
 import bot.openbot.nativeapp.ui.common.Haptic
 import bot.openbot.nativeapp.ui.common.LoadingIndicator
 import bot.openbot.nativeapp.ui.common.rememberHaptic
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.motion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

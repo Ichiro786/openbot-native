@@ -26,7 +26,7 @@ import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 
 /** The Material 3 Expressive loading indicator: a shape that morphs between a soft cookie and a rounded star while it turns. */
 @Composable
@@ -37,7 +37,7 @@ fun LoadingIndicator(modifier: Modifier = Modifier.size(48.dp), color: Color = M
             RoundedPolygon.star(5, innerRadius = 0.62f, rounding = CornerRounding(0.3f, 1f), innerRounding = CornerRounding(0.3f, 1f)),
         )
     }
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val transition = rememberInfiniteTransition(label = "loader")
     val progress = transition.animateFloat(0f, 1f, infiniteRepeatable(tween(650), RepeatMode.Reverse), label = "morph")
     val turn = transition.animateFloat(0f, 360f, infiniteRepeatable(tween(1300, easing = LinearEasing)), label = "turn")

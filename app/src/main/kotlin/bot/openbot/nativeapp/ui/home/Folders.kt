@@ -3,7 +3,7 @@ package bot.openbot.nativeapp.ui.home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.ui.Modifier
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Motion
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
@@ -170,7 +170,7 @@ private fun folderError(e: Throwable, fallback: String): String =
  */
 @Composable
 fun LazyItemScope.homeItem(): Modifier {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     return if (still) Modifier.animateItem(null, null, null)
     else Modifier.animateItem(fadeInSpec = Motion.effects(false), placementSpec = Motion.offset(false), fadeOutSpec = Motion.effectsFast(false))
 }

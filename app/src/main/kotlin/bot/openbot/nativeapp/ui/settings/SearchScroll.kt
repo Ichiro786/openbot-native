@@ -14,7 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.motion
 
 /** Collapsible header bound to a [LazyListState], sharing the rc12 [SearchScroll] mechanism and physics. */
@@ -81,7 +81,7 @@ private fun searchHeaderCore(
         derivedStateOf { pinned || currentQuery.isNotEmpty() || !hidden || currentAtTop() }
     }
     val m = motion
-    if (LocalDusk.current.reducedMotion) {
+    if (LocalOpenBot.current.reducedMotion) {
         if (visible) content()
     } else {
         AnimatedVisibility(

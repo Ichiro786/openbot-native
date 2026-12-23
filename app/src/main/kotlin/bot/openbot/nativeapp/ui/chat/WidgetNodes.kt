@@ -88,7 +88,7 @@ import bot.openbot.nativeapp.protocol.arr
 import bot.openbot.nativeapp.protocol.bool
 import bot.openbot.nativeapp.protocol.obj
 import bot.openbot.nativeapp.protocol.str
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Motion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -193,7 +193,7 @@ private fun WidgetChart(node: JsonObject) {
     val colors = seriesColors()
     val grid = MaterialTheme.colorScheme.outlineVariant
     val label = MaterialTheme.colorScheme.onSurfaceVariant
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val grow = remember(node) { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(grow) { grow.animateTo(1f, Motion.spatialSlow(false)) }
     val description = series.joinToString { it.str("label") ?: it.str("dataKey").orEmpty() }

@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class PairingTest {
-    private val relay = Route.Relay("https://link.dusk.bot", "abcdefgh23", "t", "k")
+    private val relay = Route.Relay("https://link.openbot.run", "abcdefgh23", "t", "k")
     private val https = Route.Https("https://box.example.org")
     private val lan = Route.Local("http://10.0.0.2:7777", "lan", 30)
 

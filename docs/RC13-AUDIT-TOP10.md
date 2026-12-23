@@ -53,7 +53,7 @@
   - Displays running, completed, failed, and stopped steps with host-supplied duration/reason when available.
   - Never fabricates fake durations or hides terminal errors.
   - Collapses cleanly on turn completion without jumping scroll position.
-  - Respects `LocalDusk.current.reducedMotion` (instant expand/collapse, no pulsing shimmer when disabled).
+  - Respects `LocalOpenBot.current.reducedMotion` (instant expand/collapse, no pulsing shimmer when disabled).
 
 ---
 
@@ -144,7 +144,7 @@
 - **Why it matters to Arshaan:** rc12/rc13 nailed search-header collapse, long-press blur peek, and the expressive reasoning slider — these two remaining morphs complete the M3E signature feel across the core chat loop.
 - **User-visible effect:** Every approval feels tactile and finalized; opening/closing a bot profile feels spatially connected to the conversation.
 - **Effort:** M
-- **Risk:** Medium (must NOT touch or interfere with the pinned-bots carousel or shrink-into-row predictive-back closing animation; must honour `LocalDusk.current.reducedMotion`).
+- **Risk:** Medium (must NOT touch or interfere with the pinned-bots carousel or shrink-into-row predictive-back closing animation; must honour `LocalOpenBot.current.reducedMotion`).
 - **Exact files / host routes involved:**
   - Native: `app/src/main/kotlin/bot/openbot/nativeapp/ui/chat/OpenBotPromptCard.kt`, `app/src/main/kotlin/bot/openbot/nativeapp/ui/chat/Chat.kt`, `app/src/main/kotlin/bot/openbot/nativeapp/ui/profile/Profile.kt`, `app/src/main/kotlin/bot/openbot/nativeapp/ui/common/Transitions.kt`
 - **Acceptance criteria:**

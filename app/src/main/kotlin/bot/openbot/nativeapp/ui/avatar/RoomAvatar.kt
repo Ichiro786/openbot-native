@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bot.openbot.nativeapp.protocol.Bot
 import bot.openbot.nativeapp.ui.theme.BotColors
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.mix
 
 /**
@@ -40,9 +40,9 @@ fun RoomAvatar(members: List<Bot>, size: Dp, modifier: Modifier = Modifier, name
         bot.openbot.nativeapp.ui.rooms.WorkingHalo(true, lead, size) { RoomAvatar(members, size, modifier, name, working = false) }
         return
     }
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val gap = (size.value / 28f).coerceAtLeast(1f).dp
-    val divider = if (dusk.dark) Color(0xFF0B0B0C) else Color.White
+    val divider = if (theme.dark) Color(0xFF0B0B0C) else Color.White
     Box(
         modifier.size(size).clip(RoundedCornerShape(size * if (members.size > 1) .20f else .34f))
             .background(divider).semantics { contentDescription = name },
@@ -52,7 +52,7 @@ fun RoomAvatar(members: List<Bot>, size: Dp, modifier: Modifier = Modifier, name
         @Composable
         fun Cell(bot: Bot?, cell: Modifier, more: Int = 0) {
             val tint = bot?.let { BotColors.of(it.tint) } ?: MaterialTheme.colorScheme.outline
-            val ground = if (dusk.dark) mix(tint, Color(0xFF0B0B0C), 0.26f) else mix(tint, Color.White, 0.18f)
+            val ground = if (theme.dark) mix(tint, Color(0xFF0B0B0C), 0.26f) else mix(tint, Color.White, 0.18f)
             Box(cell.background(ground), contentAlignment = Alignment.Center) {
                 if (more > 0) Text("+$more", color = tint, fontWeight = FontWeight.Bold, fontSize = (size.value / 5f).sp)
                 else PixelSprite(bot?.body, tint, Modifier.fillMaxSize(

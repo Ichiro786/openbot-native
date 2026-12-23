@@ -114,7 +114,7 @@ internal fun classifyAuthNavigation(
     val isExpectedReturnCandidate = isLoopbackUrl(trimmed) ||
         trimmed.startsWith("openbot://mcp-sign-in", ignoreCase = true) ||
         trimmed.startsWith("https://openbot.run/mcp-sign-in/", ignoreCase = true) ||
-        trimmed.startsWith("duskbot://", ignoreCase = true)
+        trimmed.startsWith("openbot-native://", ignoreCase = true)
     if (isExpectedReturnCandidate) {
         return when (val checked = validateCallback(authorizationUrl, trimmed, requireState = requireState)) {
             is CallbackValidation.Valid -> AuthNavigationDecision.Intercepted(checked)

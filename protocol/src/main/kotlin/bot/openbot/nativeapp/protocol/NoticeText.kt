@@ -32,7 +32,7 @@ object NoticeText {
 
     /** Who said what, where: [title] is the workspace's ("Rook in Launch"), used only when the names are missing. */
     fun layout(kind: String?, botName: String?, roomName: String?, title: String?, body: String, personNames: List<String> = emptyList()): NoticeLayout {
-        val sender = botName?.takeIf { it.isNotBlank() } ?: title?.substringBefore(" in ")?.takeIf { it.isNotBlank() } ?: "dusk bot"
+        val sender = botName?.takeIf { it.isNotBlank() } ?: title?.substringBefore(" in ")?.takeIf { it.isNotBlank() } ?: "OpenBot"
         val conversation = roomName?.takeIf { it.isNotBlank() } ?: title?.takeIf { " in " in it }?.substringAfter(" in ")?.takeIf { it.isNotBlank() }
         val mentionsYou = kind == "mention" || YOU.containsMatchIn(body) || personNames.any { name ->
             name.isNotBlank() && Regex("(^|\\s)@" + Regex.escape(name) + "(?=$|[\\s.,!?;:])", RegexOption.IGNORE_CASE).containsMatchIn(body)

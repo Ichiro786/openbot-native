@@ -65,7 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.BuildConfig
-import bot.openbot.nativeapp.DuskApp
+import bot.openbot.nativeapp.OpenBotApp
 import bot.openbot.nativeapp.data.Phase3Prefs
 import bot.openbot.nativeapp.protocol.ChangelogEntry
 import bot.openbot.nativeapp.protocol.HttpError
@@ -359,7 +359,7 @@ fun AdvancedSettingsScreen(model: AppModel, onBack: () -> Unit) {
     var importance by remember { mutableIntStateOf(-1) }
     LifecycleResumeEffect(context) {
         granted = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
-        importance = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(DuskApp.CHANNEL_MESSAGES)?.importance ?: -1
+        importance = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(OpenBotApp.CHANNEL_MESSAGES)?.importance ?: -1
         onPauseOrDispose {}
     }
 
@@ -417,9 +417,9 @@ fun AdvancedSettingsScreen(model: AppModel, onBack: () -> Unit) {
         bot.openbot.nativeapp.LocalPrivacy.current?.Controls()
 
         SectionLabel("Legal & support")
-        SettingRow("Privacy policy", "https://dusk.bot/privacy", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://dusk.bot/privacy") })
-        SettingRow("Terms of service", "https://dusk.bot/terms", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://dusk.bot/terms") })
-        SettingRow("Support & docs", "https://dusk.bot/support", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://dusk.bot/support") })
+        SettingRow("Project & source", "github.com/Ichiro786/openbot-native", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://openbot.run/m/open?bot=b1") })
+        SettingRow("Report an issue", "github.com/Ichiro786/openbot-native/issues", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://github.com/Ichiro786/openbot-native/issues") })
+        SettingRow("Support & docs", "github.com/Ichiro786/openbot-native", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://openbot.run/m/open?bot=b1") })
         Spacer(Modifier.height(28.dp))
     }
 }
@@ -438,7 +438,7 @@ fun FeedbackScreen(model: AppModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().testTag("feedback")) {
         GlassTopBar("Send feedback", onBack)
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Tell the dusk bot team what happened or what could work better.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Tell the OpenBot team what happened or what could work better.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it.take(5_000) },

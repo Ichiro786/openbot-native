@@ -88,7 +88,7 @@ import bot.openbot.nativeapp.ui.common.LoadingIndicator
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
 import bot.openbot.nativeapp.ui.theme.BotColors
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.glass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -171,7 +171,7 @@ fun LiveCallScreen(model: AppModel, botId: String, onBack: () -> Unit, openSetup
         }
         // The caller's picture breathes with the reply's loudness, read each frame in the draw phase only.
         val pulse = remember { mutableFloatStateOf(0f) }
-        val still = LocalDusk.current.reducedMotion
+        val still = LocalOpenBot.current.reducedMotion
         val ended = ui.phase == CallUi.Phase.Ended
         LaunchedEffect(active, still, ended) {
             pulse.floatValue = 0f
@@ -251,7 +251,7 @@ internal fun CallControls(ui: CallUi, mute: (Boolean) -> Unit, speaker: (Boolean
 private fun Waveform(call: VoiceCall, tint: androidx.compose.ui.graphics.Color, modifier: Modifier) {
     val bars = remember { FloatArray(24) }
     val tick = remember { mutableFloatStateOf(0f) }
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     LaunchedEffect(call, still) {
         if (still) return@LaunchedEffect
         while (true) withFrameMillis { ms ->

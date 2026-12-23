@@ -80,7 +80,7 @@ import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
 import bot.openbot.nativeapp.ui.common.rememberHaptic
 import bot.openbot.nativeapp.ui.theme.BotColors
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Skin
 import bot.openbot.nativeapp.ui.theme.Skins
 import bot.openbot.nativeapp.ui.theme.bubbles
@@ -180,7 +180,7 @@ private fun Hint(text: String) {
 /** Home and chat as they look now, side by side, in the live theme; each half fades to a newly chosen style. */
 @Composable
 private fun LivePreview() {
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).clip(RoundedCornerShape(32.dp))
@@ -189,8 +189,8 @@ private fun LivePreview() {
     ) {
         listOf(true, false).forEach { home ->
             Box(Modifier.weight(1f).aspectRatio(0.56f).clip(RoundedCornerShape(24.dp)).border(1.dp, scheme.outlineVariant, RoundedCornerShape(24.dp))) {
-                if (home) Crossfade(dusk.home, animationSpec = tween(if (dusk.reducedMotion) 0 else 320), label = "home") { MiniHome(it) }
-                else Crossfade(dusk.chat, animationSpec = tween(if (dusk.reducedMotion) 0 else 320), label = "chat") { MiniChat(it) }
+                if (home) Crossfade(theme.home, animationSpec = tween(if (theme.reducedMotion) 0 else 320), label = "home") { MiniHome(it) }
+                else Crossfade(theme.chat, animationSpec = tween(if (theme.reducedMotion) 0 else 320), label = "chat") { MiniChat(it) }
             }
         }
     }
@@ -200,7 +200,7 @@ private fun LivePreview() {
 private fun ChoiceCard(label: String, selected: Boolean, tag: String, modifier: Modifier, ratio: Float, onClick: () -> Unit, preview: @Composable BoxScope.() -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val haptic = rememberHaptic()
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val ring by animateDpAsState(if (selected) 3.dp else 1.dp, spring(stiffness = Spring.StiffnessMedium), label = "ring")
     val ringColor by animateColorAsState(if (selected) scheme.primary else scheme.outlineVariant, tween(220), label = "ringColor")
     val bounce by animateFloatAsState(if (selected) 1f else 0.96f, if (still) tween(0) else spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow), label = "bounce")
@@ -311,8 +311,8 @@ private fun MiniRow(tint: Color, ground: Color, text: Color, round: Boolean) {
 @Composable
 private fun MiniChat(style: Preset) {
     val scheme = MaterialTheme.colorScheme
-    val dusk = LocalDusk.current
-    val pair = bubbles(style, scheme, dusk.dark, dusk.black)
+    val theme = LocalOpenBot.current
+    val pair = bubbles(style, scheme, theme.dark, theme.black)
     val text = scheme.onSurface
     Column(Modifier.fillMaxSize().background(scheme.background).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(

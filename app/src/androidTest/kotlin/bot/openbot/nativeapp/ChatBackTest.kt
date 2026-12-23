@@ -40,7 +40,7 @@ class ChatBackTest {
         val place = Place("rc-test", "test", "Offline", "vps", "https", "https://127.0.0.1:1", addedAt = 0)
         val store = SealedPlaceStore(context, place.id)
         val snapshot = Snapshot.from(WireJson.parseToJsonElement("""{"bots":[
-            {"id":"a","name":"Dusky","pinned":true,"threadId":"ta","messages":[]},
+            {"id":"a","name":"Nova","pinned":true,"threadId":"ta","messages":[]},
             {"id":"b","name":"Nick","threadId":"tb","messages":[]}
         ]}""").jsonObject)
         runBlocking {
@@ -75,7 +75,7 @@ class ChatBackTest {
                 scenario.onActivity { model = ViewModelProvider(it)[AppModel::class.java] }
                 scenario.recreate()
                 scenario.onActivity { assertSame(model, ViewModelProvider(it)[AppModel::class.java]) }
-                for ((visit, wanted) in listOf("Nick", "Nick", "Dusky", "Dusky").withIndex()) {
+                for ((visit, wanted) in listOf("Nick", "Nick", "Nova", "Nova").withIndex()) {
                     // Home style decides row vs tile; either anchor must open and shrink back.
                     val deadline = System.currentTimeMillis() + 15_000
                     var found: String? = null
@@ -110,7 +110,7 @@ class ChatBackTest {
                     check(device.wait(Until.gone(By.res("home")), 5_000))
                     capture("$tag-cancelled")
                     swipe(true)
-                    if (wanted == "Dusky" && tag.startsWith("tile")) {
+                    if (wanted == "Nova" && tag.startsWith("tile")) {
                         Thread.sleep(50)
                         scenario.moveToState(Lifecycle.State.CREATED)
                         scenario.moveToState(Lifecycle.State.RESUMED)
@@ -128,7 +128,7 @@ class ChatBackTest {
                 }
                 try {
                     scenario.onActivity { activity ->
-                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("duskbot://open?bot=a"), activity, MainActivity::class.java))
+                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("openbot-native://open?bot=a"), activity, MainActivity::class.java))
                     }
                     await("chat")
                     // The deep link can change the intent used by ActivityScenario to track the

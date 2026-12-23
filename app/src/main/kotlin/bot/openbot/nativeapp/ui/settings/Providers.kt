@@ -544,7 +544,7 @@ private fun explanation(ws: Workspace, p: Provider, connected: Boolean): String?
     p.readOnly -> "This provider is managed for you and can't be changed here."
     p.keyed && !p.ready -> "Adding a key creates a separate connection. Select it in your bot’s model settings."
     p.missing && !p.installable -> "Install ${p.name} on the computer first; the workspace can't install it by itself."
-    p.signIn == SignIn.OnComputer && !p.ready -> "Sign in to ${p.name} in dusk bot on the computer. Its sign-in page returns to the computer itself, so it can't finish on a phone."
+    p.signIn == SignIn.OnComputer && !p.ready -> "Sign in to ${p.name} in OpenBot on the computer. Its sign-in page returns to the computer itself, so it can't finish on a phone."
     else -> null
 }
 

@@ -31,8 +31,8 @@ class PairInputTest {
             check(Links.readScanned("https://$address/pair#code=$raw") == null)
         }
         check((Links.readScanned("https://$host/pair#code=$raw") as? Scanned.Code)?.code == raw.uppercase())
-        for (bad in listOf("junk", " ".repeat(16384) + raw, "ß" + raw.take(10), "duskbot://signin",
-            "duskbot://open", "duskbot://install", "duskbot://slack", "duskbot://auth")) {
+        for (bad in listOf("junk", " ".repeat(16384) + raw, "ß" + raw.take(10), "openbot-native://signin",
+            "openbot-native://open", "openbot-native://install", "openbot-native://slack", "openbot-native://auth")) {
             val value = Links.readScanned(bad)
             check(value !is Scanned.Code && value !is Scanned.Pair)
         }
@@ -41,7 +41,7 @@ class PairInputTest {
     @Test fun payload() {
         val json = """{"v":2,"workspace":{"name":"Test","kind":"mac"},"grant":{"id":"$raw","secret":"$raw","expiresAt":1},"via":[{"kind":"https","url":"https://example.org"}]}"""
         val encoded = Codec.base64url(json.toByteArray())
-        for (prefix in listOf("duskbot://pair?", "https://dusk.bot/m/pair#")) {
+        for (prefix in listOf("openbot-native://pair?", "https://openbot.run/m/pair#")) {
             val value = Links.readScanned("${prefix}m=$encoded")
             check(value is Scanned.Pair)
             for (one in listOf(value, value.payload, value.payload.grant, Scanned.SignIn("", raw, false), Route.Relay("", "", raw, raw))) {

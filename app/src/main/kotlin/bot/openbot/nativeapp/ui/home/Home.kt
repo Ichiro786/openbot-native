@@ -124,7 +124,7 @@ import bot.openbot.nativeapp.ui.common.LoadingIndicator
 import bot.openbot.nativeapp.ui.common.rememberHaptic
 import bot.openbot.nativeapp.ui.common.whenText
 import bot.openbot.nativeapp.ui.theme.BotColors
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.LocalHaze
 import bot.openbot.nativeapp.ui.theme.glass
 import bot.openbot.nativeapp.ui.theme.mix
@@ -171,7 +171,7 @@ fun HomeScreen(
     val state by ws.state.collectAsStateWithLifecycle()
     // Startup is fully drawn once the home shows its chats (Macrobenchmark's time to full display).
     androidx.activity.compose.ReportDrawnWhen { state.loaded }
-    val preset = LocalDusk.current.home
+    val preset = LocalOpenBot.current.home
     val haze = remember { HazeState() }
     val backdrop = LocalBackdrop.current
     val placeId = ws.saved.place.id
@@ -267,7 +267,7 @@ fun HomeScreen(
     }
     val pull = rememberPullToRefreshState()
     val tonal = preset == Preset.Tonal
-    val ground = if (tonal && !LocalDusk.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
+    val ground = if (tonal && !LocalOpenBot.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
 
     val pages = rememberHomePages(placeId)
     val header: @Composable (Int) -> Unit = { index ->

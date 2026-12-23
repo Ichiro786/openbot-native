@@ -66,7 +66,7 @@ sealed interface SignInStep {
 }
 
 /**
- * The dusk account on this phone: its session sealed in the [Vault], checked on launch (which also keeps it alive), signed
+ * The OpenBot account on this phone: its session sealed in the [Vault], checked on launch (which also keeps it alive), signed
  * in by email code, a desktop's phone code or a provider in the browser, and able to wake the account's own Cloud.
  */
 class Accounts(private val scope: CoroutineScope, private val vault: Vault, private val client: AccountClient) {
@@ -124,12 +124,12 @@ class Accounts(private val scope: CoroutineScope, private val vault: Vault, priv
         "used" -> "That code was already used."
         "rate_limited" -> "Too many tries. Wait a minute and try again."
         "signup_closed" -> "New accounts can't be made right now."
-        "identity_taken" -> "That sign-in belongs to another dusk account."
+        "identity_taken" -> "That sign-in belongs to another OpenBot account."
         "oauth_denied" -> "Sign-in was cancelled."
         "invalid_state" -> "That sign-in was started somewhere else. Try again from here."
         "invalid_email" -> "That email address doesn't look right."
         "provider_unavailable" -> "That sign-in isn't available right now."
-        else -> if (e is AccountError && e.status > 0) "dusk couldn't sign you in. Try again." else "Can't reach dusk. Check your connection."
+        else -> if (e is AccountError && e.status > 0) "OpenBot couldn't sign you in. Try again." else "Can't reach theme. Check your connection."
     }
 
     private fun run(block: suspend () -> Unit) {

@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -33,7 +33,7 @@ val Emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
  */
 @Composable
 fun rememberReveal(target: String, from: Int = 0): String {
-    val still = !LocalCustom.current.animate(Option.Reveal, LocalDusk.current.reducedMotion)
+    val still = !LocalCustom.current.animate(Option.Reveal, LocalOpenBot.current.reducedMotion)
     var shown by remember { mutableIntStateOf(from.coerceIn(0, target.length)) }
     val latest by rememberUpdatedState(target)
     LaunchedEffect(still) {
@@ -70,7 +70,7 @@ fun rememberReveal(target: String, from: Int = 0): String {
 /** A one-time entrance: rises from [rise] below, fades in and settles from a slight scale, anchored at [origin]. */
 @Composable
 fun Modifier.arrive(enabled: Boolean, rise: Dp = 14.dp, origin: TransformOrigin = TransformOrigin(0f, 1f)): Modifier {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     if (!enabled || still) return this
     val progress = remember { Animatable(0f) }
     val distance = with(LocalDensity.current) { rise.toPx() }

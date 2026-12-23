@@ -49,14 +49,14 @@ fun failureText(failure: PairFailure): Pair<String, String> = when (failure) {
     PairFailure.Unknown -> "No workspace has that code" to "Check the twelve characters, or make a new code on the computer."
     PairFailure.StoreQr -> "That's the download QR" to "Open Phone on the computer and scan the code it shows there."
     PairFailure.Used -> "That code was already used" to "Each code joins one phone. Make a new one on the computer."
-    PairFailure.SignIn -> "Sign in on this workspace instead" to "This workspace adds phones by signing in, not by code. Use the dusk bot web app to sign in."
+    PairFailure.SignIn -> "Sign in on this workspace instead" to "This workspace adds phones by signing in, not by code. Use the OpenBot web app to sign in."
     PairFailure.Limited -> "Too many tries" to "Wait a minute, then try again."
     PairFailure.Unreachable -> "Couldn't reach the workspace" to "Check that the computer is awake and on the same network, or that the workspace is online."
     PairFailure.Mismatch -> "That's a different workspace" to "The address answered for another workspace than the code was made for."
     PairFailure.Refused -> "The workspace said no" to "It refused this phone. Make a new code and try again."
     PairFailure.Invalid -> "Invalid OpenBot link" to "Scan the mobile QR or enter the full OpenBot link."
     PairFailure.Unsupported -> "This route needs a newer app" to "Try another way to connect, or update the app."
-    PairFailure.NewerApp -> "Update dusk bot to keep chatting" to "This QR code comes from a newer dusk bot than this app knows. Update the app, then scan it again."
+    PairFailure.NewerApp -> "Update OpenBot to keep chatting" to "This QR code comes from a newer OpenBot than this app knows. Update the app, then scan it again."
 }
 
 internal fun Context.clipboardInput(): Scanned.OpenBot? = runCatching {

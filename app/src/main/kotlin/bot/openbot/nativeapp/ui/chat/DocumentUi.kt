@@ -373,7 +373,7 @@ fun DocumentViewerPage(
                                         allowContentAccess = false
                                         blockNetworkLoads = true
                                     }
-                                    loadDataWithBaseURL("https://dusk.invalid/", doc.content, "text/html", "utf-8", null)
+                                    loadDataWithBaseURL("https://theme.invalid/", doc.content, "text/html", "utf-8", null)
                                     htmlView = this
                                 }
                             },

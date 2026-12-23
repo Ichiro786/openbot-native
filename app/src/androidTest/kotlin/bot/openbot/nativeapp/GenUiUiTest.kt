@@ -16,7 +16,7 @@ import bot.openbot.nativeapp.protocol.ComputerHelp
 import bot.openbot.nativeapp.ui.chat.ControlPill
 import bot.openbot.nativeapp.ui.chat.MarkdownText
 import bot.openbot.nativeapp.ui.chat.ReplyChips
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -31,7 +31,7 @@ class GenUiUiTest {
     @Test
     fun replyShapesBecomeComponents() {
         val md = "- [x] Clone\n- [ ] Test\n\n| | A | B |\n|---|---|---|\n| Price | 1 | 2 |\n| Size | S | M |\n\n```diff\n@@ -1 +1 @@\n-a\n+b\n```"
-        rule.setContent { DuskTheme(Appearance()) { MarkdownText(md, MaterialTheme.colorScheme.onSurface) } }
+        rule.setContent { OpenBotTheme(Appearance()) { MarkdownText(md, MaterialTheme.colorScheme.onSurface) } }
         rule.onNodeWithTag("gen.steps").assertIsDisplayed()
         rule.onNodeWithTag("gen.compare").assertIsDisplayed()
         rule.onNodeWithTag("gen.diff").assertIsDisplayed()
@@ -40,14 +40,14 @@ class GenUiUiTest {
 
     @Test
     fun streamingTailStaysMarkdown() {
-        rule.setContent { DuskTheme(Appearance()) { MarkdownText("- [x] One\n- [ ] Two", MaterialTheme.colorScheme.onSurface, cursor = true) } }
+        rule.setContent { OpenBotTheme(Appearance()) { MarkdownText("- [x] One\n- [ ] Two", MaterialTheme.colorScheme.onSurface, cursor = true) } }
         assertEquals(0, rule.onAllNodesWithTag("gen.steps").fetchSemanticsNodes().size)
     }
 
     @Test
     fun chipSends() {
         val sent = mutableListOf<String>()
-        rule.setContent { DuskTheme(Appearance()) { ReplyChips(listOf("Open a PR", "Run tests"), onSend = { sent += it }) } }
+        rule.setContent { OpenBotTheme(Appearance()) { ReplyChips(listOf("Open a PR", "Run tests"), onSend = { sent += it }) } }
         rule.onNodeWithText("Run tests").performClick()
         assertEquals(listOf("Run tests"), sent)
     }
@@ -58,7 +58,7 @@ class GenUiUiTest {
         var gave = 0
         val ask = ComputerControlState(false, null, ComputerHelp("b", "t", "m", "github.com", "browser", false))
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 Column {
                     ControlPill("Rook", ask, enabled = true, onTake = { took++ }, onHandBack = { gave++ })
                     ControlPill("Rook", ask.copy(held = true), enabled = true, onTake = { took++ }, onHandBack = { gave++ })

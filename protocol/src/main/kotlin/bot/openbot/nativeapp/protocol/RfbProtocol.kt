@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Minimal RFC 6143 RFB (VNC) client input encoder and WebSocket transport matching
- * `duskbot/server/routes/desktop-viewer.ts` (`/api/desktop-viewer/<target>/websockify`).
+ * `openbot/server/routes/desktop-viewer.ts` (`/api/desktop-viewer/<target>/websockify`).
  */
 object RfbProtocol {
     const val BUTTON_NONE = 0

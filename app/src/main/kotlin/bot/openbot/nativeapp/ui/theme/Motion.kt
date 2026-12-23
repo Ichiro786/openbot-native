@@ -101,7 +101,7 @@ private val Still = MotionSpecs(true)
 
 /** The motion specs for this screen: snaps everywhere when Reduced motion is on. */
 val motion: MotionSpecs
-    @Composable @ReadOnlyComposable get() = if (LocalDusk.current.reducedMotion) Still else Moving
+    @Composable @ReadOnlyComposable get() = if (LocalOpenBot.current.reducedMotion) Still else Moving
 
 /** Share the active menu's animation with the layer behind it without copying every frame. */
 @androidx.compose.runtime.Stable

@@ -55,12 +55,12 @@ class PhoneAppsTest {
 
     @Test fun readsChatAppStatuses() {
         val o = Json.parseToJsonElement(
-            """{"botId":"b","platforms":[{"platform":"telegram","state":"online","handle":"@dusk_bot","pairUrl":"https://t.me/x","allowed":[{"id":"7","kind":"person","name":"Ana"}],"knocked":[{"id":"9","kind":"chat","name":"Team","at":1}]}]}""",
+            """{"botId":"b","platforms":[{"platform":"telegram","state":"online","handle":"@openbot_bot","pairUrl":"https://t.me/x","allowed":[{"id":"7","kind":"person","name":"Ana"}],"knocked":[{"id":"9","kind":"chat","name":"Team","at":1}]}]}""",
         ).jsonObject
         val list = MessengerStatus.list(o)
         assertEquals(Messengers.PLATFORMS, list.map { it.platform })
         val tg = list.first()
-        assertTrue(tg.connected); assertEquals("@dusk_bot", tg.handle); assertEquals("Ana", tg.allowed.single().shown); assertEquals("chat", tg.knocked.single().kind)
+        assertTrue(tg.connected); assertEquals("@openbot_bot", tg.handle); assertEquals("Ana", tg.allowed.single().shown); assertEquals("chat", tg.knocked.single().kind)
         assertFalse(list[1].connected)
         assertEquals(JsonPrimitive("Telegram"), JsonPrimitive(tg.label))
     }

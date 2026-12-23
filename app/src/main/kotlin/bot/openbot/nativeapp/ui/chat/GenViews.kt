@@ -50,7 +50,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import bot.openbot.nativeapp.ui.theme.DuskType
+import bot.openbot.nativeapp.ui.theme.OpenBotType
 import bot.openbot.nativeapp.ui.theme.motion
 
 /** One generative component, drawn natively; a [Gen.Plain] goes back to the markdown renderer. */
@@ -221,7 +221,7 @@ private fun DiffPreview(gen: Gen.Diff) {
                         }
                         Text(
                             line.text.ifEmpty { " " }, softWrap = false, color = ink,
-                            style = TextStyle(fontFamily = DuskType.mono, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
+                            style = TextStyle(fontFamily = OpenBotType.mono, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
                             modifier = Modifier.background(bg).padding(horizontal = 14.dp, vertical = 1.dp).widthIn(min = 320.dp),
                         )
                     }
