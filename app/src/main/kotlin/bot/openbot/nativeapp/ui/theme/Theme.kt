@@ -60,6 +60,7 @@ data class OpenBotTokens(
     val reducedMotion: Boolean,
     val hideTools: Boolean = false,
     val hideMessageFooter: Boolean = false,
+    val classicFur: Boolean = false,
 )
 
 val LocalOpenBot = staticCompositionLocalOf {
@@ -184,7 +185,7 @@ internal fun OpenBotTheme(appearance: Appearance, custom: Customization, content
         theme, appearance.home, appearance.chat, dark, black, user, onUser, bot, scheme.onSurface,
         glassTint, scheme.onSurface.copy(alpha = if (dark) (if (theme == AppTheme.Ink) 0.12f else 0.10f) else (if (theme == AppTheme.Ink) 0.08f else 0.07f)),
         Color.Black.copy(alpha = if (dark) 0.8f else if (theme == AppTheme.Ink) 0.18f else 0.28f),
-        appearance.haptics, appearance.reducedMotion || systemStill, appearance.hideTools, appearance.hideMessageFooter,
+        appearance.haptics, appearance.reducedMotion || systemStill, appearance.hideTools, appearance.hideMessageFooter, appearance.classicFur,
     )
 
     val view = LocalView.current

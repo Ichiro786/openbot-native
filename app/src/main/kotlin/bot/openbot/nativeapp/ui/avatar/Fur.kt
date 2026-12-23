@@ -12,35 +12,39 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal data class FurKey(val shape: String, val color: Int, val size: Int) {
+internal const val FurVersion = 2
+
+internal data class FurKey(val shape: String, val color: Int, val size: Int, val version: Int = FurVersion) {
+    val classic get() = size == 0
+    val maxLength get() = if (size <= 224) .008f else .014f
+    val maxAlpha get() = if (size <= 224) 44 else 72
+
     // Keep the grain fixed while dragging the colour wheel.
     fun random() = Random(shape.hashCode() * 31 + size)
 }
 
-internal fun furKey(shape: String, color: Int, pixels: Int) =
+internal fun furKey(shape: String, color: Int, pixels: Int, density: Float = 1f) =
     FurKey(shape, color, when {
         pixels <= 96 -> 128
-        pixels <= 160 -> 224
+        pixels <= 160 || pixels <= 40f * density -> 224
         pixels <= 256 -> 352
         else -> 512
     })
 
-/** Rotate toward adjacent RGB channels, with cool shadows and warm tips even on grey fur. */
+// Preserve the original ink at midtone. Small cool and warm shifts keep neutral pile visible.
 internal fun furPalette(color: Int): IntArray {
-    val r = color shr 16 and 255
-    val g = color shr 8 and 255
-    val b = color and 255
-    fun rgb(x: Float, y: Float, z: Float): Int {
-        fun byte(v: Float) = v.toInt().coerceIn(0, 255)
-        return -0x1000000 or (byte(x) shl 16) or (byte(y) shl 8) or byte(z)
+    fun shade(level: Int, red: Int, blue: Int): Int {
+        val rgb = tintShade(color, level)
+        val r = ((rgb shr 16) + red).coerceIn(0, 255)
+        val b = ((rgb and 255) + blue).coerceIn(0, 255)
+        return -0x1000000 or (r shl 16) or (rgb and 0xff00) or b
     }
-    return intArrayOf(
-        rgb(.48f*r + .18f*b + 8, .48f*g + .18f*r + 4, .48f*b + .18f*g + 30),
-        color,
-        rgb(.53f*r + .19f*g + 86, .53f*g + .19f*b + 68, .53f*b + .19f*r + 55),
-        rgb(212 - .38f*r, 226 - .38f*g, 255 - .38f*b),
-    )
+    return intArrayOf(shade(104, -2, 6), color, shade(174, 6, -3), shade(128, 2, 10))
 }
+
+internal fun furLight(colors: IntArray, n: Float, origin: Float = 0f) =
+    RadialGradient(origin + .42f*n, origin + .36f*n, .49f*n,
+        intArrayOf(colors[2], colors[1], colors[0]), floatArrayOf(0f, .62f, 1f), Shader.TileMode.CLAMP)
 
 internal fun generateFur(key: FurKey, path: Path): Bitmap {
     val n = key.size
@@ -54,16 +58,22 @@ internal fun generateFur(key: FurKey, path: Path): Bitmap {
     val region = Region().apply { setPath(mask, Region(0, 0, n, n)) }
     val colors = furPalette(key.color)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    paint.shader = RadialGradient(.39f*n, .34f*n, .47f*n,
-        intArrayOf(colors[2], colors[1], colors[0]), null, Shader.TileMode.CLAMP)
+    paint.shader = furLight(colors, n.toFloat())
+    // Rounded translucent rim follows even concave outlines.
+    paint.style = Paint.Style.FILL_AND_STROKE
+    paint.strokeJoin = Paint.Join.ROUND
+    paint.strokeWidth = n * key.maxLength
+    paint.alpha = key.maxAlpha
+    canvas.drawPath(mask, paint)
+    paint.alpha = 255
+    paint.style = Paint.Style.FILL
     canvas.drawPath(mask, paint)
     paint.shader = null
     paint.style = Paint.Style.STROKE
     paint.strokeCap = Paint.Cap.ROUND
-    val hair = Path()
     val random = key.random()
     // One jittered root per cell. Only roots are masked, leaving the tips free at the edge.
-    val cells = n.coerceAtMost(240)
+    val cells = (n * 1.2f).toInt().coerceAtMost(320)
     val step = n.toFloat() / cells
     for (row in 0 until cells) for (col in 0 until cells) {
         val x = (col + random.nextFloat()) * step
@@ -71,25 +81,24 @@ internal fun generateFur(key: FurKey, path: Path): Bitmap {
         if (!region.contains(x.toInt(), y.toInt())) continue
         val u = x / n - .5f
         val v = y / n - .5f
-        val length = n * (.012f + .034f * random.nextFloat())
+        val length = n * key.maxLength * (.35f + .65f * random.nextFloat())
         val curl = .42f * sin(48*u + 5*sin(17*v)) + .55f * (random.nextFloat() - .5f)
-        val scale = length / hypot(u, v).coerceAtLeast(.08f)
+        val scale = length / hypot(u - curl*v, v + curl*u).coerceAtLeast(.08f)
         val dx = scale * (u - curl*v)
         val dy = scale * (v + curl*u)
-        val light = (.5f - .75f*u - v).coerceIn(.08f, .92f)
+        val light = (.5f - .35f*u - .45f*v).coerceIn(.08f, .92f)
         val pick = random.nextFloat()
         paint.color = colors[when {
-            pick < .065f -> 3
+            pick < .04f -> 3
             pick < .38f -> 1
             pick < .38f + .62f * light -> 2
             else -> 0
         }]
-        paint.alpha = 50 + random.nextInt(110)
-        paint.strokeWidth = (.65f + random.nextFloat() * .7f) * step.coerceAtMost(1.4f)
-        hair.rewind()
-        hair.moveTo(x, y)
-        hair.quadTo(x + .5f*dx - curl*dy, y + .5f*dy + curl*dx, x + dx, y + dy)
-        canvas.drawPath(hair, paint)
+        paint.strokeWidth = (.65f + random.nextFloat() * .55f) * step.coerceAtMost(1.25f)
+        paint.alpha = key.maxAlpha / 3
+        canvas.drawLine(x, y, x + dx, y + dy, paint)
+        paint.alpha = random.nextInt(key.maxAlpha / 2, key.maxAlpha)
+        canvas.drawLine(x, y, x + .55f*dx, y + .55f*dy, paint)
     }
     return bitmap
 }

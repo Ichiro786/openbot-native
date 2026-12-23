@@ -4,7 +4,7 @@ A native Android client for [OpenBot](https://openbot.run), built with Kotlin,
 Jetpack Compose and Material 3 Expressive.
 
 > **Beta.** OpenBot Native is under active development and currently ships as
-> release candidates (`1.3.0-rc17`). It works against a live OpenBot host, but
+> release candidates (`1.3.0-rc18`). It works against a live OpenBot host, but
 > it is not yet a stable release: expect rough edges, changing behaviour
 > between builds, and features that still need on-device verification. Do not
 > rely on it as your only client yet.

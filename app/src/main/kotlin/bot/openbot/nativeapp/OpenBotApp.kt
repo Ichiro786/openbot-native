@@ -4,10 +4,28 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import bot.openbot.nativeapp.data.Settings
+import bot.openbot.nativeapp.ui.avatar.Avatars
+import bot.openbot.nativeapp.ui.avatar.Bloub
+import bot.openbot.nativeapp.ui.avatar.FurDisk
+import bot.openbot.nativeapp.ui.avatar.furWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class OpenBotApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CoroutineScope(furWorker).launch {
+            val store = FurDisk(filesDir.resolve("fur"))
+            Settings(this@OpenBotApp).appearance.map { it.classicFur }.distinctUntilChanged()
+                .catch { emit(false) }.collect { classic ->
+                    Avatars.classicIcons = classic
+                    Bloub.warm(resources, store, classic)
+                }
+        }
         bot.openbot.nativeapp.ui.theme.BotTints.load(this)
         bot.openbot.nativeapp.data.NoticeRules.load(this)
         // Disk cache budget: trimmed off the main thread at each start (see CacheTrim).

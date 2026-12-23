@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.PathParser
 import androidx.core.graphics.withSave
 import bot.openbot.nativeapp.data.AgentAvatar
+import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -25,21 +26,54 @@ private class BloubArt(resources: Resources) {
 
     fun cached(key: FurKey): Bitmap? = fur.get(key)
 
-    // Serialized on the worker so identical requests share one render.
+    private var disk: FurDisk? = null
+
+    // Startup and Compose use the same serial dispatcher. Never wait for disk in draw or icon calls.
+    fun warm(store: FurDisk, classic: Boolean) {
+        disk = store
+        val recent = store.recent().filter { it.classic == classic }
+        var budget = fur.maxSize()
+        for (key in recent.take(32)) {
+            if (budget < key.size * key.size * 4) continue
+            val image = cached(key) ?: restore(key) ?: continue
+            budget -= image.allocationByteCount
+        }
+    }
+
+    private fun restore(key: FurKey): Bitmap? = try {
+        disk?.read(key) { BitmapFactory.decodeStream(it) }?.also { fur.put(key, it) }
+    } catch (_: IOException) {
+        null
+    }
+
+    fun load(key: FurKey) = cached(key) ?: restore(key) ?: body(key)
+
+    fun persist(key: FurKey) {
+        val image = cached(key) ?: return
+        val store = disk ?: return
+        try {
+            if (!store.touch(key)) store.write(key) {
+                if (!image.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException("PNG encoding failed")
+            }
+        } catch (failure: IOException) {
+            android.util.Log.w("Bloub", "Unable to persist fur", failure)
+        }
+    }
+
     @Synchronized fun body(key: FurKey): Bitmap {
         cached(key)?.let { return it }
-        val result = try {
+        val result = if (key.classic) texture(key.shape, key.color) else try {
             generateFur(key, paths.getValue(key.shape))
         } catch (failure: RuntimeException) {
             android.util.Log.w("Bloub", "Falling back to tinted felt", failure)
-            texture(key.shape, key.color)
+            return texture(key.shape, key.color)
         }
         fur.put(key, result)
         return result
     }
 
     private fun texture(shape: String, color: Int): Bitmap {
-        val source = bodies.getValue(if (shape == "goutte") "galet" else shape).value
+        val source = bodies.getValue(if (shape == "goutte") "cercle" else shape).value
         val pixels = IntArray(source.width * source.height)
         val ramp = tintRamp(color)
         source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
@@ -47,7 +81,25 @@ private class BloubArt(resources: Resources) {
             val pixel = pixels[i]
             pixels[i] = (pixel and -0x1000000) or ramp[(pixel ushr 16) and 255]
         }
-        return Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888)
+        val felt = Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888)
+        if (shape != "goutte") return felt
+        // The droplet was added after the WebPs. Crop the circle's felt to its native outline.
+        val n = felt.width
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(felt, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(Matrix().apply {
+                    setScale(316f / n, 420f / n)
+                    postTranslate(-158f, -210f)
+                })
+            }
+        }
+        return Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).apply {
+                scale(n / 316f, n / 316f)
+                translate(158f, 158f)
+                drawPath(paths.getValue(shape), brush)
+            }
+        }
     }
     val horizontal by lazy { bitmap("fred-oeil0-x") }
     val vertical by lazy { bitmap("fred-oeil0-y") }
@@ -71,19 +123,19 @@ private fun linear(c: Double) = if (c <= .04045) c / 12.92 else ((c + .055) / 1.
 private val light = DoubleArray(256) { (linear(it / 255.0) / linear(.55)).pow(.6) }
 private val sheen = DoubleArray(256) { .08 * max(0.0, (it / 255.0 - .55) / .45).pow(2) }
 
-internal fun tintRamp(color: Int): IntArray {
-    val ramp = IntArray(256)
+internal fun tintShade(color: Int, level: Int): Int {
+    var rgb = 0
     for (shift in 0..16 step 8) {
         val ink = linear((color ushr shift and 255) / 255.0)
-        for (i in ramp.indices) {
-            val v = min(1.0, ink * light[i])
-            val t = v + (1 - v) * sheen[i]
-            val srgb = if (t <= .0031308) 12.92 * t else 1.055 * t.pow(1 / 2.4) - .055
-            ramp[i] = ramp[i] or ((255 * srgb).roundToInt() shl shift)
-        }
+        val v = min(1.0, ink * light[level])
+        val t = v + (1 - v) * sheen[level]
+        val srgb = if (t <= .0031308) 12.92 * t else 1.055 * t.pow(1 / 2.4) - .055
+        rgb = rgb or ((255 * srgb).roundToInt() shl shift)
     }
-    return ramp
+    return rgb
 }
+
+internal fun tintRamp(color: Int) = IntArray(256) { tintShade(color, it) }
 
 private class Eye(values: List<Float>, private val art: BloubArt) {
     val w = values[0]
@@ -143,17 +195,26 @@ internal class Bloub private constructor(
     private val flat: Boolean, private val color: Int,
 ) {
     companion object {
+        private fun shared(resources: Resources) = cached ?: synchronized(BloubArt::class.java) {
+            cached ?: BloubArt(resources).also { cached = it }
+        }
+
+        fun warm(resources: Resources, store: FurDisk, classic: Boolean) = shared(resources).warm(store, classic)
+
         fun load(resources: Resources, body: String?, color: Color): Bloub {
             val avatar = AgentAvatar.fromBody(body)
-            val art = cached ?: synchronized(BloubArt::class.java) {
-                cached ?: BloubArt(resources).also { cached = it }
-            }
-            return Bloub(art, avatar?.shape ?: legacyShape(body), avatar?.expression ?: "attentif",
+            return Bloub(shared(resources), avatar?.shape ?: legacyShape(body), avatar?.expression ?: "attentif",
                 avatar?.flat == true, color.toArgb())
         }
     }
 
-    fun key(pixels: Int) = if (flat || pixels <= 0) null else furKey(shape, color, pixels)
+    fun key(pixels: Int, classic: Boolean = false, density: Float = 1f) = when {
+        flat || pixels <= 0 -> null
+        classic -> FurKey(shape, color, 0)
+        else -> furKey(shape, color, pixels, density)
+    }
+    fun loadBody(key: FurKey) = art.load(key)
+    fun persist(key: FurKey) = art.persist(key)
     fun cachedBody(key: FurKey?) = key?.let(art::cached)
     fun render(key: FurKey?) = key?.let(art::body)
 
@@ -169,12 +230,13 @@ internal class Bloub private constructor(
     private val clip = Path()
     private val motion = Matrix()
     private val posedInk = RectF()
+    private val baseLight by lazy { furLight(furPalette(color), 316f, -158f) }
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = this@Bloub.color }
     private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         if (flat) xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
     }
 
-    fun draw(canvas: Canvas, side: Float, bitmap: Bitmap?, pose: Pose, tint: Color, preference: Float, dp: Float) = canvas.withSave {
+    fun draw(canvas: Canvas, side: Float, bitmap: Bitmap?, pose: Pose, tint: Color, preference: Float, dp: Float, reveal: Float = 1f) = canvas.withSave {
         val grid = 16
         val (scale, x, y) = avatarPlacement(ink.left, ink.top, ink.right, ink.bottom, side, preference * (1 - pose.inset))
         if (pose.dx != 0f || pose.dy != 0f || pose.tilt != 0f || pose.squash != 1f) {
@@ -208,15 +270,28 @@ internal class Bloub private constructor(
             clip.close()
             clipPath(clip)
         }
-        bodyPaint.alpha = (255 * pose.alpha).toInt()
-        if (bitmap != null) drawBitmap(bitmap, null, canvasBounds, bodyPaint) else drawPath(path, bodyPaint)
+        // Composite first so two overlapping layers never brighten a sleeping face.
+        val fading = bitmap != null && reveal < 1f && pose.alpha < 1f
+        val opacity = (255 * pose.alpha).toInt()
+        if (fading) saveLayerAlpha(canvasBounds, opacity)
+        bodyPaint.alpha = if (fading) 255 else opacity
+        if (bitmap == null || reveal < 1f) {
+            if (!flat) bodyPaint.shader = baseLight
+            drawPath(path, bodyPaint)
+            bodyPaint.shader = null
+        }
+        if (bitmap != null) {
+            bodyPaint.alpha = (bodyPaint.alpha * reveal).toInt()
+            drawBitmap(bitmap, null, canvasBounds, bodyPaint)
+        }
+        if (fading) restore()
         if (morph > 0) {
             restore()
             val shrink = 1f - .52f * pose.play - .15f * pose.hex
             scale(shrink, shrink, ink.centerX(), ink.centerY())
         }
         eyePaint.color = tint.toArgb()
-        eyePaint.alpha = bodyPaint.alpha
+        eyePaint.alpha = opacity
         eyePaint.colorFilter = if (tint == Color.White) null else PorterDuffColorFilter(tint.toArgb(), PorterDuff.Mode.SRC_IN)
         translate(pose.eyeDx * side / grid / scale, pose.eyeDy * side / grid / scale)
         eyes.forEachIndexed { i, eye ->

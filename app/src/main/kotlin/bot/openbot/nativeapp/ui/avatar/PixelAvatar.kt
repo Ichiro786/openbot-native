@@ -1,9 +1,12 @@
 package bot.openbot.nativeapp.ui.avatar
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -67,6 +70,8 @@ enum class Mood {
 }
 
 object Avatars {
+    @Volatile internal var classicIcons = false
+
     val bodies: List<String> get() = AvatarData.names.keys.toList()
     fun name(body: String) = AvatarData.names[body] ?: body
 
@@ -86,7 +91,7 @@ object Avatars {
         val tint = BotColors.of(color)
         val art = Bloub.load(resources, body, tint)
         val side = sizePx * BloubTileFill
-        val fur = art.render(art.key(side.toInt()))
+        val fur = art.render(art.key(side.toInt(), classicIcons))
         CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(sizePx.toFloat(), sizePx.toFloat())) {
             drawCircle(mix(tint, Color(0xFF0B0B0C), 0.28f))
             translate((sizePx - side) / 2, (sizePx - side) / 2) {
@@ -100,7 +105,7 @@ object Avatars {
 private data class Frame(val state: BloubState, val time: Float, val pose: Pose,
     val previous: BloubState = state, val previousTime: Float = time, val blend: Float = 1f)
 
-private val furWorker = Dispatchers.Default.limitedParallelism(1)
+internal val furWorker = Dispatchers.IO.limitedParallelism(1)
 
 /** Read the clock only in the draw pass. Disposed lazy items cancel their effects. */
 @Composable
@@ -116,12 +121,19 @@ fun PixelSprite(
     val art = remember(resources, body, tint) { Bloub.load(resources, body, tint) }
     var pixels by remember { mutableIntStateOf(0) }
     var visible by remember { mutableStateOf(false) }
-    val key = remember(art, pixels) { art.key(pixels) }
+    val classic = LocalOpenBot.current.classicFur
+    val scale = LocalDensity.current.density
+    val key = remember(art, pixels, classic, scale) { art.key(pixels, classic, scale) }
     val bitmap = remember(key) { mutableStateOf(art.cachedBody(key)) }
-    LaunchedEffect(key, visible) {
-        if (visible && key != null && bitmap.value == null) {
-            bitmap.value = withContext(furWorker) { art.render(key) }
-        }
+    val reveal = remember(key) { Animatable(if (bitmap.value == null) 0f else 1f) }
+    LaunchedEffect(key, visible, still) {
+        if (!visible || key == null) return@LaunchedEffect
+        if (bitmap.value == null) bitmap.value = withContext(furWorker) { art.loadBody(key) }
+        if (still) reveal.snapTo(1f)
+        else if (reveal.value < 1f) reveal.animateTo(1f, tween(120))
+        // Prioritize visible renders over PNG compression. Skip transient colour wheel values.
+        delay(250)
+        withContext(furWorker) { art.persist(key) }
     }
 
     val idle = if (mood == Mood.Idle && prefs.moods.isNotEmpty()) Mood.valueOf(prefs.moods.first()) else mood
@@ -178,7 +190,11 @@ fun PixelSprite(
         if (side <= 0f) return@Canvas
         val f = if (still) rest else frame.value
         translate((size.width - side) / 2, (size.height - side) / 2) {
-            art.draw(drawContext.canvas.nativeCanvas, side, bitmap.value, f.pose, eyes, prefs.size / 100f, side / density)
+            // The first draw can precede recomposition after onGloballyPositioned.
+            val first = key == null && side >= 1f
+            val image = if (first) art.cachedBody(art.key(side.toInt(), classic, density)) else bitmap.value
+            art.draw(drawContext.canvas.nativeCanvas, side, image, f.pose, eyes, prefs.size / 100f,
+                side / density, if (first || still) 1f else reveal.value)
             if (f.blend < 1 && f.previous != f.state) effects(f.previous, f.previousTime, side, 1 - f.blend)
             effects(f.state, f.time, side, if (f.previous == f.state) 1f else f.blend)
         }

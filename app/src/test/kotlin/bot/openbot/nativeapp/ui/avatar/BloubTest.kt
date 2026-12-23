@@ -4,6 +4,61 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BloubTest {
+    @Test fun softShortPileAndVividMidtones() {
+        val small = furKey("galet", 123, 64)
+        val large = furKey("galet", 123, 320)
+        assertEquals(224, furKey("galet", 123, 180, density = 4.5f).size)
+        assertTrue(small.maxLength < large.maxLength && large.maxLength <= .015f)
+        assertTrue(small.maxAlpha < large.maxAlpha && large.maxAlpha <= 80)
+        for (ink in listOf(0xff286ef9, 0xfff12b93, 0xff10a760, 0xfffb7c01)) {
+            val palette = furPalette(ink.toInt())
+            assertEquals(ink.toInt(), palette[1])
+            fun channels(rgb: Int) = listOf(0, 8, 16).map { rgb ushr it and 255 }
+            fun chroma(rgb: Int) = channels(rgb).let { it.max() - it.min() }
+            for (shade in palette) {
+                assertTrue(chroma(shade) >= .75f * chroma(ink.toInt()))
+                assertTrue(channels(shade).max() >= .78f * channels(ink.toInt()).max())
+            }
+        }
+    }
+
+    @Test fun diskRoundTripVersionAndEviction() {
+        val dir = java.nio.file.Files.createTempDirectory("fur").toFile()
+        try {
+            val disk = FurDisk(dir, 6)
+            val a = furKey("galet", -123, 100)
+            val b = a.copy(color = -124)
+            val bytes = byteArrayOf(1, 2, 3, 4)
+            disk.write(a) { it.write(bytes) }
+            assertArrayEquals(bytes, disk.read(a) { it.readBytes() })
+            assertNull(disk.read(a.copy(version = a.version + 1)) { it.readBytes() })
+            dir.listFiles()!!.single().setLastModified(1000)
+            disk.write(b) { it.write(bytes) }
+            assertEquals(listOf(b), disk.recent())
+            assertNull(disk.read(a) { it.readBytes() })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun staleIncompleteAndUnreadableCoatsAreDiscarded() {
+        val dir = java.nio.file.Files.createTempDirectory("fur").toFile()
+        try {
+            val disk = FurDisk(dir)
+            val key = furKey("cercle", 123, 100)
+            disk.write(key.copy(version = FurVersion - 1)) { it.write(42) }
+            assertTrue(dir.listFiles()!!.isEmpty())
+            disk.write(key) { it.write(42) }
+            val failed = runCatching { disk.write(key) { it.write(7); throw java.io.IOException() } }
+            assertTrue(failed.isFailure)
+            assertEquals(42, disk.read(key) { it.read() })
+            assertNull(disk.read<ByteArray>(key) { null })
+            assertTrue(disk.recent().isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun boundedBucketsAndRepeatableStrands() {
         val key = furKey("galet", 123, 100)
         assertEquals(key, furKey("galet", 123, 101))
