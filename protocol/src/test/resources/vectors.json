@@ -23,7 +23,7 @@
       },
       {
         "kind": "relay",
-        "base": "https://link.openbot.run",
+        "base": "https://link.dusk.bot",
         "channel": "abcdefgh23",
         "token": "tok_abc-DEF",
         "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"
@@ -49,7 +49,7 @@
     },
     {
       "kind": "relay",
-      "base": "https://link.openbot.run",
+      "base": "https://link.dusk.bot",
       "channel": "abcdefgh23",
       "token": "tok_abc-DEF",
       "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"

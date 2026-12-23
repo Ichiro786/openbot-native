@@ -17,7 +17,7 @@ import java.net.URLDecoder
 
 const val MOBILE_LINK_VERSION = 2
 const val MOBILE_LOOKUP_SALT = "omb-mobile-v1"
-const val DEFAULT_MOBILE_RELAY = "https://link.openbot.run"
+const val DEFAULT_MOBILE_RELAY = "https://link.dusk.bot"
 
 val WireJson = Json { classDiscriminator = "kind"; ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = false; isLenient = true }
 
@@ -237,12 +237,12 @@ object Links {
 
     fun readScanned(input: String): Scanned? {
         if (input.length > MAX_RETURN_LENGTH) return null
-        if (input.trim().startsWith("openbot:", true))
+        if (input.trim().startsWith("openbot:", true) && !input.trim().startsWith("openbot-native:", true))
             return bot.openbot.nativeapp.protocol.openbot.parseMobileConnect(input.trim())?.let(Scanned::OpenBot)
         if (isStoreLink(input)) return Scanned.Store
         val value = appLinkFromUniversal(input) ?: input.trim()
         if (value.startsWith("openbot-native://signin")) return signIn(value)
-        if (value.startsWith("openbot:")) return if (pairingLinkIsNewer(value)) Scanned.NewerApp else parseMobileLink(value)?.let(Scanned::Pair)
+        if (value.startsWith("openbot-native:")) return if (pairingLinkIsNewer(value)) Scanned.NewerApp else parseMobileLink(value)?.let(Scanned::Pair)
         serverPairQr(value)?.let { return it }
         code(value)?.let { return Scanned.Code(it) }
         val host = value.takeWhile { !it.isWhitespace() }

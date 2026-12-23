@@ -53,7 +53,7 @@ open class SealTrustError(
  * Secrets are sealed for the server's ephemeral P-256 key after verifying its ECDSA P-256 signature from the server's identity key.
  */
 object CardSeal {
-    private const val CARD_SECRET_INFO = "OpenBot card secret v1"
+    private const val CARD_SECRET_INFO = "dusk bot card secret v1"
     private const val CARD_SECRET_LABEL = "openmausbot-card-secret-v1"
     private const val SEAL_KEY_LABEL = "openmausbot-seal-key-v1"
     private val provider = BouncyCastleProvider()

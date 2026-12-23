@@ -33,7 +33,7 @@ data class PushPayload(
             require(raw.size > 60)
             val shared = ByteArray(32)
             check(X25519.calculateAgreement(Codec.unbase64(privateKey), 0, raw, 0, shared, 0))
-            val key = Codec.hkdf(shared, "OpenBot-push-preview-v1", "seal", 32)
+            val key = Codec.hkdf(shared, "dusk-push-preview-v1", "seal", 32)
             Codec.unsealRaw(key, "", raw.copyOfRange(32, raw.size)).decodeToString(throwOnInvalidSequence = true)
         }.getOrNull()
     }
