@@ -11,6 +11,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import bot.openbot.nativeapp.data.AgentAvatar
 import bot.openbot.nativeapp.ui.avatar.Avatars
+import bot.openbot.nativeapp.ui.avatar.Bloub
+import bot.openbot.nativeapp.ui.avatar.BloubState
+import bot.openbot.nativeapp.ui.avatar.sample
+import androidx.compose.ui.graphics.Color
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.avatar.furKey
 import bot.openbot.nativeapp.ui.avatar.generateFur
@@ -43,6 +47,35 @@ class BotAvatarTest {
                 }
             }
             shades.size > 4
+        }
+    }
+
+    @Test fun bothCoatsTrackTheSameEyesAcrossAllStates() {
+        val res = InstrumentationRegistry.getInstrumentation().targetContext.resources
+        val body = AgentAvatar("test").withFace("cercle", "attentif").body
+        val art = Bloub.load(res, body, Color.Red)
+        val fur = art.render(art.key(160))
+        val felt = art.render(art.key(160, classic = true))
+        assertTrue(!checkNotNull(fur).sameAs(checkNotNull(felt)))
+        val frame = android.graphics.Bitmap.createBitmap(160, 160, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(frame)
+        for (state in BloubState.entries) {
+            val pose = state.sample(.4f)
+            fun eyes(image: android.graphics.Bitmap): List<Int> {
+                fun green(tint: Color): IntArray {
+                    frame.eraseColor(0)
+                    art.draw(canvas, 160f, image, pose, tint, 1f, 80f)
+                    val pixels = IntArray(160 * 160)
+                    frame.getPixels(pixels, 0, 160, 0, 0, 160, 160)
+                    return IntArray(pixels.size) { android.graphics.Color.green(pixels[it]) }
+                }
+                val base = green(Color.Black)
+                val lit = green(Color.Green)
+                return base.indices.filter { lit[it] - base[it] > 60 }
+            }
+            val expected = eyes(fur)
+            assertTrue(state.name, expected.isNotEmpty())
+            assertEquals(state.name, expected, eyes(felt))
         }
     }
 

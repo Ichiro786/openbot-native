@@ -36,6 +36,7 @@ data class Appearance(
     val textScale: Float = 1f,
     val haptics: Boolean = true,
     val reducedMotion: Boolean = false,
+    val classicFur: Boolean = false,
     /** Clean mode: tool steps between messages are hidden, leaving only what was said. */
     val hideTools: Boolean = false,
     val hideMessageFooter: Boolean = false,
@@ -73,6 +74,7 @@ private object K {
     val textScale = floatPreferencesKey("appearance.textScale")
     val haptics = booleanPreferencesKey("appearance.haptics")
     val reducedMotion = booleanPreferencesKey("appearance.reducedMotion")
+    val classicFur = booleanPreferencesKey("appearance.classicFur")
     val hideTools = booleanPreferencesKey("appearance.hideTools")
     val hideMessageFooter = booleanPreferencesKey("appearance.hideMessageFooter")
     val notifyAsked = booleanPreferencesKey("notifications.asked")
@@ -113,6 +115,7 @@ internal fun readAppearance(p: Preferences): Appearance {
         textScale = p[K.textScale] ?: defaults.textScale,
         haptics = p[K.haptics] ?: defaults.haptics,
         reducedMotion = p[K.reducedMotion] ?: defaults.reducedMotion,
+        classicFur = p[K.classicFur] ?: defaults.classicFur,
         hideTools = p[K.hideTools] ?: defaults.hideTools,
         hideMessageFooter = p[K.hideMessageFooter] ?: defaults.hideMessageFooter,
     )
@@ -150,6 +153,7 @@ class Settings(private val context: Context) {
     suspend fun setTextScale(value: Float) = context.store.edit { it[K.textScale] = value }
     suspend fun setHaptics(value: Boolean) = context.store.edit { it[K.haptics] = value }
     suspend fun setReducedMotion(value: Boolean) = context.store.edit { it[K.reducedMotion] = value }
+    suspend fun setClassicFur(value: Boolean) = context.store.edit { it[K.classicFur] = value }
     suspend fun setHideTools(value: Boolean) = context.store.edit { it[K.hideTools] = value }
     suspend fun setHideMessageFooter(value: Boolean) = context.store.edit { it[K.hideMessageFooter] = value }
 

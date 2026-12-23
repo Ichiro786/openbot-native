@@ -7,6 +7,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AppearanceTest {
+    @Test fun classicFurIsOptIn() {
+        assertEquals(false, readAppearance(preferencesOf()).classicFur)
+        for (enabled in listOf(true, false)) {
+            val saved = preferencesOf(booleanPreferencesKey("appearance.classicFur") to enabled)
+            assertEquals(enabled, readAppearance(saved).classicFur)
+        }
+    }
+
     @Test fun messageFooterIsShownUnlessHiddenInPreferences() {
         assertEquals(false, readAppearance(preferencesOf()).hideMessageFooter)
         val saved = preferencesOf(booleanPreferencesKey("appearance.hideMessageFooter") to true)

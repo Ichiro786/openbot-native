@@ -165,6 +165,7 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
         Text("The quick reply reads like this.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 24.dp))
         SectionLabel("Feel")
         SettingRow("Haptics", "A light tap on sends and choices", trailing = { Switch(a.haptics, { v -> save { s.setHaptics(v) } }) })
+        SettingRow("Classic fur", "Use the original OpenBot plush texture", trailing = { Switch(a.classicFur, { v -> save { s.setClassicFur(v) } }, Modifier.testTag("appearance.classicFur")) })
         SettingRow("Reduce motion", "Shorter transitions and still indicators", trailing = { Switch(a.reducedMotion, { v -> save { s.setReducedMotion(v) } }) })
         SettingRow("Clean mode", "Hide tool steps between messages", trailing = { Switch(a.hideTools, { v -> save { s.setHideTools(v) } }, Modifier.testTag("appearance.cleanMode")) })
         SettingRow("Hide message footer", "Hide message details and reply actions", trailing = { Switch(a.hideMessageFooter, { v -> save { s.setHideMessageFooter(v) } }, Modifier.testTag("appearance.hideMessageFooter")) })

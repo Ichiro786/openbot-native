@@ -9,6 +9,13 @@ The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and
 | [Appendix B](OPENBOT_NATIVE_AUDIT.md#appendix-b--workspace-behavior-ledger) | All 512 workspace state fields, capability checks and actions. Validate read-only, unavailable and permitted behavior separately. |
 | [Feature inventory](OPENBOT_NATIVE_AUDIT.md#2-android-feature-inventory) | Embedded interactions, account and device flows outside the workspace interface. Record any platform exclusion with source evidence. Shared routes with Apple-only execution stay tracked. |
 
+## 1.3.0-rc18
+
+- Default procedural coats use shorter, denser, round-ended strands and a soft rim. Shading uses the original linear-light tint curve and keeps the chosen colour at midtone.
+- Settings → Appearance → Classic fur restores the original tinted WebPs. Droplet crops the circle texture to its native outline because there is no droplet WebP. Explicit flat seeds stay flat. Both coats share the rc17 pose, gaze, effects and reduced-motion paths.
+- Startup prefetches recent visible coats from versioned PNGs in private storage (24 MiB, 128 entries) into the 12 MiB memory LRU. Home never waits for fur. A cold or unfinished load shows the same shaded silhouette, then reveals detail over 120 ms or immediately for stills.
+- Device verdict pending for the coat, colour, first-frame readiness, scroll performance and gesture continuity. Prefetch cannot guarantee every bitmap is ready at first draw.
+
 ## 1.3.0-rc17
 
 - Fluffy is the default for new and legacy bodies. Explicit flat seeds retain cutout eyes. The editor offers 14 shapes, 16 expressions and six character approximations using catalogue colours or the nearest host hue. Explicit droplet seeds use a native two-circle outline and scaled circle poses. Older hosts can display the pebble fallback. Existing automatic seed replacement is unchanged.
