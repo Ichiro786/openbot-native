@@ -23,7 +23,7 @@ sealed interface Power {
     data object Gone : Power
 
     companion object {
-        const val HEADER = "x-OpenBot-cloud-power"
+        const val HEADER = "x-dusk-cloud-power"
         const val LEGACY_HEADER = "x-omb-cloud-power"
         private val PROVIDER_PAUSE = Regex("sandbox offline|only a sandbox that paused itself", RegexOption.IGNORE_CASE)
 

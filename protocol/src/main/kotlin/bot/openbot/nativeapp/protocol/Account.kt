@@ -61,7 +61,7 @@ class AccountClient(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     companion object {
-        const val PRODUCTION = "https://OpenBot"
+        const val PRODUCTION = "https://openbot.run"
         /** The deep link the service returns a provider sign-in to (APP_AUTH_REDIRECT). */
         const val REDIRECT = "openbot-native://auth"
         val PROVIDERS = listOf("google", "apple")
@@ -152,7 +152,7 @@ class AccountClient(
      */
     suspend fun providerFinish(link: String, pending: PendingSignIn?): AccountGrant {
         val url = runCatching { java.net.URI(link) }.getOrNull()
-        if (url == null || url.scheme != "openbot" || url.host != "auth") throw AccountError(0, "invalid_request")
+        if (url == null || url.scheme != "openbot-native" || url.host != "auth") throw AccountError(0, "invalid_request")
         val query = (url.rawQuery ?: url.rawFragment).orEmpty().split('&').mapNotNull {
             val i = it.indexOf('='); if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
         }.toMap()

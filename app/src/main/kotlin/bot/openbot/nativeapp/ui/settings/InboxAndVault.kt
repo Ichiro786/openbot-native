@@ -417,9 +417,9 @@ fun AdvancedSettingsScreen(model: AppModel, onBack: () -> Unit) {
         bot.openbot.nativeapp.LocalPrivacy.current?.Controls()
 
         SectionLabel("Legal & support")
-        SettingRow("Project & source", "github.com/Ichiro786/openbot-native", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://github.com/Ichiro786/openbot-native") })
+        SettingRow("Project & source", "github.com/Ichiro786/openbot-native", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://openbot.run/m/open?bot=b1") })
         SettingRow("Report an issue", "github.com/Ichiro786/openbot-native/issues", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://github.com/Ichiro786/openbot-native/issues") })
-        SettingRow("Support & docs", "github.com/Ichiro786/openbot-native", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://github.com/Ichiro786/openbot-native") })
+        SettingRow("Support & docs", "github.com/Ichiro786/openbot-native", Icons.AutoMirrored.Rounded.OpenInNew, onClick = { openUrl("https://openbot.run/m/open?bot=b1") })
         Spacer(Modifier.height(28.dp))
     }
 }

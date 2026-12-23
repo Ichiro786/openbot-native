@@ -20,7 +20,7 @@ sealed interface Responder {
         when (this@Responder) {
             Everyone -> put("kind", "everyone")
             Mentions -> put("kind", "mentions")
-            Auto -> { put("kind", "auto"); put("by", "OpenBot") }
+            Auto -> { put("kind", "auto"); put("by", "dusk") }
             is Member -> {
                 put("kind", "member")
                 put("botId", botId)

@@ -79,10 +79,10 @@ object Links {
             Regex("^https://OpenBot\\.bot/download/?$", RegexOption.IGNORE_CASE).matches(value)
     }
 
-    /** `https://github.com/Ichiro786/openbot-native...` as the `openbot-native://` link it stands for. */
+    /** `https://openbot.run/m/...` as the `openbot-native://` link it stands for. */
     fun appLinkFromUniversal(link: String): String? {
         val url = runCatching { URI(link.trim()) }.getOrNull() ?: return null
-        if (url.scheme != "https" || url.host != "OpenBot" || url.port != -1 || url.userInfo != null) return null
+        if (url.scheme != "https" || url.host != "openbot.run" || url.port != -1 || url.userInfo != null) return null
         val fragment = url.rawFragment.orEmpty()
         return when {
             url.path == "/m/open" -> "openbot-native://open" + (url.rawQuery ?: fragment).let { if (it.isEmpty()) "" else "?$it" }
@@ -101,7 +101,7 @@ object Links {
 
     fun parseMobileLink(link: String): LinkPayload? {
         val url = runCatching { URI(link.trim()) }.getOrNull() ?: return null
-        if (url.scheme != "openbot") return null
+        if (url.scheme != "openbot-native") return null
         val target = url.host ?: url.schemeSpecificPart.substringBefore('?').trimStart('/')
         if (target != "pair") return null
         val encoded = query(url.rawQuery ?: url.rawSchemeSpecificPart.substringAfter('?', ""))["m"] ?: return null
@@ -111,7 +111,7 @@ object Links {
 
     fun mobileLinkVersionOf(link: String): Int? {
         val url = runCatching { URI(link.trim()) }.getOrNull() ?: return null
-        if (url.scheme != "openbot") return null
+        if (url.scheme != "openbot-native") return null
         val target = url.host ?: url.schemeSpecificPart.substringBefore('?').trimStart('/')
         if (target != "pair") return null
         val encoded = query(url.rawQuery ?: url.rawSchemeSpecificPart.substringAfter('?', ""))["m"] ?: return null
@@ -273,7 +273,7 @@ object Links {
     fun parseOpenLink(link: String): Map<String, String>? {
         val value = appLinkFromUniversal(link) ?: link.trim()
         val url = runCatching { URI(value) }.getOrNull() ?: return null
-        if (url.scheme != "openbot" || (url.host ?: "") != "open") return null
+        if (url.scheme != "openbot-native" || (url.host ?: "") != "open") return null
         val params = runCatching { url.uniqueQuery() }.getOrNull() ?: return null
         if ("env" in params && !linkId.matches(params.getValue("env"))) return null
         return params.filter { (key, v) -> key in setOf("env", "bot", "group", "thread", "message", "view") && linkId.matches(v) }

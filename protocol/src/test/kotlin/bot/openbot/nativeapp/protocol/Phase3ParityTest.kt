@@ -234,7 +234,7 @@ class Phase3ParityTest {
         assertIs<DeepLinkTarget.OpenThread>(threadLink)
         assertEquals("t-55", threadLink.threadId)
 
-        val appLink = DeepLinks.parse("https://github.com/Ichiro786/openbot-native")
+        val appLink = DeepLinks.parse("https://openbot.run/m/apps/Linear")
         assertIs<DeepLinkTarget.OpenPlugin>(appLink)
         assertEquals("linear", appLink.appId)
 

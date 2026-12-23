@@ -35,7 +35,7 @@ class RoomsTest {
     }
 
     @Test fun whoAnswersRoundTrips() {
-        assertEquals("OpenBot", Responder.Auto.toJson().str("by"))
+        assertEquals("dusk", Responder.Auto.toJson().str("by"))
         listOf(Responder.Everyone, Responder.Mentions, Responder.Auto, Responder.Member("q"), Responder.Member("q", leader = true)).forEach {
             assertEquals(it, Responder.from(it.toJson()))
         }

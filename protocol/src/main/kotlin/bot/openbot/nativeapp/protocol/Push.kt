@@ -49,7 +49,7 @@ data class PushPayload(
         const val READ = "read"
 
         fun from(data: Map<String, String>): PushPayload? {
-            if (data["OpenBot"] != "1") return null
+            if (data["dusk"] != "1") return null
             val kind = data["kind"] ?: return null
             val threadId = data["threadId"]?.takeIf { it.isNotBlank() } ?: return null
             return PushPayload(

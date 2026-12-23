@@ -108,13 +108,13 @@ private class FakeCloud {
         when {
             providerPaused.get() -> out.answer(503, "Sandbox offline: it is paused, and only a sandbox that paused itself for being idle wakes on a visit.", "Content-Type" to "text/plain")
             x.headers["authorization"] != "Bearer test-token" -> out.answer(401, "{\"error\":\"unauthorized\"}", json)
-            !awake.get() && x.method == "POST" && x.headers["x-OpenBot-background"] != "1" -> {
+            !awake.get() && x.method == "POST" && x.headers["x-dusk-background"] != "1" -> {
                 wakes.incrementAndGet()
                 Thread.sleep(1_200)
                 awake.set(true)
                 out.answer(200, "{\"ok\":true}", json)
             }
-            !awake.get() -> out.answer(503, "This OpenBot is asleep. It wakes when someone uses it.", "X-OpenBot-Cloud-Power" to "asleep", "Retry-After" to "5", "Content-Type" to "text/plain")
+            !awake.get() -> out.answer(503, "This OpenBot is asleep. It wakes when someone uses it.", "X-Dusk-Cloud-Power" to "asleep", "Retry-After" to "5", "Content-Type" to "text/plain")
             x.path == "/api/bots" -> out.answer(200, "{\"bots\":[{\"id\":\"b\",\"name\":\"Nova\",\"threadId\":\"t\",\"messages\":[]}],\"groups\":[],\"sections\":[],\"cursor\":\"1\",\"computerControl\":{\"b\":{\"held\":true}}}", json)
             x.path == "/api/mobile/push" && x.method == "DELETE" -> {
                 pushDeleted.set(true)

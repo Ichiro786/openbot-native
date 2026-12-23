@@ -58,8 +58,8 @@ class Phase4ParityTest {
         assertEquals(0x010020AC, RfbProtocol.charToKeysym('€'))
 
         assertEquals(
-            "wss://cloud.OpenBot/api/desktop-viewer/vps/vm1/websockify?rfb=server",
-            RfbProtocol.websockifyUrl("https://cloud.OpenBot/", "vps/vm1", serverHandshake = true),
+            "wss://cloud.openbot.run/api/desktop-viewer/vps/vm1/websockify?rfb=server",
+            RfbProtocol.websockifyUrl("https://cloud.openbot.run/", "vps/vm1", serverHandshake = true),
         )
     }
 

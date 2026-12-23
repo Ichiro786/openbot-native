@@ -68,8 +68,8 @@
     }
   ],
   "universal": {
-    "https://github.com/Ichiro786/openbot-native#m=abc": "openbot-native://pair?m=abc",
-    "https://github.com/Ichiro786/openbot-native?bot=b1": "openbot-native://open?bot=b1"
+    "https://openbot.run/m/pair#m=abc": "openbot-native://pair?m=abc",
+    "https://openbot.run/m/open?bot=b1": "openbot-native://open?bot=b1"
   },
   "x25519": {
     "phonePriv": "MC4CAQAwBQYDK2VuBCIEIPAQoRUOjWasUdxZ5xs2cOIAMQwwxMYQoh64XdjgTsBa",

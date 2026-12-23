@@ -41,7 +41,7 @@ class Updates0246UiTest {
             kind = "doc",
             format = "pm",
             version = 2,
-            url = "https://artifacts.OpenBot/a0123456789abcdefghijk",
+            url = "https://artifacts.openbot.run/a0123456789abcdefghijk",
             change = "updated",
             note = "Added Android milestones",
             lines = listOf("Release Roadmap", "Phase 1", "Ship v1.1.0 to testers"),
@@ -78,7 +78,7 @@ class Updates0246UiTest {
         rule.onNodeWithTag("card.artifact.open").performClick()
         rule.onNodeWithTag("card.artifact.mention").performClick()
         rule.waitForIdle()
-        assertEquals(listOf("https://artifacts.OpenBot/a0123456789abcdefghijk" to "Release Roadmap"), opened)
+        assertEquals(listOf("https://artifacts.openbot.run/a0123456789abcdefghijk" to "Release Roadmap"), opened)
         assertEquals(1, mentioned.size)
         assertEquals("artifact", mentioned[0].kind)
     }

@@ -36,14 +36,14 @@ class Updates0246Test {
             put("role", "bot")
             put("kind", "text")
             put("at", 1_000L)
-            put("text", "Made the document \"Launch Plan\": https://artifacts.OpenBot/a123")
+            put("text", "Made the document \"Launch Plan\": https://artifacts.openbot.run/a123")
             put("artifact", buildJsonObject {
                 put("id", "a0123456789abcdefghijk")
                 put("title", "Launch Plan")
                 put("kind", "doc")
                 put("format", "pm")
                 put("version", 3)
-                put("url", "https://artifacts.OpenBot/a0123456789abcdefghijk")
+                put("url", "https://artifacts.openbot.run/a0123456789abcdefghijk")
                 put("change", "updated")
                 put("note", "Added rollout checklist")
                 put("lines", buildJsonArray {
@@ -68,7 +68,7 @@ class Updates0246Test {
         assertEquals(ArtifactPeekLine("Goals", heading = true), peek[0])
         assertEquals(ArtifactPeekLine("Ship [Android] 1.1.0 by Friday.", heading = false), peek[1])
 
-        assertEquals("https://artifacts.OpenBot/x", safeArtifactUrl("https://artifacts.OpenBot/x"))
+        assertEquals("https://artifacts.openbot.run/x", safeArtifactUrl("https://artifacts.openbot.run/x"))
         assertEquals("http://localhost:3000/a", safeArtifactUrl("http://localhost:3000/a"))
         assertEquals("http://127.0.0.1:4173/a", safeArtifactUrl("http://127.0.0.1:4173/a"))
         assertNull(safeArtifactUrl("http://example.com/a"))
@@ -193,7 +193,7 @@ class Updates0246Test {
         assertEquals("# Hi", fullDoc?.content)
         assertEquals("/api/bots/b1/documents/d_1234567890ab", server.takeRequest().path)
 
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"artifacts":[{"id":"a0123456789abcdefghijk","title":"Tracker","kind":"app","format":"html","state":"active","head":2,"share":{"level":"private","linkRole":"view","pinnedVersion":null},"role":"owner","owner":{"name":"Arshaan"},"createdBy":{"kind":"bot","botName":"Dom"},"createdAt":1,"updatedAt":2,"viewCount":3,"url":"https://artifacts.OpenBot/a0123456789abcdefghijk"}]}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"ok":true,"artifacts":[{"id":"a0123456789abcdefghijk","title":"Tracker","kind":"app","format":"html","state":"active","head":2,"share":{"level":"private","linkRole":"view","pinnedVersion":null},"role":"owner","owner":{"name":"Arshaan"},"createdBy":{"kind":"bot","botName":"Dom"},"createdAt":1,"updatedAt":2,"viewCount":3,"url":"https://artifacts.openbot.run/a0123456789abcdefghijk"}]}"""))
         val list = client.artifacts(fresh = true)
         assertEquals("/api/artifacts?fresh=1", server.takeRequest().path)
         assertTrue(list.ok)
@@ -255,7 +255,7 @@ class Updates0246Test {
         val artMsg = Message.from(buildJsonObject {
             put("id", "m1"); put("role", "bot"); put("kind", "text"); put("at", 100L); put("text", "")
             put("artifact", buildJsonObject {
-                put("id", "a1"); put("title", "Launch Plan"); put("kind", "doc"); put("url", "https://artifacts.OpenBot/a1")
+                put("id", "a1"); put("title", "Launch Plan"); put("kind", "doc"); put("url", "https://artifacts.openbot.run/a1")
             })
         })!!
         val docMsg = Message.from(buildJsonObject {
@@ -297,8 +297,8 @@ class Updates0246Test {
         assertEquals(listOf(RefSection.MADE, RefSection.MADE, RefSection.CHATS, RefSection.FILES), choices.map { it.section })
         assertEquals("API Migration", choices[2].value.label)
 
-        assertNull(safeArtifactUrl("https://evil@artifacts.OpenBot/a1"))
-        assertEquals("https://artifacts.OpenBot/a1", safeArtifactUrl("https://artifacts.OpenBot/a1"))
+        assertNull(safeArtifactUrl("https://evil@artifacts.openbot.run/a1"))
+        assertEquals("https://artifacts.openbot.run/a1", safeArtifactUrl("https://artifacts.openbot.run/a1"))
         assertEquals("Check @Launch Planning and today" to 27, MessageRefs.removeTag("Check @Launch Planning and @Launch Plan today", "Launch Plan"))
         assertNull(MessageRefs.removeTag("Check @Launch Planning", "Launch Plan"))
 

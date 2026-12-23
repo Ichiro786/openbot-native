@@ -884,7 +884,7 @@ fun BubbleBody(
         highlighted -> scheme.tertiaryContainer
         mine -> theme.userBubble
         flat -> Color.Transparent
-        else -> OpenBotBubble
+        else -> botBubble
     }
     val ink = when { highlighted -> scheme.onTertiaryContainer; mine -> theme.onUserBubble; else -> theme.onBotBubble }
     val ground by animateColorAsState(background, motion.effectsSlow(), label = "bubble")
@@ -925,7 +925,7 @@ fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> U
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
-                .background(if (theme.chat == Preset.Tonal) Color.Transparent else OpenBotBubble)
+                .background(if (theme.chat == Preset.Tonal) Color.Transparent else botBubble)
                 .then(
                     if (theme.reducedMotion) Modifier
                     else Modifier.animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)),

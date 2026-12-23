@@ -41,7 +41,7 @@ class PairInputTest {
     @Test fun payload() {
         val json = """{"v":2,"workspace":{"name":"Test","kind":"mac"},"grant":{"id":"$raw","secret":"$raw","expiresAt":1},"via":[{"kind":"https","url":"https://example.org"}]}"""
         val encoded = Codec.base64url(json.toByteArray())
-        for (prefix in listOf("openbot-native://pair?", "https://github.com/Ichiro786/openbot-native#")) {
+        for (prefix in listOf("openbot-native://pair?", "https://openbot.run/m/pair#")) {
             val value = Links.readScanned("${prefix}m=$encoded")
             check(value is Scanned.Pair)
             for (one in listOf(value, value.payload, value.payload.grant, Scanned.SignIn("", raw, false), Route.Relay("", "", raw, raw))) {
