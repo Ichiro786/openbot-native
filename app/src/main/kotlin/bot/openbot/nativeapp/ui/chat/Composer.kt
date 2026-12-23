@@ -40,7 +40,11 @@ import bot.openbot.nativeapp.ui.common.MenuAction
 import bot.openbot.nativeapp.ui.common.GlassDropdown
 import bot.openbot.nativeapp.protocol.FollowUp
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -425,6 +429,7 @@ fun ComposerBar(
         }
 
         // Composer card: text field on top, compact action row (+ attachment, model chip, mic, send/stop) below
+        val still = m.still
         val hasModelChip = onModel != null && state.editing == null
         if (hasModelChip) {
             Column(
@@ -432,7 +437,7 @@ fun ComposerBar(
                     .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
+                Box(Modifier.fillMaxWidth().fieldGrowth(still).padding(horizontal = 4.dp, vertical = 2.dp)) {
                     if (state.text.text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
                         state.text, { state.text = it },
@@ -472,7 +477,7 @@ fun ComposerBar(
                     Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp), style = LocalOpenBot.current.chat).padding(start = 20.dp, end = 4.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    Box(Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 14.dp)) {
+                    Box(Modifier.weight(1f).align(Alignment.CenterVertically).fieldGrowth(still).padding(vertical = 14.dp)) {
                         if (state.text.text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1)
                         BasicTextField(
                             state.text, { state.text = it },
@@ -491,6 +496,10 @@ fun ComposerBar(
         }
     }
 }
+
+/** A new line eases in. The transcript's inset follows this height, so both move as one. */
+private fun Modifier.fieldGrowth(still: Boolean): Modifier =
+    if (still) this else animateContentSize(spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMediumLow))
 
 // Touch must leave the text field and IME alone. Tab and D-pad can still reach every action.
 @Composable
@@ -559,8 +568,9 @@ private fun SendOrStopButton(
     onSendAs: ((String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val showStop = working && !state.canSend && !state.savingEdit
-    val lit = showStop || state.canSend
+    val action = composerAction(working, state.canSend, state.savingEdit)
+    val showStop = action == ComposerAction.Stop
+    val lit = action != ComposerAction.Idle
     val chooses = onSendAs != null && working && state.canSend && state.editing == null
     var menu by remember { mutableStateOf(false) }
     val sendGround by animateColorAsState(
@@ -581,7 +591,10 @@ private fun SendOrStopButton(
             .testTag(if (showStop) ComposerTags.STOP else ComposerTags.SEND),
         contentAlignment = Alignment.Center,
     ) {
-        Crossfade(showStop, animationSpec = motion.effectsFast(), label = "sendIcon") { stop ->
+        // One icon leaves before the other comes, so the button never shows both.
+        AnimatedContent(showStop, transitionSpec = {
+            (fadeIn(tween(90, delayMillis = 70)) + scaleIn(tween(90, delayMillis = 70), initialScale = 0.7f)) togetherWith fadeOut(tween(70))
+        }, contentAlignment = Alignment.Center, label = "sendIcon") { stop ->
             Icon(
                 if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
                 null,

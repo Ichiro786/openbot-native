@@ -63,11 +63,11 @@ internal class IntegrationSession(
 
     suspend fun editors() = Editors.open(rpc, offered, absent, changed) { active }
 
-    internal suspend fun browserView(tab: String, ready: (suspend (JsonObject) -> Unit) -> Unit,
+    internal suspend fun browserView(tab: String, viewport: BrowserViewport?, ready: (suspend (JsonObject) -> Unit) -> Unit,
         frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
         if (offline || "browser-view" in absent) throw RpcFailure.Unsupported()
         checkActive()
-        rpc.browserView(tab, ready, frame)
+        rpc.browserView(tab, browserViewOptions(viewport, absent), ready, frame)
     }
 
     internal val cached: IntegrationSession?

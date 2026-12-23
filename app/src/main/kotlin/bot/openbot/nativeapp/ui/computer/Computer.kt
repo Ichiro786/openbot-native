@@ -308,7 +308,7 @@ fun BrowserScreen(model: AppModel, botId: String, threadId: String?, onBack: () 
 
 /** Hides the status and navigation bars while on; a swipe from the edge shows them for a moment. */
 @Composable
-private fun Immersive(on: Boolean) {
+internal fun Immersive(on: Boolean) {
     val view = LocalView.current
     DisposableEffect(on, view) {
         val window = (view.context as? Activity)?.window ?: return@DisposableEffect onDispose {}
@@ -323,7 +323,7 @@ private fun Immersive(on: Boolean) {
 
 /** Turns the screen sideways while on, whatever the rotation lock says; after, the app follows the phone again. */
 @Composable
-private fun Landscape(on: Boolean) {
+internal fun Landscape(on: Boolean) {
     val activity = LocalView.current.context as? Activity ?: return
     DisposableEffect(on, activity) {
         if (on) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -331,7 +331,7 @@ private fun Landscape(on: Boolean) {
     }
 }
 
-private fun hostOf(url: String): String? =
+internal fun hostOf(url: String): String? =
     runCatching { java.net.URI(url.trim()).host }.getOrNull()?.removePrefix("www.")?.takeIf { it.isNotBlank() }
 
 @Composable
@@ -435,7 +435,7 @@ private fun browserMenu(view: LiveView, session: BrowserSession, landscape: Bool
 }
 
 @Composable
-private fun AddressField(url: String, onOpen: (String) -> Unit) {
+internal fun AddressField(url: String, onOpen: (String) -> Unit) {
     val focus = remember { FocusRequester() }
     val ink = MaterialTheme.colorScheme.onSurface
     var value by remember { mutableStateOf(TextFieldValue(url, TextRange(0, url.length))) }
@@ -796,7 +796,7 @@ private fun KeyChip(label: String?, icon: ImageVector?, description: String, key
 }
 
 @Composable
-private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface) {
+internal fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurface) {
     Box(
         modifier.size(48.dp).clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
@@ -806,7 +806,7 @@ private fun BarIcon(icon: ImageVector, label: String, onClick: () -> Unit, modif
 }
 
 @Composable
-private fun FloatingIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun FloatingIcon(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier.size(48.dp).glass(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -814,7 +814,7 @@ private fun FloatingIcon(icon: ImageVector, label: String, onClick: () -> Unit, 
 }
 
 @Composable
-private fun Pill(label: String, enabled: Boolean, strong: Boolean, onClick: () -> Unit, modifier: Modifier) {
+internal fun Pill(label: String, enabled: Boolean, strong: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier.height(46.dp).clip(CircleShape).background(if (strong) scheme.primary else scheme.onSurface.copy(alpha = 0.10f))

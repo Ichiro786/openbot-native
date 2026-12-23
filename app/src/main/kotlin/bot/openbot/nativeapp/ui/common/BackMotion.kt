@@ -15,6 +15,8 @@ internal object BackMotion {
 
     fun previousScale(p: Float) = .96f + .04f * out(p)
     fun previousShift(p: Float) = -.06f * (1f - out(p))
+    /** Home's floating search bar: it waits until the chat has shrunk away from the bottom, where the composer was. */
+    fun floating(p: Float) = smooth(p, .6f, .92f)
     fun scrim(p: Float, dark: Boolean) = (if (dark) .5f else .32f) * (1f - p)
 
     class Target<T : Any> {
