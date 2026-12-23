@@ -22,7 +22,7 @@ import bot.openbot.nativeapp.data.Appearance
 import bot.openbot.nativeapp.data.Upload
 import bot.openbot.nativeapp.ui.chat.ComposerBar
 import bot.openbot.nativeapp.ui.chat.ComposerState
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,7 +59,7 @@ class AttachmentUiTest {
         val state = ComposerState()
         val retried = mutableListOf<String>()
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 Box(Modifier.fillMaxSize()) {
                     ComposerBar(
                         state, working = false, enabled = true, placeholder = "Message",

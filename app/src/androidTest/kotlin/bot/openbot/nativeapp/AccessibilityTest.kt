@@ -19,7 +19,7 @@ import bot.openbot.nativeapp.ui.common.Menus
 import bot.openbot.nativeapp.ui.settings.EmailSetup
 import bot.openbot.nativeapp.ui.settings.ReturnSession
 import bot.openbot.nativeapp.ui.settings.signInReturnDialog
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import org.junit.Rule
 import org.junit.Test
 
@@ -28,7 +28,7 @@ class AccessibilityTest {
 
     private fun largeText(content: @Composable () -> Unit) = rule.setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-            DuskTheme(Appearance()) { content() }
+            OpenBotTheme(Appearance()) { content() }
         }
     }
 

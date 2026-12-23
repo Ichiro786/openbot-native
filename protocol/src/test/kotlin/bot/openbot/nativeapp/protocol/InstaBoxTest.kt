@@ -39,7 +39,7 @@ class InstaBoxTest {
                     exchange.sendResponseHeaders(status, bytes.size.toLong())
                     exchange.responseBody.use { it.write(bytes) }
                 }
-                val machine = """{"id":"$id","name":"dusk-home","state":"$state","runtime":{"ready":$ready}}"""
+                val machine = """{"id":"$id","name":"OpenBot-home","state":"$state","runtime":{"ready":$ready}}"""
                 when {
                     exchange.requestHeaders.getFirst("Authorization") != "Bearer $key" -> answer(401, """{"error":{"code":"unauthorized","message":"bad key $key"}}""")
                     path == "/v1/me" -> answer(200, """{"id":"u_1","orgId":"o_1"}""")
@@ -73,11 +73,11 @@ class InstaBoxTest {
     @Test fun aPausedMachineIsResumedAndAStoppedOneStarted() = runBlocking {
         FakeApi(key, id).use { api ->
             val client = InstaBoxClient(api.url)
-            assertEquals("resume", client.start(key, client.machine(key, id), "dusk-1"))
+            assertEquals("resume", client.start(key, client.machine(key, id), "OpenBot-1"))
             api.state = "stopped"
-            assertEquals("start", client.start(key, client.machine(key, id), "dusk-2"))
+            assertEquals("start", client.start(key, client.machine(key, id), "OpenBot-2"))
             assertEquals(listOf("POST /v1/machines/$id/resume", "POST /v1/machines/$id/start"), api.seen.filter { it.startsWith("POST") })
-            assertEquals(listOf("dusk-1", "dusk-2"), api.idempotency.filterNotNull())
+            assertEquals(listOf("OpenBot-1", "OpenBot-2"), api.idempotency.filterNotNull())
         }
     }
 
@@ -85,8 +85,8 @@ class InstaBoxTest {
         FakeApi(key, id).use { api ->
             api.resumeAnswer = 400 to """{"error":{"code":"invalid_state"}}"""
             val client = InstaBoxClient(api.url)
-            assertEquals("start", client.start(key, client.machine(key, id), "dusk-3"))
-            assertEquals(listOf("dusk-3", "dusk-3-start"), api.idempotency.filterNotNull())
+            assertEquals("start", client.start(key, client.machine(key, id), "OpenBot-3"))
+            assertEquals(listOf("OpenBot-3", "OpenBot-3-start"), api.idempotency.filterNotNull())
         }
     }
 
@@ -94,8 +94,8 @@ class InstaBoxTest {
         FakeApi(key, id).use { api ->
             api.resumeAnswer = 404 to """{"error":{"code":"not_found"}}"""
             val client = InstaBoxClient(api.url)
-            assertEquals("start", client.start(key, client.machine(key, id), "dusk-5"))
-            assertEquals(listOf("dusk-5", "dusk-5-start"), api.idempotency.filterNotNull())
+            assertEquals("start", client.start(key, client.machine(key, id), "OpenBot-5"))
+            assertEquals(listOf("OpenBot-5", "OpenBot-5-start"), api.idempotency.filterNotNull())
         }
     }
 
@@ -106,11 +106,11 @@ class InstaBoxTest {
             assertEquals(InstaBoxProblem.KeyRejected, wrong.problem)
             assertFalse(wrong.message.orEmpty().contains("ibk_"), "an error never carries the key")
             api.resumeAnswer = 429 to """{"error":{"code":"machine_cooldown","retryable":true}}"""
-            val busy = assertFailsWith<InstaBoxError> { client.start(key, client.machine(key, id), "dusk-4") }
+            val busy = assertFailsWith<InstaBoxError> { client.start(key, client.machine(key, id), "OpenBot-4") }
             assertEquals(InstaBoxProblem.Busy, busy.problem)
             assertEquals(7_000L, busy.retryAfterMs)
             api.resumeAnswer = 402 to """{"error":{"code":"credit_exhausted"}}"""
-            assertEquals(InstaBoxProblem.FreeHoursUsed, assertFailsWith<InstaBoxError> { client.start(key, client.machine(key, id), "dusk-5") }.problem)
+            assertEquals(InstaBoxProblem.FreeHoursUsed, assertFailsWith<InstaBoxError> { client.start(key, client.machine(key, id), "OpenBot-5") }.problem)
         }
     }
 
@@ -141,7 +141,7 @@ class InstaBoxTest {
     private fun machine(word: String, ready: Boolean = false) =
         InstaBoxClient.machine(WireJson.parseToJsonElement("""{"id":"$id","name":"home","state":"$word","runtime":{"ready":$ready}}""") as kotlinx.serialization.json.JsonObject)!!
 
-    @Test fun wakesAPausedMachineThenWaitsForDuskBot() = runBlocking {
+    @Test fun wakesAPausedMachineThenWaitsForOpenBot() = runBlocking {
         val clock = Clock()
         val states = ArrayDeque(listOf(machine("suspended"), machine("resuming"), machine("running"), machine("running", ready = true)))
         val starts = mutableListOf<String>()
@@ -162,7 +162,7 @@ class InstaBoxTest {
         assertEquals(listOf(WakeStage.Waking, WakeStage.Starting), stages)
         assertTrue(notes.any { it == "Asked InstaBox to resume it" })
         assertTrue(notes.any { it.startsWith("Machine ready after") })
-        assertTrue(notes.any { it.startsWith("dusk bot answered after") })
+        assertTrue(notes.any { it.startsWith("OpenBot answered after") })
     }
 
     @Test fun aStartThatDidNotHoldIsAskedAgainWithTheSameKeyAndThenGivenUp() = runBlocking {

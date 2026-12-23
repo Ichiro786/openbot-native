@@ -59,7 +59,7 @@ data class PhoneAppsState(
 data class PreparedMessage(val app: String, val to: String, val number: String?, val text: String, internal val answer: CompletableDeferred<Boolean>)
 
 /**
- * Offers this phone's apps to the workspace while dusk bot is on screen: registers what the person allowed (and the OS
+ * Offers this phone's apps to the workspace while OpenBot is on screen: registers what the person allowed (and the OS
  * granted), long-polls `/api/phones/self/jobs`, and runs each job with [PhoneTools]. Nothing runs in the background:
  * when the app leaves the screen the poll stops and the workspace reports the phone as offline to its bots.
  */
@@ -173,7 +173,7 @@ class PhoneBridge(private val context: Context, private val scope: CoroutineScop
             if (result.toString().toByteArray().size > PhoneApps.MAX_RESULT_BYTES) c.failPhoneJob(job.id, PhoneApps.Failure.TooLarge, "The answer is too large; ask for a shorter range.")
             else c.finishPhoneJob(job.id, result)
         } catch (e: CancellationException) {
-            withContext(kotlinx.coroutines.NonCancellable) { runCatching { c.failPhoneJob(job.id, PhoneApps.Failure.ForegroundRequired, "dusk bot left the screen on the phone.") } }
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { c.failPhoneJob(job.id, PhoneApps.Failure.ForegroundRequired, "OpenBot left the screen on the phone.") } }
             throw e
         } catch (e: PhoneRefusal) {
             runCatching { c.failPhoneJob(job.id, e.failure, e.message ?: "Refused") }

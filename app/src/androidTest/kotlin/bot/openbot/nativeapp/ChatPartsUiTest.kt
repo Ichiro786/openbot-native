@@ -22,7 +22,7 @@ import bot.openbot.nativeapp.ui.chat.ComposerBar
 import bot.openbot.nativeapp.ui.chat.ComposerState
 import bot.openbot.nativeapp.ui.chat.DigestLine
 import bot.openbot.nativeapp.ui.chat.ThinkingBlock
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import bot.openbot.nativeapp.ui.common.LocalMenus
 import bot.openbot.nativeapp.ui.common.MenuLayer
 import bot.openbot.nativeapp.ui.common.Menus
@@ -48,7 +48,7 @@ class ChatPartsUiTest {
         }
         val count = androidx.compose.runtime.mutableIntStateOf(0)
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 bot.openbot.nativeapp.ui.chat.ChatBar(
                     bot.openbot.nativeapp.data.Preset.Tonal, bot.openbot.nativeapp.data.WorkspaceState(),
                     null, "Coding", members, {}, {}, {}, {},
@@ -73,7 +73,7 @@ class ChatPartsUiTest {
         var sent = 0
         rule.setContent {
             val menus = androidx.compose.runtime.remember { Menus() }
-            DuskTheme(Appearance()) { CompositionLocalProvider(LocalMenus provides menus) {
+            OpenBotTheme(Appearance()) { CompositionLocalProvider(LocalMenus provides menus) {
                 Box(Modifier.fillMaxSize()) {
                     ComposerBar(
                         state, working = true, enabled = true, placeholder = "Message",
@@ -106,7 +106,7 @@ class ChatPartsUiTest {
             model = "model-1", input = 1_200, output = 340, costUsd = null,
         )
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 Column {
                     ThinkingBlock("Reading the failing test.\nThe fixture has a stray quote.")
                     DigestLine(digest)

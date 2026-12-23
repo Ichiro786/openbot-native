@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
                     intent.data = null
                     return
                 }
-                val link = intent.dataString?.replaceFirst(Regex("^openbot-native:"), "duskbot:")
+                val link = intent.dataString?.replaceFirst(Regex("^openbot-native:"), "openbot:")
                 if (link != null) { model.handleLink(link, external = true); intent.data = null }
                 else runCatching { intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) }.getOrNull()?.let {
                     model.share(SharedDraft("", emptyList()), it)

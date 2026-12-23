@@ -156,7 +156,7 @@ class Settings(private val context: Context) {
     suspend fun notificationsAsked(): Boolean = context.store.data.first()[K.notifyAsked] == true
     suspend fun markNotificationsAsked() = context.store.edit { it[K.notifyAsked] = true }
 
-    /** Whether opening dusk bot wakes this place when it's a sleeping Cloud; a message always wakes it. */
+    /** Whether opening OpenBot wakes this place when it's a sleeping Cloud; a message always wakes it. */
     fun wakeOnOpen(placeId: String): Flow<Boolean> = context.store.data.map { it[K.wakeOnOpen(placeId)] ?: true }
     suspend fun setWakeOnOpen(placeId: String, on: Boolean) = context.store.edit { it[K.wakeOnOpen(placeId)] = on }
     suspend fun forgetPlace(placeId: String) = context.store.edit {

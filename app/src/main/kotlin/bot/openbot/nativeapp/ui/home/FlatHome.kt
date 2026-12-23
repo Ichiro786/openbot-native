@@ -95,7 +95,7 @@ import bot.openbot.nativeapp.ui.common.pressScale
 import bot.openbot.nativeapp.ui.common.rememberHaptic
 import bot.openbot.nativeapp.ui.common.whenText
 import bot.openbot.nativeapp.ui.theme.BotColors
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.motion
 import bot.openbot.nativeapp.ui.theme.glass
 import bot.openbot.nativeapp.ui.theme.mix
@@ -198,7 +198,7 @@ internal fun PinnedRow(
     val list = rememberLazyListState()
     val decay = ScrollableDefaults.flingBehavior()
     val settle = motion.spatial<Float>()
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val bg = MaterialTheme.colorScheme.background
     val density = LocalDensity.current.density
@@ -284,10 +284,10 @@ private fun PixelCarousel(pinned: List<ChatEntry>, state: WorkspaceState, open: 
 @Composable
 private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avatarModifier: Modifier, textModifier: Modifier, onClick: () -> Unit) {
     val tint = BotColors.of(bot.tint)
-    val dusk = LocalDusk.current
-    val ground = if (dusk.dark) mix(tint, Color(0xFF0B0B0C), 0.30f) else mix(tint, Color.White, 0.22f)
-    val borderColor = if (dusk.dark) tint.copy(alpha = 0.28f) else tint.copy(alpha = 0.18f)
-    val ink = if (dusk.dark) Color.White else MaterialTheme.colorScheme.onSurface
+    val theme = LocalOpenBot.current
+    val ground = if (theme.dark) mix(tint, Color(0xFF0B0B0C), 0.30f) else mix(tint, Color.White, 0.22f)
+    val borderColor = if (theme.dark) tint.copy(alpha = 0.28f) else tint.copy(alpha = 0.18f)
+    val ink = if (theme.dark) Color.White else MaterialTheme.colorScheme.onSurface
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
@@ -312,7 +312,7 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, avata
                 else -> bot.title.ifBlank { bot.description }
             }
             if (sub.isNotBlank()) {
-                val subColor = if (dusk.dark) mix(tint, Color.White, 0.55f) else mix(tint, Color.Black, 0.45f)
+                val subColor = if (theme.dark) mix(tint, Color.White, 0.55f) else mix(tint, Color.Black, 0.45f)
                 Text(sub, style = MaterialTheme.typography.bodyLarge, color = subColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

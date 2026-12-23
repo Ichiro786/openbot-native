@@ -168,8 +168,8 @@ import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.ui.avatar.Mood
 import bot.openbot.nativeapp.ui.avatar.PixelSprite
 import bot.openbot.nativeapp.ui.theme.BotColors
-import bot.openbot.nativeapp.ui.theme.DuskType
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.OpenBotType
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -247,7 +247,7 @@ fun inline(text: String, base: Color): AnnotatedString {
                     fontStyle = if (span.italic) FontStyle.Italic else null,
                     textDecoration = if (span.strike) TextDecoration.LineThrough else null,
                 )) { append(span.text) }
-                is Span.Code -> withStyle(SpanStyle(fontFamily = DuskType.mono, background = codeBg)) { append(" ${span.text} ") }
+                is Span.Code -> withStyle(SpanStyle(fontFamily = OpenBotType.mono, background = codeBg)) { append(" ${span.text} ") }
                 is Span.Link -> withLink(LinkAnnotation.Url(span.url, TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))) { append(span.text) }
             }
         }
@@ -334,9 +334,9 @@ internal fun RefChipPill(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bg = if (mine) LocalDusk.current.onUserBubble.copy(alpha = 0.14f) else scheme.secondaryContainer
-    val fg = if (mine) LocalDusk.current.onUserBubble else scheme.onSecondaryContainer
-    val border = if (mine) LocalDusk.current.onUserBubble.copy(alpha = 0.25f) else scheme.outlineVariant.copy(alpha = 0.6f)
+    val bg = if (mine) LocalOpenBot.current.onUserBubble.copy(alpha = 0.14f) else scheme.secondaryContainer
+    val fg = if (mine) LocalOpenBot.current.onUserBubble else scheme.onSecondaryContainer
+    val border = if (mine) LocalOpenBot.current.onUserBubble.copy(alpha = 0.25f) else scheme.outlineVariant.copy(alpha = 0.6f)
     Row(
         modifier
             .clip(CircleShape)
@@ -429,7 +429,7 @@ private fun cursorContent(color: Color) = InlineTextContent(Placeholder(0.6.em, 
 
 @Composable
 private fun PulseDot(color: Color, modifier: Modifier = Modifier.size(10.dp)) {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val pulse = if (still) null else rememberInfiniteTransition(label = "cursor").animateFloat(
         0.55f, 1f, infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "cursor",
     )
@@ -471,7 +471,7 @@ internal fun CodeBlock(language: String, code: String, copyText: String = code) 
         }
         SelectionContainer {
             Text(
-                highlighted, style = TextStyle(fontFamily = DuskType.mono, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
+                highlighted, style = TextStyle(fontFamily = OpenBotType.mono, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
                 softWrap = false, modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
             )
         }
@@ -645,7 +645,7 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
                 SelectionContainer {
                     Text(
                         text,
-                        style = TextStyle(fontFamily = DuskType.mono, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
+                        style = TextStyle(fontFamily = OpenBotType.mono, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
                         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).clip(RoundedCornerShape(14.dp))
                             .background(scheme.surfaceContainerHighest).verticalScroll(rememberScrollState()).padding(12.dp),
                     )
@@ -720,7 +720,7 @@ private fun cardIcon(kind: CardKind): androidx.compose.ui.graphics.vector.ImageV
 
 @Composable
 fun TypingDots(color: Color, dot: Int = 8) {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val transition = if (still) null else rememberInfiniteTransition(label = "typing")
     Row(horizontalArrangement = Arrangement.spacedBy((dot * 0.6f).dp), modifier = Modifier.padding(vertical = (dot * 0.75f).dp)) {
         repeat(3) { index ->
@@ -766,7 +766,7 @@ fun Bubble(
     onJumpToQuote: ((String) -> Unit)? = null,
     onOpenRef: ((MessageRef) -> Unit)? = null,
 ) {
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val scheme = MaterialTheme.colorScheme
     val split = remember(message.id, message.text, message.attachments) { messageMedia(message) }
     val mine = message.isUser
@@ -812,7 +812,7 @@ fun Bubble(
             val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
             fun bounds() = boundsOf(placed[0])
             var pressed by remember { mutableStateOf(false) }
-            val sink by animateFloatAsState(if (pressed && !dusk.reducedMotion) 0.96f else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), label = "sink")
+            val sink by animateFloatAsState(if (pressed && !theme.reducedMotion) 0.96f else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), label = "sink")
             Row(verticalAlignment = Alignment.Bottom) {
                 if (mine && showSending) Icon(
                     Icons.Rounded.Schedule, "Sending…",
@@ -876,17 +876,17 @@ fun BubbleBody(
     refs: List<MessageRef> = emptyList(),
     onOpenRef: ((MessageRef) -> Unit)? = null,
 ) {
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val scheme = MaterialTheme.colorScheme
     val prefs = LocalCustom.current
-    val flat = dusk.chat == Preset.Tonal && !mine
+    val flat = theme.chat == Preset.Tonal && !mine
     val background = when {
         highlighted -> scheme.tertiaryContainer
-        mine -> dusk.userBubble
+        mine -> theme.userBubble
         flat -> Color.Transparent
-        else -> dusk.botBubble
+        else -> OpenBotBubble
     }
-    val ink = when { highlighted -> scheme.onTertiaryContainer; mine -> dusk.onUserBubble; else -> dusk.onBotBubble }
+    val ink = when { highlighted -> scheme.onTertiaryContainer; mine -> theme.onUserBubble; else -> theme.onBotBubble }
     val ground by animateColorAsState(background, motion.effectsSlow(), label = "bubble")
     Box(
         modifier
@@ -919,15 +919,15 @@ fun BubbleShape(mine: Boolean) = RoundedCornerShape(topStart = 24.dp, topEnd = 2
 
 @Composable
 fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> Unit = {}, modifier: Modifier = Modifier) {
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val shown = rememberReveal(text.orEmpty())
     SideEffect { onShown(shown.length) }
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
-                .background(if (dusk.chat == Preset.Tonal) Color.Transparent else dusk.botBubble)
+                .background(if (theme.chat == Preset.Tonal) Color.Transparent else OpenBotBubble)
                 .then(
-                    if (dusk.reducedMotion) Modifier
+                    if (theme.reducedMotion) Modifier
                     else Modifier.animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)),
                 )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
@@ -935,8 +935,8 @@ fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> U
             if (shown.isBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                 PixelSprite(body, BotColors.of(color), Modifier.size(20.dp), Mood.Thinking)
                 Spacer(Modifier.width(10.dp))
-                TypingDots(dusk.onBotBubble)
-            } else MarkdownText(shown, dusk.onBotBubble, cursor = true)
+                TypingDots(theme.onBotBubble)
+            } else MarkdownText(shown, theme.onBotBubble, cursor = true)
         }
     }
 }

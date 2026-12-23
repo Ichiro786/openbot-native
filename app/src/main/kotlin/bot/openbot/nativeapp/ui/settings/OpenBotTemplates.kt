@@ -85,7 +85,7 @@ internal fun OpenBotTemplates(
                 Button({ if (github) preview = true else selected = ref }, Modifier.testTag("templates.import.preview"),
                     enabled = ref != null || github) { Text("Preview") }
                 if (preview) key(link) { GithubSkills(session, link.trim(), agents, revision, openBot) }
-                Text("Use an OpenBot template or marketplace link, or a GitHub repository containing skills. DuskBot team packages are unsupported.")
+                Text("Use an OpenBot template or marketplace link, or a GitHub repository containing skills. OpenBot team packages are unsupported.")
                 Text("ZIP imports need a binary upload channel that this app does not yet support. Use the official OpenBot app for archives.")
             }
         }

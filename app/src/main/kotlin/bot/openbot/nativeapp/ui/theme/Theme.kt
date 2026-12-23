@@ -43,7 +43,7 @@ import bot.openbot.nativeapp.data.Preset
 import bot.openbot.nativeapp.data.ThemeMode
 
 @Immutable
-data class DuskTokens(
+data class OpenBotTokens(
     val theme: AppTheme,
     val home: Preset,
     val chat: Preset,
@@ -62,8 +62,8 @@ data class DuskTokens(
     val hideMessageFooter: Boolean = false,
 )
 
-val LocalDusk = staticCompositionLocalOf {
-    DuskTokens(AppTheme.Amoled, Preset.Amoled, Preset.Amoled, true, true, Color.DarkGray, Color.White, Color.Black, Color.White, Color.Black, Color.White, Color.Black, true, false)
+val LocalOpenBot = staticCompositionLocalOf {
+    OpenBotTokens(AppTheme.Amoled, Preset.Amoled, Preset.Amoled, true, true, Color.DarkGray, Color.White, Color.Black, Color.White, Color.Black, Color.White, Color.Black, true, false)
 }
 
 /** The desktop's bot palette (src/lib/bot-colors), with its older names. */
@@ -135,13 +135,13 @@ private fun ink(base: ColorScheme, dark: Boolean): ColorScheme = if (!dark) base
 )
 
 @Composable
-fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) =
-    DuskTheme(appearance, Customization(), content)
+fun OpenBotTheme(appearance: Appearance, content: @Composable () -> Unit) =
+    OpenBotTheme(appearance, Customization(), content)
 
 internal val LocalCustom = staticCompositionLocalOf { Customization() }
 
 @Composable
-internal fun DuskTheme(appearance: Appearance, custom: Customization, content: @Composable () -> Unit) {
+internal fun OpenBotTheme(appearance: Appearance, custom: Customization, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
     val skin = appearance.skin?.let(Skins::of)
@@ -180,7 +180,7 @@ internal fun DuskTheme(appearance: Appearance, custom: Customization, content: @
         value = animationsOff()
         awaitDispose { resolver.unregisterContentObserver(observer) }
     }.value
-    val tokens = DuskTokens(
+    val tokens = OpenBotTokens(
         theme, appearance.home, appearance.chat, dark, black, user, onUser, bot, scheme.onSurface,
         glassTint, scheme.onSurface.copy(alpha = if (dark) (if (theme == AppTheme.Ink) 0.12f else 0.10f) else (if (theme == AppTheme.Ink) 0.08f else 0.07f)),
         Color.Black.copy(alpha = if (dark) 0.8f else if (theme == AppTheme.Ink) 0.18f else 0.28f),
@@ -199,10 +199,10 @@ internal fun DuskTheme(appearance: Appearance, custom: Customization, content: @
     val density = LocalDensity.current
     CompositionLocalProvider(
         LocalCustom provides custom,
-        LocalDusk provides tokens,
+        LocalOpenBot provides tokens,
         LocalDensity provides Density(density.density, density.fontScale * appearance.textScale),
     ) {
-        MaterialTheme(colorScheme = scheme, typography = DuskType.typography, shapes = DuskShapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = OpenBotType.typography, shapes = OpenBotShapes, content = content)
     }
 }
 
@@ -241,7 +241,7 @@ private fun amoledUserBubble(scheme: ColorScheme): Pair<Color, Color> =
 
 fun mix(top: Color, bottom: Color, amount: Float): Color = lerp(bottom, top, amount).copy(alpha = 1f).compositeOver(bottom)
 
-val DuskShapes = Shapes(
+val OpenBotShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
@@ -249,7 +249,7 @@ val DuskShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
-object DuskType {
+object OpenBotType {
     private fun flex(weight: Int, round: Float = 0f) = Font(
         R.font.google_sans_flex,
         weight = FontWeight(weight),

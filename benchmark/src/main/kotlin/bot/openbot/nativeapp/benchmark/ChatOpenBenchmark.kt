@@ -22,8 +22,8 @@ import java.util.regex.Pattern
  * first; WARM keeps the process), waits for the home's first chat row, taps it, and waits for the transcript.
  *
  * Measured: startup (time to initial and full display), the frames of the whole sequence (frame duration and overrun
- * percentiles, janky frame count), and the app's own trace sections: `dusk.chat.open` (tap to the first frame with the
- * transcript drawn), `dusk.restore` and `dusk.snapshot.parse` (workspace work that used to run on the main thread).
+ * percentiles, janky frame count), and the app's own trace sections: `theme.chat.open` (tap to the first frame with the
+ * transcript drawn), `theme.restore` and `theme.snapshot.parse` (workspace work that used to run on the main thread).
  *
  * Needs the benchmark build paired to a workspace with at least one bot (pair it once by hand). `CompilationMode.None`
  * reproduces a phone that hasn't compiled the app yet (as right after an install); `Partial` applies the baseline
@@ -37,9 +37,9 @@ class ChatOpenBenchmark {
     private val metrics = listOf(
         StartupTimingMetric(),
         FrameTimingMetric(),
-        TraceSectionMetric("dusk.chat.open", TraceSectionMetric.Mode.First),
-        TraceSectionMetric("dusk.restore", TraceSectionMetric.Mode.Sum),
-        TraceSectionMetric("dusk.snapshot.parse", TraceSectionMetric.Mode.Sum),
+        TraceSectionMetric("theme.chat.open", TraceSectionMetric.Mode.First),
+        TraceSectionMetric("theme.restore", TraceSectionMetric.Mode.Sum),
+        TraceSectionMetric("theme.snapshot.parse", TraceSectionMetric.Mode.Sum),
     )
 
     @Test fun coldOpenChatNoProfile() = run(StartupMode.COLD, CompilationMode.None())

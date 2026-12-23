@@ -50,7 +50,7 @@ class Phase5PluginFixesTest {
         // 1. Direct authorize refuses with NO_APPS_SERVICE 409
         server.enqueue(
             MockResponse().setResponseCode(409).setBody(
-                """{"error":"Connect this app from the dusk bot app on this computer, under apps. It signs in to your own Composio there."}""",
+                """{"error":"Connect this app from the OpenBot app on this computer, under apps. It signs in to your own Composio there."}""",
             ),
         )
         // 2. GET /api/connectors/composio-connect -> already added & signedIn

@@ -390,7 +390,7 @@ fun TemplatesScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     SectionLabel("Import from file")
-                    Text("Select a .json or .zip DuskBot team backup or preset package (8 MB including expanded contents).", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Select a .json or .zip OpenBot team backup or preset package (8 MB including expanded contents).", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(
                         enabled = !importBusy,
                         onClick = { filePicker.launch(arrayOf("application/json", "application/zip", "application/octet-stream", "*/*")) },

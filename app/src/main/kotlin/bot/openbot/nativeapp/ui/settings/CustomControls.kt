@@ -19,7 +19,7 @@ import bot.openbot.nativeapp.ui.avatar.PixelSprite
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
 import bot.openbot.nativeapp.ui.theme.LocalCustom
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import kotlinx.coroutines.launch
 
 @Composable
@@ -103,10 +103,10 @@ private fun Choices(label: String, values: List<String>, selected: String, chang
 
 @Composable
 private fun CustomPreview(prefs: Customization) {
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val scheme = MaterialTheme.colorScheme
     val pulse = remember { Animatable(0f) }
-    fun enabled(key: Option) = prefs.animate(key, dusk.reducedMotion)
+    fun enabled(key: Option) = prefs.animate(key, theme.reducedMotion)
     val active = listOf(Option.Springs, Option.Stretch, Option.Zoom, Option.Sweep).any(::enabled)
     LaunchedEffect(prefs, scheme.primary, active) {
         pulse.snapTo(if (active) 1f else 0f)
@@ -126,8 +126,8 @@ private fun CustomPreview(prefs: Customization) {
             alpha = pulse.value.coerceIn(0f,1f)
         }.background(scheme.primaryContainer, MaterialTheme.shapes.large))
         when (prefs[Option.Tab]) {
-            "Messages" -> Text("Hello, OpenBot", Modifier.background(dusk.userBubble, MaterialTheme.shapes.large).padding(16.dp), color = dusk.onUserBubble)
-            "Home" -> MiniHome(dusk.home)
+            "Messages" -> Text("Hello, OpenBot", Modifier.background(theme.userBubble, MaterialTheme.shapes.large).padding(16.dp), color = theme.onUserBubble)
+            "Home" -> MiniHome(theme.home)
             else -> CompositionLocalProvider(LocalCustom provides prefs) {
                 PixelSprite(null, scheme.primary, Modifier.size(80.dp), Mood.Idle)
             }

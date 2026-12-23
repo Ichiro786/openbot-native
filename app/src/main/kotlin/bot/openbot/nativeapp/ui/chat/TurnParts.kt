@@ -45,13 +45,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.protocol.TurnDigest
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Motion
 
 /** A chevron that turns with the spring the rest of the app uses; still under Reduced Motion. */
 @Composable
 private fun Chevron(open: Boolean) {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val turn by animateFloatAsState(if (open) 180f else 0f, Motion.spatial(still), label = "chevron")
     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp).graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }

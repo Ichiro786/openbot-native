@@ -121,7 +121,7 @@ fun ArtifactsScreen(
             val res = client.artifacts(fresh = reloadCount > 0)
             when {
                 res.ok -> ArtifactsLoad.Ready(res.artifacts)
-                res.reason == "sign_in" -> ArtifactsLoad.SignInRequired("Sign in to your dusk account on this workspace to browse artifacts.")
+                res.reason == "sign_in" -> ArtifactsLoad.SignInRequired("Sign in to your OpenBot account on this workspace to browse artifacts.")
                 else -> ArtifactsLoad.Failed(
                     when (res.reason) {
                         "unavailable" -> "Artifact library is temporarily unavailable."

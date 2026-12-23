@@ -72,7 +72,7 @@ import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.protocol.Bot
 import bot.openbot.nativeapp.protocol.Message
 import bot.openbot.nativeapp.ui.chat.preview
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Surface
 import bot.openbot.nativeapp.ui.theme.glass
 import bot.openbot.nativeapp.ui.theme.motion
@@ -92,7 +92,7 @@ fun Modifier.workingHalo(active: Boolean, color: Color, still: Boolean): Modifie
 
 @Composable
 fun WorkingHalo(active: Boolean, color: Color, size: Dp, content: @Composable BoxScope.() -> Unit) {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     if (!active || still) {
         Box(Modifier.size(size).workingHalo(active, color, still), contentAlignment = Alignment.Center, content = content)
         return
@@ -171,7 +171,7 @@ fun BoxScope.PinsDrawer(
                 detectHorizontalDragGestures(onDragStart = { pulled = 0f }) { _, drag -> pulled += drag; if (pulled < -48f) { pulled = 0f; onOpen() } }
             },
     )
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     AnimatedVisibility(
         open, Modifier.align(Alignment.CenterEnd),
         enter = if (still) EnterTransition.None else slideInHorizontally(motion.offset) { it } + fadeIn(),

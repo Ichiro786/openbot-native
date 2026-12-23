@@ -11,7 +11,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -200,7 +200,7 @@ fun BrowserScreen(model: AppModel, botId: String, threadId: String?, onBack: () 
     if (ws.isOpenBot) return OpenBotBrowser(ws, botId, bot?.name ?: "OpenBot", threadId, startUrl, takeControl, onBack)
     val scope = rememberCoroutineScope()
     val session = remember(ws, botId, startUrl) { BrowserSession(scope, ws, botId, threadId, startUrl) }
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val view by session.view.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbar.current
     @Suppress("DEPRECATION") // LocalClipboard is suspend-only; these copies happen in click handlers.
@@ -666,7 +666,7 @@ private fun BrowserFrame(session: BrowserSession, modifier: Modifier) {
 @Composable
 private fun StatusCover(view: LiveView, name: String, retry: () -> Unit, modifier: Modifier, install: () -> Unit = {}) {
     val status = view.status
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val shown = !view.hasFrame || status !is LiveStatus.Live && status !is LiveStatus.Connecting && status !is LiveStatus.Starting
     AnimatedVisibility(shown, modifier, enter = if (still) EnterTransition.None else fadeIn(), exit = if (still) ExitTransition.None else fadeOut()) {
         Column(

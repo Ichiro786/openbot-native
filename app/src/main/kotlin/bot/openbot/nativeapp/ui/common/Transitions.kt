@@ -40,7 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavBackStackEntry
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Motion
 
 /** The shared-element scope the whole navigation graph runs in, so a home row can grow into its chat. Null in previews and tests. */
@@ -61,7 +61,7 @@ val LocalScreenScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 fun Modifier.chatBounds(key: String, screen: Boolean = false): Modifier {
     val shared = LocalSharedScope.current ?: return this
     val scope = LocalScreenScope.current ?: return this
-    if (LocalDusk.current.reducedMotion) return this
+    if (LocalOpenBot.current.reducedMotion) return this
     return with(shared) {
         this@chatBounds.sharedBounds(
             rememberSharedContentState(key),
@@ -197,7 +197,7 @@ internal fun Modifier.backLayer(progress: () -> Float): Modifier {
 @Composable
 internal fun Modifier.previousLayer(progress: () -> Float): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val dark = LocalDusk.current.dark
+    val dark = LocalOpenBot.current.dark
     val background = MaterialTheme.colorScheme.background
     return drawWithContent {
         drawRect(background)

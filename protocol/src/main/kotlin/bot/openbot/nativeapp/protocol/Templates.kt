@@ -16,7 +16,7 @@ import java.util.zip.ZipInputStream
 
 private fun encPart(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
-/** Ready-made bot template matching `duskbot/src/lib/ready-bots.ts`. */
+/** Ready-made bot template matching `openbot/src/lib/ready-bots.ts`. */
 data class ReadyBotSpec(
     val id: String,
     val name: String,
@@ -183,7 +183,7 @@ object TeamImportParser {
                     entry = zis.nextEntry
                 }
             }
-            throw IllegalArgumentException("No valid DuskBot JSON manifest found inside ZIP archive.")
+            throw IllegalArgumentException("No valid OpenBot JSON manifest found inside ZIP archive.")
         }
         val text = bytes.decodeToString()
         return WireJson.parseToJsonElement(text).jsonObject
@@ -265,5 +265,5 @@ suspend fun WorkspaceClient.exportBotPreset(
     val o = request("POST", "/api/teams/export", body, timeoutMs = 60_000) as? JsonObject ?: JsonObject(emptyMap())
     val doc = o.obj("document") ?: o
     val safeName = name.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "bot-preset" }
-    return ExportedPreset(filename = "$safeName.dusk.json", jsonText = doc.toString(), raw = o)
+    return ExportedPreset(filename = "$safeName.openbot.json", jsonText = doc.toString(), raw = o)
 }

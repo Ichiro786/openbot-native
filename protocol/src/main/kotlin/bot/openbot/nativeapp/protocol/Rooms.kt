@@ -11,7 +11,7 @@ sealed interface Responder {
     data object Everyone : Responder
     /** Only the members a message @mentions answer. */
     data object Mentions : Responder
-    /** dusk picks the member best placed to answer each message. */
+    /** OpenBot picks the member best placed to answer each message. */
     data object Auto : Responder
     /** One member answers; as [leader] it may hand parts to the others. */
     data class Member(val botId: String, val leader: Boolean = false) : Responder
@@ -20,7 +20,7 @@ sealed interface Responder {
         when (this@Responder) {
             Everyone -> put("kind", "everyone")
             Mentions -> put("kind", "mentions")
-            Auto -> { put("kind", "auto"); put("by", "dusk") }
+            Auto -> { put("kind", "auto"); put("by", "OpenBot") }
             is Member -> {
                 put("kind", "member")
                 put("botId", botId)

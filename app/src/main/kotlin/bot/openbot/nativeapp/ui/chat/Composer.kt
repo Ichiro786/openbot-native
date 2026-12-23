@@ -166,7 +166,7 @@ import bot.openbot.nativeapp.ui.LocalSnackbar
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.common.Haptic
 import bot.openbot.nativeapp.ui.common.rememberHaptic
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Surface
 import bot.openbot.nativeapp.ui.theme.glass
 import bot.openbot.nativeapp.ui.theme.motion
@@ -355,7 +355,7 @@ fun ComposerBar(
         ) {
             val context = shownContext ?: return@AnimatedVisibility
             Row(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), elevated = false, style = LocalDusk.current.chat)
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), elevated = false, style = LocalOpenBot.current.chat)
                     .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).testTag("composer.context"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -428,7 +428,7 @@ fun ComposerBar(
         val hasModelChip = onModel != null && state.editing == null
         if (hasModelChip) {
             Column(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp), style = LocalDusk.current.chat)
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp), style = LocalOpenBot.current.chat)
                     .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -469,7 +469,7 @@ fun ComposerBar(
                 PlusButton(state = state, enabled = enabled && state.editing == null, compact = false, haptic = haptic, onPhotos, onCamera, onFiles)
                 Spacer(Modifier.width(8.dp))
                 Row(
-                    Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp), style = LocalDusk.current.chat).padding(start = 20.dp, end = 4.dp),
+                    Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp), style = LocalOpenBot.current.chat).padding(start = 20.dp, end = 4.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     Box(Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 14.dp)) {
@@ -507,7 +507,7 @@ private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean,
     val active = menus.open?.takeIf { it.tag == ComposerTags.PICKER && menus.closingId != it.id }
     val expanded = state.picker || active != null
     val plusLabel = if (expanded) "Close attachments" else "Add attachment"
-    val still = !LocalCustom.current.animate(Option.Composer, LocalDusk.current.reducedMotion)
+    val still = !LocalCustom.current.animate(Option.Composer, LocalOpenBot.current.reducedMotion)
     val open = animateFloatAsState(if (expanded) 1f else 0f, if (still) snap() else spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "plus")
     val size = if (compact) 48.dp else 56.dp
     val corner by animateDpAsState(if (expanded) (if (compact) 14.dp else 20.dp) else (if (compact) 19.dp else 28.dp), if (still) snap() else spring(stiffness = Spring.StiffnessMedium), label = "plusShape")
@@ -516,9 +516,9 @@ private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean,
             override fun toPx(shapeSize: Size, density: Density) = with(density) { corner.toPx() }
         })
     }
-    val baseBg = if (compact) scheme.surfaceContainerHighest.copy(alpha = if (LocalDusk.current.dark) 0.55f else 0.8f) else Color.Transparent
+    val baseBg = if (compact) scheme.surfaceContainerHighest.copy(alpha = if (LocalOpenBot.current.dark) 0.55f else 0.8f) else Color.Transparent
     val baseMod = Modifier.size(size).composerFocus()
-        .let { if (compact) it.clip(plusShape).background(baseBg) else it.glass(plusShape, style = LocalDusk.current.chat) }
+        .let { if (compact) it.clip(plusShape).background(baseBg) else it.glass(plusShape, style = LocalOpenBot.current.chat) }
     Box(
         baseMod
             .drawBehind { drawRect(scheme.primary.copy(alpha = open.value)) }
@@ -564,7 +564,7 @@ private fun SendOrStopButton(
     val chooses = onSendAs != null && working && state.canSend && state.editing == null
     var menu by remember { mutableStateOf(false) }
     val sendGround by animateColorAsState(
-        if (lit) scheme.primary else if (LocalDusk.current.chat == Preset.Ink) Color.Transparent else scheme.surfaceContainerHighest,
+        if (lit) scheme.primary else if (LocalOpenBot.current.chat == Preset.Ink) Color.Transparent else scheme.surfaceContainerHighest,
         motion.effects(), label = "send",
     )
     val tap = { if (showStop) { haptic(Haptic.TAP); onStop() } else { haptic(Haptic.CONFIRM); onSend() } }
@@ -1289,7 +1289,7 @@ private fun RefPickerPanel(choices: List<RefChoice>, onPick: (RefChoice) -> Unit
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .heightIn(max = 220.dp)
-            .glass(RoundedCornerShape(24.dp), surface = Surface.Overlay, style = LocalDusk.current.chat)
+            .glass(RoundedCornerShape(24.dp), surface = Surface.Overlay, style = LocalOpenBot.current.chat)
             .padding(vertical = 6.dp)
             .testTag("ref.picker"),
     ) {
@@ -1364,7 +1364,7 @@ private fun MentionChips(bots: List<Bot>, everyone: Boolean, onEveryone: () -> U
     ) {
         if (everyone) item(key = "@everyone") {
             Row(
-                Modifier.clip(CircleShape).glass(CircleShape, style = LocalDusk.current.chat).clickable(role = Role.Button) { haptic(Haptic.TAP); onEveryone() }
+                Modifier.clip(CircleShape).glass(CircleShape, style = LocalOpenBot.current.chat).clickable(role = Role.Button) { haptic(Haptic.TAP); onEveryone() }
                     .padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp).testTag("mention.everyone"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1375,7 +1375,7 @@ private fun MentionChips(bots: List<Bot>, everyone: Boolean, onEveryone: () -> U
         }
         items(bots, key = { it.id }) { bot ->
             Row(
-                Modifier.clip(CircleShape).glass(CircleShape, style = LocalDusk.current.chat).clickable(role = Role.Button) { haptic(Haptic.TAP); onPick(bot) }
+                Modifier.clip(CircleShape).glass(CircleShape, style = LocalOpenBot.current.chat).clickable(role = Role.Button) { haptic(Haptic.TAP); onPick(bot) }
                     .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp).testTag("mention.${bot.name}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

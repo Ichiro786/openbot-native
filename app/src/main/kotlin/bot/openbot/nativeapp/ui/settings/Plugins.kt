@@ -90,7 +90,7 @@ import bot.openbot.nativeapp.protocol.ConnectorConnectOutcome
 import bot.openbot.nativeapp.protocol.composioConnectAppStatus
 import bot.openbot.nativeapp.protocol.connectEmail
 import bot.openbot.nativeapp.protocol.connectComposioApp
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.protocol.ConnectedAppsAnswer
 import bot.openbot.nativeapp.protocol.ConnectorAccount
@@ -332,7 +332,7 @@ fun PluginsScreen(
     if (ws.isOpenBot) return OpenBotAppPage(ws, "Apps & plugins", onBack) { OpenBotPlugins(it, openApp, openMcp, openTemplates) }
     var reload by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<PluginLoad<MarketplaceSnapshot>>(PluginLoad.Loading) }
-    val reducedMotion = LocalDusk.current.reducedMotion
+    val reducedMotion = LocalOpenBot.current.reducedMotion
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf("all") }
 

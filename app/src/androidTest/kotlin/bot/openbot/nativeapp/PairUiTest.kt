@@ -23,7 +23,7 @@ import bot.openbot.nativeapp.ui.home.ChatEntry
 import bot.openbot.nativeapp.ui.home.PinnedRow
 import bot.openbot.nativeapp.ui.pair.CodeScreen
 import bot.openbot.nativeapp.ui.pair.PairLanding
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import kotlinx.serialization.json.JsonObject
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +37,7 @@ class PairUiTest {
         lateinit var model: AppModel
         rule.runOnUiThread { model = ViewModelProvider(rule.activity)[AppModel::class.java] }
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
                     Box(Modifier.width(320.dp)) {
                         PairLanding(model, {}, {}, null, {})
@@ -55,7 +55,7 @@ class PairUiTest {
     @Test fun manualAcceptsOnlyFullLink() {
         lateinit var model: AppModel
         rule.runOnUiThread { model = ViewModelProvider(rule.activity)[AppModel::class.java] }
-        rule.setContent { DuskTheme(Appearance()) { CodeScreen(model, {}, {}, {}) } }
+        rule.setContent { OpenBotTheme(Appearance()) { CodeScreen(model, {}, {}, {}) } }
         val field = rule.onNodeWithTag("pair.link")
         field.performTextInput("ABCDEFGHIJKL")
         rule.onNodeWithTag("pair.submit").performClick()
@@ -68,7 +68,7 @@ class PairUiTest {
     @Test fun pasteReadsCurrentClipboardUri() {
         lateinit var model: AppModel
         rule.runOnUiThread { model = ViewModelProvider(rule.activity)[AppModel::class.java] }
-        rule.setContent { DuskTheme(Appearance()) { PairLanding(model, {}, {}, null, {}) } }
+        rule.setContent { OpenBotTheme(Appearance()) { PairLanding(model, {}, {}, null, {}) } }
         rule.runOnIdle {
             rule.activity.getSystemService(android.content.ClipboardManager::class.java)!!
                 .setPrimaryClip(android.content.ClipData.newRawUri("link", android.net.Uri.parse(link)))
@@ -85,7 +85,7 @@ class PairUiTest {
         var taps = 0
         var holds = 0
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 PinnedRow(pinned.value, wide = true) { item, layer, _, _ ->
                     Box(layer.size(228.dp, 188.dp).testTag(item.key).combinedClickable(
                         onClick = { taps++ }, onLongClick = { holds++ }))

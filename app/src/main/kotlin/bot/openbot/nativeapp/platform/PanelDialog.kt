@@ -18,7 +18,7 @@ import bot.openbot.nativeapp.R
 import bot.openbot.nativeapp.data.Appearance
 import bot.openbot.nativeapp.ui.avatar.PlushFace
 import bot.openbot.nativeapp.ui.avatar.PlushMascot
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import io.github.ichiro786.openbotnative.data.openbot.Panel
 import io.github.ichiro786.openbotnative.data.openbot.Tile
 import java.text.DateFormat
@@ -60,7 +60,7 @@ class WidgetConfig : ComponentActivity() {
             return
         }
         setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 Picker(R.string.platform_custom, { finish() }) {
                     LazyColumn {
                         items(Panel.entries - Panel.NEW) { panel ->

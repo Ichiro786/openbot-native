@@ -31,7 +31,7 @@ class Parity120Test {
         fun link(v: Int): String {
             val json = """{"v":$v,"workspace":{"name":"Studio","kind":"server"},"grant":{"id":"g","secret":"s","expiresAt":9999999999999},"via":[{"kind":"https","url":"https://example.com"}]}"""
             val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray())
-            return "duskbot://pair?m=$encoded"
+            return "openbot-native://pair?m=$encoded"
         }
         assertTrue(pairingLinkIsNewer(link(MOBILE_LINK_VERSION + 1)))
         assertFalse(pairingLinkIsNewer(link(MOBILE_LINK_VERSION)))

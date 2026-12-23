@@ -14,7 +14,7 @@ import bot.openbot.nativeapp.data.Appearance
 import bot.openbot.nativeapp.ui.editors.AgentForm
 import bot.openbot.nativeapp.ui.editors.newAgent
 import bot.openbot.nativeapp.ui.profile.NotifyRuleChoices
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -24,7 +24,7 @@ class Rc11LayoutTest {
 
     @Test fun mentionLabelFitsWithoutClippingAt320dp() {
         rule.setContent {
-            DuskTheme(Appearance()) { Box(Modifier.width(320.dp)) { NotifyRuleChoices("layout-test") } }
+            OpenBotTheme(Appearance()) { Box(Modifier.width(320.dp)) { NotifyRuleChoices("layout-test") } }
         }
         rule.onNodeWithTag("notify.Mentions").assertHeightIsAtLeast(48.dp)
         val layouts = mutableListOf<TextLayoutResult>()
@@ -37,7 +37,7 @@ class Rc11LayoutTest {
     @Test fun offlineBotDraftIsEditableButCannotSubmit() {
         val form = AgentForm()
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                     newAgent(form, null, emptyList())
                 }

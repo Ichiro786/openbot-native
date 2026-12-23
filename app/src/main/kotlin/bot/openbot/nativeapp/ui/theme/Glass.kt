@@ -183,7 +183,7 @@ fun glassSpec(style: Preset, surface: Surface, scheme: ColorScheme, dark: Boolea
  */
 @Composable
 fun Modifier.glass(shape: Shape, elevated: Boolean = true, surface: Surface = Surface.Floating, style: Preset? = null): Modifier {
-    val tokens = LocalDusk.current
+    val tokens = LocalOpenBot.current
     val budget = LocalGlassBudget.current
     val haze = LocalHaze.current.takeUnless { budget.lowTier }
     val live = LocalLiveBackdrop.current

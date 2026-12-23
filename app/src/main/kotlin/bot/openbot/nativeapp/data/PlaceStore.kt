@@ -44,7 +44,7 @@ class SealedPlaceStore(context: Context, placeId: String, pairing: ByteArray? = 
 
     // Parsing and writing out the kept workspace are the biggest single pieces of work at a cold start: off the main thread.
     override suspend fun snapshot(): Snapshot? = read("snapshot.bin")?.let { text ->
-        withContext(Dispatchers.Default) { traced("dusk.snapshot.parse") { runCatching { Snapshot.from(WireJson.parseToJsonElement(text).jsonObject) }.getOrNull() } }
+        withContext(Dispatchers.Default) { traced("theme.snapshot.parse") { runCatching { Snapshot.from(WireJson.parseToJsonElement(text).jsonObject) }.getOrNull() } }
     }
 
     override suspend fun saveSnapshot(snapshot: Snapshot) = write("snapshot.bin", withContext(Dispatchers.Default) { snapshot.toJson().toString() })
@@ -159,6 +159,6 @@ class SealedPlaceStore(context: Context, placeId: String, pairing: ByteArray? = 
     private companion object {
         // Separate instances can overlap while switching or forgetting a place.
         val lock = Mutex()
-        const val ALIAS = "dusk.places.v1"
+        const val ALIAS = "theme.places.v1"
     }
 }

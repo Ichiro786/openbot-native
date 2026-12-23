@@ -108,13 +108,13 @@ private class FakeCloud {
         when {
             providerPaused.get() -> out.answer(503, "Sandbox offline: it is paused, and only a sandbox that paused itself for being idle wakes on a visit.", "Content-Type" to "text/plain")
             x.headers["authorization"] != "Bearer test-token" -> out.answer(401, "{\"error\":\"unauthorized\"}", json)
-            !awake.get() && x.method == "POST" && x.headers["x-dusk-background"] != "1" -> {
+            !awake.get() && x.method == "POST" && x.headers["x-OpenBot-background"] != "1" -> {
                 wakes.incrementAndGet()
                 Thread.sleep(1_200)
                 awake.set(true)
                 out.answer(200, "{\"ok\":true}", json)
             }
-            !awake.get() -> out.answer(503, "This dusk bot is asleep. It wakes when someone uses it.", "X-Dusk-Cloud-Power" to "asleep", "Retry-After" to "5", "Content-Type" to "text/plain")
+            !awake.get() -> out.answer(503, "This OpenBot is asleep. It wakes when someone uses it.", "X-OpenBot-Cloud-Power" to "asleep", "Retry-After" to "5", "Content-Type" to "text/plain")
             x.path == "/api/bots" -> out.answer(200, "{\"bots\":[{\"id\":\"b\",\"name\":\"Nova\",\"threadId\":\"t\",\"messages\":[]}],\"groups\":[],\"sections\":[],\"cursor\":\"1\",\"computerControl\":{\"b\":{\"held\":true}}}", json)
             x.path == "/api/mobile/push" && x.method == "DELETE" -> {
                 pushDeleted.set(true)
@@ -199,7 +199,7 @@ private class FakeInstaBox(private val cloud: FakeCloud, private val bootMs: Lon
                 if (word == "suspended") { word = "resuming"; readyAt = System.currentTimeMillis() + bootMs }
                 202 to "{\"operation\":{\"id\":\"op_1\"}}"
             }
-            method == "GET" && path == "/v1/machines/$MACHINE" -> 200 to "{\"id\":\"$MACHINE\",\"name\":\"dusk\",\"state\":\"$word\",\"runtime\":{\"ready\":${word == "running"}}}"
+            method == "GET" && path == "/v1/machines/$MACHINE" -> 200 to "{\"id\":\"$MACHINE\",\"name\":\"OpenBot\",\"state\":\"$word\",\"runtime\":{\"ready\":${word == "running"}}}"
             else -> 404 to "{\"error\":{\"code\":\"not_found\"}}"
         }
         val bytes = body.toByteArray()
@@ -252,7 +252,7 @@ class WorkspaceWakeTest {
     private fun workspace(store: PlaceStore, foreground: Boolean, wakeOnOpen: AtomicBoolean = AtomicBoolean(true), account: CloudAccount? = null, saved: SavedPlace = place()) =
         Workspace(scope, saved, store, wakeOnOpen = { wakeOnOpen.get() }, foreground = { foreground }, account = account, instabox = InstaBoxClient(instabox.origin)) {}
 
-    private fun linked() = place().copy(instabox = InstaBoxLink(FakeInstaBox.KEY, FakeInstaBox.MACHINE, "dusk"))
+    private fun linked() = place().copy(instabox = InstaBoxLink(FakeInstaBox.KEY, FakeInstaBox.MACHINE, "OpenBot"))
 
     /** The account service's wake: it resumes the machine the provider paused, as the control plane does. */
     private class FakeAccount(private val cloud: FakeCloud, private val asleep: Boolean = false) : CloudAccount {
@@ -445,7 +445,7 @@ class WorkspaceWakeTest {
         delay(1_500)
         assertEquals("a key only its owner can fix is not tried again", asked, instabox.calls.size)
         instabox.refuse = null
-        ws.relink(InstaBoxLink(FakeInstaBox.KEY, FakeInstaBox.MACHINE, "dusk"))
+        ws.relink(InstaBoxLink(FakeInstaBox.KEY, FakeInstaBox.MACHINE, "OpenBot"))
         ws.until("online") { it.link is Link.Online }
         ws.stop()
     }

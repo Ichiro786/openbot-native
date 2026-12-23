@@ -100,7 +100,7 @@ import bot.openbot.nativeapp.protocol.Reaction
 import bot.openbot.nativeapp.ui.common.Haptic
 import bot.openbot.nativeapp.ui.common.GlassTopBar
 import bot.openbot.nativeapp.ui.common.rememberHaptic
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.LocalHaze
 import bot.openbot.nativeapp.ui.theme.glass
 import dev.chrisbanes.haze.HazeStyle
@@ -150,24 +150,24 @@ fun MessageMenu(
     onDismiss: () -> Unit,
     bubble: @Composable () -> Unit,
 ) {
-    val dusk = LocalDusk.current
+    val theme = LocalOpenBot.current
     val haze = LocalHaze.current
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val progress = remember { Animatable(if (dusk.reducedMotion) 1f else 0f) }
+    val progress = remember { Animatable(if (theme.reducedMotion) 1f else 0f) }
     var closing by remember { mutableStateOf(false) }
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val backdrop = LocalBackdrop.current
-    LaunchedEffect(dusk.reducedMotion) {
-        if (dusk.reducedMotion) progress.snapTo(1f) else progress.animateTo(1f, spring(Motion.SpatialDamping, Motion.SpatialStiffness))
+    LaunchedEffect(theme.reducedMotion) {
+        if (theme.reducedMotion) progress.snapTo(1f) else progress.animateTo(1f, spring(Motion.SpatialDamping, Motion.SpatialStiffness))
     }
-    if (!dusk.reducedMotion) backdrop.Follow(progress.asState())
+    if (!theme.reducedMotion) backdrop.Follow(progress.asState())
     fun close(then: () -> Unit = {}) {
         if (closing) return
         closing = true
         scope.launch {
-            if (!dusk.reducedMotion) progress.animateTo(0f, spring(dampingRatio = 1f, stiffness = 900f))
+            if (!theme.reducedMotion) progress.animateTo(0f, spring(dampingRatio = 1f, stiffness = 900f))
             onDismiss()
             then()
         }
@@ -193,7 +193,7 @@ fun MessageMenu(
                 .graphicsLayer { alpha = fade() }
                 .let { m ->
                     if (haze != null) m.hazeEffect(state = haze, style = HazeStyle(
-                        backgroundColor = Color.Black, tints = listOf(HazeTint(Color.Black.copy(alpha = if (dusk.dark) 0.42f else 0.18f))),
+                        backgroundColor = Color.Black, tints = listOf(HazeTint(Color.Black.copy(alpha = if (theme.dark) 0.42f else 0.18f))),
                         blurRadius = 18.dp, noiseFactor = 0f, fallbackTint = HazeTint(Color.Black.copy(alpha = 0.55f)),
                     ), block = LowResolution) else m.background(Color.Black.copy(alpha = 0.55f))
                 }
@@ -261,9 +261,9 @@ fun MessageMenu(
 @Composable
 private fun ReactionBar(mine: Set<String>, modifier: Modifier, more: () -> Unit, onPick: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     Row(
-        modifier.glass(CircleShape, surface = Surface.Overlay, style = LocalDusk.current.chat).padding(horizontal = 6.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()).testTag("menu.reactions"),
+        modifier.glass(CircleShape, surface = Surface.Overlay, style = LocalOpenBot.current.chat).padding(horizontal = 6.dp, vertical = 4.dp).horizontalScroll(rememberScrollState()).testTag("menu.reactions"),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Reaction.ALL.forEachIndexed { index, emoji ->
@@ -293,7 +293,7 @@ private fun ReactionBar(mine: Set<String>, modifier: Modifier, more: () -> Unit,
 private fun ActionCard(groups: List<List<MenuItem>>, appear: () -> Float, modifier: Modifier, onPick: (MenuItem) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        modifier.width(252.dp).glass(RoundedCornerShape(26.dp), surface = Surface.Overlay, style = LocalDusk.current.chat).verticalScroll(rememberScrollState()).padding(vertical = 6.dp).testTag("menu.actions"),
+        modifier.width(252.dp).glass(RoundedCornerShape(26.dp), surface = Surface.Overlay, style = LocalOpenBot.current.chat).verticalScroll(rememberScrollState()).padding(vertical = 6.dp).testTag("menu.actions"),
     ) {
         groups.filter { it.isNotEmpty() }.forEachIndexed { g, group ->
             if (g > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 14.dp), color = scheme.onSurface.copy(alpha = 0.08f))
@@ -331,7 +331,7 @@ fun ReactionChips(
 ) {
     if (tally.isEmpty()) return
     val scheme = MaterialTheme.colorScheme
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     FlowRow(
         Modifier
             .offset(y = (-6).dp)
@@ -430,7 +430,7 @@ fun SwipeToReply(enabled: Boolean, mine: Boolean, onReply: () -> Unit, timestamp
     val threshold = with(density) { (if (mine) REPLY_OUT else REPLY_IN).dp.toPx() }
     val max = with(density) { REPLY_MAX.dp.toPx() }
     val edge = with(density) { BACK_EDGE.dp.toPx() }
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val shift = remember { Animatable(0f) }
     val reply by rememberUpdatedState(onReply)
     var pulled by remember { mutableFloatStateOf(0f) }
@@ -498,7 +498,7 @@ fun SelectTextPage(text: String, onClose: () -> Unit) {
 fun PinnedBar(text: String, onOpen: () -> Unit, onUnpin: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).glass(RoundedCornerShape(22.dp), style = LocalDusk.current.chat)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).glass(RoundedCornerShape(22.dp), style = LocalOpenBot.current.chat)
             .clickable(role = Role.Button, onClickLabel = "Go to the pinned message", onClick = onOpen)
             .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
             .testTag("chat.pinned"),

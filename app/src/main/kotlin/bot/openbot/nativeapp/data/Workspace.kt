@@ -278,7 +278,7 @@ fun reconcileTranscript(
     )
 }
 
-/** The signed-in dusk account, when it owns this place's Cloud: it can start the machine from the control plane. */
+/** The signed-in OpenBot account, when it owns this place's Cloud: it can start the machine from the control plane. */
 interface CloudAccount {
     /** Whether this place is a Cloud the account owns; cheap, from what the account last said. */
     fun owns(): Boolean
@@ -434,7 +434,7 @@ class Workspace(
     }
     @Volatile private var configOf: Pair<WorkspaceClient, bot.openbot.nativeapp.protocol.WorkspaceConfig>? = null
 
-    /** Whether this place is a dusk Cloud home: asked once per connection, not on every chat open. */
+    /** Whether this place is a OpenBot Cloud home: asked once per connection, not on every chat open. */
     suspend fun cloudHome(): Boolean = config().cloudHome
 
     /** The workspace's AI instances, shared by chats opened within [maxAgeMs] on the same connection. */
@@ -461,7 +461,7 @@ class Workspace(
 
     /**
      * The app came to the front, or the phone's network came back or changed: try at once, drop a live stream that may be
-     * bound to the old network, and wake a sleeping Cloud only when the person lets opening dusk bot wake it. Nothing here
+     * bound to the old network, and wake a sleeping Cloud only when the person lets opening OpenBot wake it. Nothing here
      * keeps a Cloud awake: a Cloud that falls asleep while the app stays open sleeps until the next of these.
      */
     fun nudge(networkChanged: Boolean) {
@@ -506,7 +506,7 @@ class Workspace(
     /** Shows the conversations kept from last time and queues again what was never sent, before the first connection. */
     private suspend fun restore() {
         val store = store ?: return
-        val span = AsyncTrace("dusk.restore").apply { begin() }
+        val span = AsyncTrace("theme.restore").apply { begin() }
         try { writing.withLock { restoreFrom(store) } } finally { span.end() }
     }
 
@@ -615,9 +615,9 @@ class Workspace(
     }
 
     /**
-     * The workspace runs on its owner's own InstaBox machine, which InstaBox pauses when idle; nothing reaches dusk bot on a
+     * The workspace runs on its owner's own InstaBox machine, which InstaBox pauses when idle; nothing reaches OpenBot on a
      * paused machine, and its address does not wake it. InstaBox says whether it sleeps; a sleeping one is shown asleep until
-     * someone wants it, then resumed through InstaBox's API with the owner's key and opened once dusk bot answers again.
+     * someone wants it, then resumed through InstaBox's API with the owner's key and opened once OpenBot answers again.
      */
     private suspend fun viaInstaBox(link: InstaBoxLink, connector: Connector, extra: List<Route>, first: Exception): Connected? {
         machineRefused?.let { throw InstaBoxError(0, "not_asked", it) }
@@ -742,7 +742,7 @@ class Workspace(
         _liveArtifacts.value = emptyMap()
     }
 
-    private fun adopt(connected: Connected) = traced("dusk.adopt") { adoptNow(connected) }
+    private fun adopt(connected: Connected) = traced("theme.adopt") { adoptNow(connected) }
 
     private fun adoptNow(connected: Connected) {
         client?.transport?.close()

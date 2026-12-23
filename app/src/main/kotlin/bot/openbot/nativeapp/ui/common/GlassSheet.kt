@@ -42,7 +42,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.unit.dp
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.glass
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -56,7 +56,7 @@ class SheetScope(val close: (then: () -> Unit) -> Unit)
  */
 @Composable
 fun GlassSheet(onDismiss: () -> Unit, tag: String = "sheet", content: @Composable ColumnScope.(SheetScope) -> Unit) {
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val scope = rememberCoroutineScope()
     val shown = remember { Animatable(if (still) 1f else 0f) }
     var height by remember { mutableIntStateOf(1) }

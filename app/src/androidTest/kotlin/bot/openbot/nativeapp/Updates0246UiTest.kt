@@ -19,7 +19,7 @@ import bot.openbot.nativeapp.ui.chat.ArtifactLiveRow
 import bot.openbot.nativeapp.ui.chat.BubbleBody
 import bot.openbot.nativeapp.ui.chat.DocumentCardView
 import bot.openbot.nativeapp.ui.chat.FailedReplyCardView
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -41,7 +41,7 @@ class Updates0246UiTest {
             kind = "doc",
             format = "pm",
             version = 2,
-            url = "https://artifacts.dusk.bot/a0123456789abcdefghijk",
+            url = "https://artifacts.OpenBot/a0123456789abcdefghijk",
             change = "updated",
             note = "Added Android milestones",
             lines = listOf("Release Roadmap", "Phase 1", "Ship v1.1.0 to testers"),
@@ -59,7 +59,7 @@ class Updates0246UiTest {
             note = null,
         )
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 Column {
                     ArtifactLiveRow(draft, messages = null)
                     ArtifactCardView(
@@ -78,7 +78,7 @@ class Updates0246UiTest {
         rule.onNodeWithTag("card.artifact.open").performClick()
         rule.onNodeWithTag("card.artifact.mention").performClick()
         rule.waitForIdle()
-        assertEquals(listOf("https://artifacts.dusk.bot/a0123456789abcdefghijk" to "Release Roadmap"), opened)
+        assertEquals(listOf("https://artifacts.OpenBot/a0123456789abcdefghijk" to "Release Roadmap"), opened)
         assertEquals(1, mentioned.size)
         assertEquals("artifact", mentioned[0].kind)
     }
@@ -115,7 +115,7 @@ class Updates0246UiTest {
         )
         val ref = MessageRef(kind = "artifact", id = "a1", label = "Release Roadmap")
         rule.setContent {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 Column {
                     DocumentCardView(
                         card = doc,

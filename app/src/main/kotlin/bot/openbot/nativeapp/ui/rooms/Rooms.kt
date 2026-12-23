@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 private enum class Mode(val label: String, val detail: String, val icon: ImageVector, val tag: String) {
-    Auto("dusk picks", "Each message goes to the member best placed to answer it", Icons.Rounded.AutoAwesome, "mode.auto"),
+    Auto("OpenBot picks", "Each message goes to the member best placed to answer it", Icons.Rounded.AutoAwesome, "mode.auto"),
     Everyone("Everyone answers", "Every member replies, side by side", Icons.Rounded.Groups, "mode.everyone"),
     Mentions("Only who you @mention", "Members stay quiet until a message names them", Icons.Rounded.AlternateEmail, "mode.mentions"),
     Lead("One lead", "One member answers and hands parts to the others", Icons.Rounded.Star, "mode.lead");

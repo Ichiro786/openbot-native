@@ -127,7 +127,7 @@ import io.github.ichiro786.openbotnative.data.openbot.text
 import bot.openbot.nativeapp.ui.common.Haptic
 import bot.openbot.nativeapp.ui.common.LoadingIndicator
 import bot.openbot.nativeapp.ui.common.rememberHaptic
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.glass
 import bot.openbot.nativeapp.ui.theme.motion
 import kotlinx.coroutines.CancellationException
@@ -189,7 +189,7 @@ private sealed interface ModelsLoad {
 }
 
 /**
- * Hermes-inspired model picker sheet backed strictly by installed/authenticated DuskBot providers
+ * Hermes-inspired model picker sheet backed strictly by installed/authenticated OpenBot providers
  * and real provider/model capabilities (effort levels and Antigravity/ACP model variants).
  */
 @Composable
@@ -211,7 +211,7 @@ fun ModelSheet(
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
-    val dark = LocalDusk.current.dark
+    val dark = LocalOpenBot.current.dark
 
     var reload by remember { mutableIntStateOf(0) }
     var load by remember { mutableStateOf<ModelsLoad>(ModelsLoad.Loading) }
@@ -875,7 +875,7 @@ private fun ReasoningSliderCard(
     val scheme = MaterialTheme.colorScheme
     val m = motion
     val view = LocalView.current
-    val hapticsOn = LocalDusk.current.haptics
+    val hapticsOn = LocalOpenBot.current.haptics
     val scope = rememberCoroutineScope()
     val maxIndex = (levels.lastIndex).coerceAtLeast(1)
     val initialIndex = remember(levels, selectedEffort) {
@@ -1447,7 +1447,7 @@ internal fun OpenBotModelSheet(session: IntegrationSession?, revision: Long, id:
                                 }
                             }
 
-                            SearchField(search, { search = it }, LocalDusk.current.dark, Modifier.padding(horizontal = 16.dp))
+                            SearchField(search, { search = it }, LocalOpenBot.current.dark, Modifier.padding(horizontal = 16.dp))
                         }
                     }
 

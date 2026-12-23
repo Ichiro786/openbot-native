@@ -140,7 +140,7 @@ data class RemoteMcpApp(
     }
 }
 
-/** Hosted MCP apps matching `duskbot/src/lib/hosted-mcp-apps.ts`. */
+/** Hosted MCP apps matching `openbot/src/lib/hosted-mcp-apps.ts`. */
 data class HostedMcpApp(val id: String, val label: String, val url: String, val description: String, val category: String = "finance", val domain: String? = null) {
     companion object {
         val ALL = listOf(
@@ -596,7 +596,7 @@ sealed interface ConnectorConnectOutcome {
 fun isNoAppsServiceError(error: Throwable): Boolean {
     if (error !is HttpError || error.status != 409) return false
     val msg = (error.answer as? JsonObject)?.str("error").orEmpty()
-    return msg.contains("from the dusk bot app on this computer", ignoreCase = true) ||
+    return msg.contains("from the OpenBot app on this computer", ignoreCase = true) ||
         msg.contains("signs in to your own Composio", ignoreCase = true)
 }
 
@@ -610,7 +610,7 @@ suspend fun WorkspaceClient.composioConnectAppStart(slug: String): ComposioConne
     ComposioConnectAppResult.from(request("POST", "/api/connectors/composio-connect/apps/${encSeg(slug)}", JsonObject(emptyMap()), timeoutMs = 35_000) as? JsonObject ?: JsonObject(emptyMap()))
 
 /**
- * Unified phone-initiated Composio connection flow matching DuskBot v0.2.44:
+ * Unified phone-initiated Composio connection flow matching OpenBot v0.2.44:
  * 1. If the workspace has a Composio project key or managed Cloud broker, uses `POST /api/connectors/:slug/authorize`.
  * 2. Otherwise (or on HTTP 409 `NO_APPS_SERVICE`), uses the Composio Connect MCP bridge (`/api/connectors/composio-connect`
  *    -> `/api/mcp/servers` -> `/api/mcp/servers/:name/sign-in` -> `/api/connectors/composio-connect/apps/:slug`).
@@ -634,7 +634,7 @@ suspend fun WorkspaceClient.connectComposioApp(
         composioConnectStatus()
     } catch (e: HttpError) {
         if (e.status == 404 || e.status == 403) {
-            return ConnectorConnectOutcome.HostOnly("Connect this app from the dusk bot app on this computer, under Apps.")
+            return ConnectorConnectOutcome.HostOnly("Connect this app from the OpenBot app on this computer, under Apps.")
         }
         throw e
     }
@@ -669,8 +669,8 @@ suspend fun WorkspaceClient.continueComposioApp(slug: String, serverName: String
 }
 
 /**
- * Fetches a 96x96 PNG app or site icon proxied & cached by the DuskBot server (`GET /api/site-icon?app=...` or `?domain=...`).
- * Works transparently over direct HTTP and the Dusk Relay. Returns null on 404 or non-200.
+ * Fetches a 96x96 PNG app or site icon proxied & cached by the OpenBot server (`GET /api/site-icon?app=...` or `?domain=...`).
+ * Works transparently over direct HTTP and the OpenBot Relay. Returns null on 404 or non-200.
  */
 suspend fun WorkspaceClient.siteIconBytes(appSlug: String? = null, domain: String? = null): ByteArray? = withContext(Dispatchers.IO) {
     val query = when {

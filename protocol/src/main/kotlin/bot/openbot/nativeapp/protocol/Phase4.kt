@@ -14,7 +14,7 @@ import java.math.BigInteger
 // --- 1. Sealed Fields (HPKE P-256 / HKDF-SHA256 / AES-256-GCM matching server/sealed-fields.ts) ---
 
 object SealedFields {
-    private const val SEALED_VALUE_INFO = "dusk bot sealed value v1"
+    private const val SEALED_VALUE_INFO = "OpenBot sealed value v1"
     private const val SEALED_VALUE_LABEL = "openmausbot-sealed-value-v1"
     private val curveSpec = ECNamedCurveTable.getParameterSpec("secp256r1")
     private val domain = ECDomainParameters(curveSpec.curve, curveSpec.g, curveSpec.n, curveSpec.h)

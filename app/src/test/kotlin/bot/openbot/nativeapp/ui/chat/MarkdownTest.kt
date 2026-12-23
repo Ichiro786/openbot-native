@@ -67,11 +67,11 @@ class MarkdownTest {
 
     @Test
     fun spansHandleEmphasisCodeAndLinks() {
-        val spans = Markdown.spans("**bold** and _it_ with `code` see [docs](https://dusk.bot) or https://example.com/x.")
+        val spans = Markdown.spans("**bold** and _it_ with `code` see [docs](https://OpenBot) or https://example.com/x.")
         assertEquals(Span.Text("bold", bold = true), spans[0])
         assertEquals(Span.Text("it", italic = true), spans[2])
         assertEquals(Span.Code("code"), spans[4])
-        assertEquals(Span.Link("docs", "https://dusk.bot"), spans[6])
+        assertEquals(Span.Link("docs", "https://OpenBot"), spans[6])
         assertEquals(Span.Link("https://example.com/x", "https://example.com/x"), spans[8])
         assertEquals(Span.Text("."), spans[9])
     }

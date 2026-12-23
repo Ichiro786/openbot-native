@@ -17,7 +17,7 @@ import java.net.URLDecoder
 
 const val MOBILE_LINK_VERSION = 2
 const val MOBILE_LOOKUP_SALT = "omb-mobile-v1"
-const val DEFAULT_MOBILE_RELAY = "https://link.dusk.bot"
+const val DEFAULT_MOBILE_RELAY = "https://link.openbot.run"
 
 val WireJson = Json { classDiscriminator = "kind"; ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = false; isLenient = true }
 
@@ -76,18 +76,18 @@ object Links {
     fun isStoreLink(input: String): Boolean {
         val value = input.trim()
         return Regex("^https://(apps\\.apple\\.com|play\\.google\\.com)/", RegexOption.IGNORE_CASE).containsMatchIn(value) ||
-            Regex("^https://dusk\\.bot/download/?$", RegexOption.IGNORE_CASE).matches(value)
+            Regex("^https://OpenBot\\.bot/download/?$", RegexOption.IGNORE_CASE).matches(value)
     }
 
-    /** `https://dusk.bot/m/...` as the `duskbot://` link it stands for. */
+    /** `https://github.com/Ichiro786/openbot-native...` as the `openbot-native://` link it stands for. */
     fun appLinkFromUniversal(link: String): String? {
         val url = runCatching { URI(link.trim()) }.getOrNull() ?: return null
-        if (url.scheme != "https" || url.host != "dusk.bot" || url.port != -1 || url.userInfo != null) return null
+        if (url.scheme != "https" || url.host != "OpenBot" || url.port != -1 || url.userInfo != null) return null
         val fragment = url.rawFragment.orEmpty()
         return when {
-            url.path == "/m/open" -> "duskbot://open" + (url.rawQuery ?: fragment).let { if (it.isEmpty()) "" else "?$it" }
-            url.path == "/m/pair" && fragment.isNotEmpty() && url.rawQuery == null -> "duskbot://pair?$fragment"
-            url.path == "/m/signin" && url.rawQuery == null -> "duskbot://signin" + if (fragment.isEmpty()) "" else "?$fragment"
+            url.path == "/m/open" -> "openbot-native://open" + (url.rawQuery ?: fragment).let { if (it.isEmpty()) "" else "?$it" }
+            url.path == "/m/pair" && fragment.isNotEmpty() && url.rawQuery == null -> "openbot-native://pair?$fragment"
+            url.path == "/m/signin" && url.rawQuery == null -> "openbot-native://signin" + if (fragment.isEmpty()) "" else "?$fragment"
             else -> null
         }
     }
@@ -101,7 +101,7 @@ object Links {
 
     fun parseMobileLink(link: String): LinkPayload? {
         val url = runCatching { URI(link.trim()) }.getOrNull() ?: return null
-        if (url.scheme != "duskbot") return null
+        if (url.scheme != "openbot") return null
         val target = url.host ?: url.schemeSpecificPart.substringBefore('?').trimStart('/')
         if (target != "pair") return null
         val encoded = query(url.rawQuery ?: url.rawSchemeSpecificPart.substringAfter('?', ""))["m"] ?: return null
@@ -111,7 +111,7 @@ object Links {
 
     fun mobileLinkVersionOf(link: String): Int? {
         val url = runCatching { URI(link.trim()) }.getOrNull() ?: return null
-        if (url.scheme != "duskbot") return null
+        if (url.scheme != "openbot") return null
         val target = url.host ?: url.schemeSpecificPart.substringBefore('?').trimStart('/')
         if (target != "pair") return null
         val encoded = query(url.rawQuery ?: url.rawSchemeSpecificPart.substringAfter('?', ""))["m"] ?: return null
@@ -205,7 +205,7 @@ object Links {
     }
 
     /** What a scanned QR or typed text is (src/mobile/connection/pair.ts readScanned and parseTypedPairing). */
-    /** `duskbot://signin?c=...&email=...&s=...` (shared/mobile-link.ts parseSignInLink). */
+    /** `openbot-native://signin?c=...&email=...&s=...` (shared/mobile-link.ts parseSignInLink). */
     fun signIn(link: String): Scanned.SignIn {
         val query = link.substringAfter('?', "").split('&').mapNotNull {
             val i = it.indexOf('=')
@@ -241,8 +241,8 @@ object Links {
             return bot.openbot.nativeapp.protocol.openbot.parseMobileConnect(input.trim())?.let(Scanned::OpenBot)
         if (isStoreLink(input)) return Scanned.Store
         val value = appLinkFromUniversal(input) ?: input.trim()
-        if (value.startsWith("duskbot://signin")) return signIn(value)
-        if (value.startsWith("duskbot:")) return if (pairingLinkIsNewer(value)) Scanned.NewerApp else parseMobileLink(value)?.let(Scanned::Pair)
+        if (value.startsWith("openbot-native://signin")) return signIn(value)
+        if (value.startsWith("openbot:")) return if (pairingLinkIsNewer(value)) Scanned.NewerApp else parseMobileLink(value)?.let(Scanned::Pair)
         serverPairQr(value)?.let { return it }
         code(value)?.let { return Scanned.Code(it) }
         val host = value.takeWhile { !it.isWhitespace() }
@@ -269,11 +269,11 @@ object Links {
         return runCatching { parsePayload(WireJson.parseToJsonElement(String(plain)).jsonObject) }.getOrNull()
     }
 
-    /** `duskbot://open?...` notification and view targets. */
+    /** `openbot-native://open?...` notification and view targets. */
     fun parseOpenLink(link: String): Map<String, String>? {
         val value = appLinkFromUniversal(link) ?: link.trim()
         val url = runCatching { URI(value) }.getOrNull() ?: return null
-        if (url.scheme != "duskbot" || (url.host ?: "") != "open") return null
+        if (url.scheme != "openbot" || (url.host ?: "") != "open") return null
         val params = runCatching { url.uniqueQuery() }.getOrNull() ?: return null
         if ("env" in params && !linkId.matches(params.getValue("env"))) return null
         return params.filter { (key, v) -> key in setOf("env", "bot", "group", "thread", "message", "view") && linkId.matches(v) }

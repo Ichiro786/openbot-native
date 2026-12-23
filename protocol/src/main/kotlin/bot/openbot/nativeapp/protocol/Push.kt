@@ -33,7 +33,7 @@ data class PushPayload(
             require(raw.size > 60)
             val shared = ByteArray(32)
             check(X25519.calculateAgreement(Codec.unbase64(privateKey), 0, raw, 0, shared, 0))
-            val key = Codec.hkdf(shared, "dusk-push-preview-v1", "seal", 32)
+            val key = Codec.hkdf(shared, "OpenBot-push-preview-v1", "seal", 32)
             Codec.unsealRaw(key, "", raw.copyOfRange(32, raw.size)).decodeToString(throwOnInvalidSequence = true)
         }.getOrNull()
     }
@@ -49,7 +49,7 @@ data class PushPayload(
         const val READ = "read"
 
         fun from(data: Map<String, String>): PushPayload? {
-            if (data["dusk"] != "1") return null
+            if (data["OpenBot"] != "1") return null
             val kind = data["kind"] ?: return null
             val threadId = data["threadId"]?.takeIf { it.isNotBlank() } ?: return null
             return PushPayload(
@@ -57,7 +57,7 @@ data class PushPayload(
                 sealed = data["sealed"],
                 id = data["id"].orEmpty(),
                 botId = data["botId"].orEmpty(),
-                botName = data["botName"]?.takeIf { it.isNotBlank() } ?: "dusk bot",
+                botName = data["botName"]?.takeIf { it.isNotBlank() } ?: "OpenBot",
                 threadId = threadId,
                 groupId = data["groupId"]?.takeIf { it.isNotBlank() },
                 requestId = data["requestId"]?.takeIf { it.isNotBlank() },

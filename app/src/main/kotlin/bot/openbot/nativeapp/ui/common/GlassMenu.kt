@@ -68,7 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.LocalHaze
 import bot.openbot.nativeapp.ui.theme.glass
 import dev.chrisbanes.haze.HazeState
@@ -141,7 +141,7 @@ fun GlassDropdown(expanded: Boolean, onDismiss: () -> Unit, tag: String = "menu.
 fun MenuLayer(menus: Menus) {
     val scope = rememberCoroutineScope()
     val open = menus.open ?: return
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val haptic = rememberHaptic()
     val shown = remember(open.id) { Animatable(if (still) 1f else 0f) }
     var closing by remember(open.id) { mutableStateOf(false) }
@@ -181,7 +181,7 @@ fun MenuLayer(menus: Menus) {
                     state = behind,
                     style = HazeStyle(
                         backgroundColor = Color.Black,
-                        tints = listOf(HazeTint(Color.Black.copy(alpha = if (LocalDusk.current.dark) 0.30f else 0.10f))),
+                        tints = listOf(HazeTint(Color.Black.copy(alpha = if (LocalOpenBot.current.dark) 0.30f else 0.10f))),
                         blurRadius = 10.dp, noiseFactor = 0f, fallbackTint = HazeTint(Color.Black.copy(alpha = 0.35f)),
                     ),
                     block = LowResolution,

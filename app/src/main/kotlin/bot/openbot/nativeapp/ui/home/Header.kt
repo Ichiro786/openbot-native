@@ -54,7 +54,7 @@ import bot.openbot.nativeapp.ui.common.dot
 import bot.openbot.nativeapp.ui.theme.glass
 import bot.openbot.nativeapp.ui.common.pressScale
 import bot.openbot.nativeapp.ui.common.rememberHaptic
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.LocalHaze
 
 /** How a home style dresses the header's round buttons. */
@@ -133,7 +133,7 @@ fun AccountButton(look: HeaderLook, photo: ImageBitmap?, fallback: ImageVector, 
 @Composable
 private fun PlaceChip(look: HeaderLook, label: String, link: Link, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val outline = if (LocalDusk.current.dark) scheme.outlineVariant.copy(alpha = 0.35f) else Color.Transparent
+    val outline = if (LocalOpenBot.current.dark) scheme.outlineVariant.copy(alpha = 0.35f) else Color.Transparent
     Row(
         Modifier.height(44.dp).clip(CircleShape)
             .background(if (look == HeaderLook.Tonal) scheme.surfaceContainerHighest else scheme.surfaceContainerHigh)
@@ -159,7 +159,7 @@ private fun NewBotButton(look: HeaderLook, wordy: Boolean, onClick: () -> Unit) 
     val shape = CircleShape
     Row(
         Modifier.height(Tall).pressScale(press, 0.94f)
-            .let { if (look == HeaderLook.Solid) it.glass(shape, elevated = false, style = LocalDusk.current.home) else it.dressed(look) }
+            .let { if (look == HeaderLook.Solid) it.glass(shape, elevated = false, style = LocalOpenBot.current.home) else it.dressed(look) }
             .clip(shape)
             .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "New bot") { haptic(Haptic.TAP); onClick() }
             .animateContentSize(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow))

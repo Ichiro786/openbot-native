@@ -35,7 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import bot.openbot.nativeapp.ui.theme.BotColors
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.mix
 import kotlinx.coroutines.delay
 
@@ -78,7 +78,7 @@ object Avatars {
     val bodies: List<String> get() = AvatarData.names.keys.toList()
     fun name(body: String) = AvatarData.names[body] ?: body
 
-    /** shared/body-migration.ts duskBody: older and costume bodies become today's. */
+    /** shared/body-migration.ts openbotBody: older and costume bodies become today's. */
     fun body(value: String?): String = when {
         value == null -> AvatarData.DEFAULT_BODY
         AvatarData.names.containsKey(value) -> value
@@ -149,7 +149,7 @@ private fun spriteClock(mood: Mood, still: Boolean): androidx.compose.runtime.In
 /** Keep the inherited frame clock and body grid so every slot moves by the same distances. */
 @Composable
 fun PixelSprite(body: String?, color: Color, modifier: Modifier = Modifier, mood: Mood = Mood.Idle, eyes: Color = Color.White) {
-    val still = !LocalCustom.current.animate(Option.Faces, LocalDusk.current.reducedMotion)
+    val still = !LocalCustom.current.animate(Option.Faces, LocalOpenBot.current.reducedMotion)
     var previous by remember { mutableStateOf(mood) }
     var celebrating by remember { mutableStateOf(false) }
     if (mood != previous) {
@@ -241,8 +241,8 @@ private fun pose(mood: Mood, frame: Int, grid: Int): Pose = when (mood) {
 @Composable
 fun BotAvatar(name: String, body: String?, color: String?, size: Dp, modifier: Modifier = Modifier, mood: Mood = Mood.Idle) {
     val tint = BotColors.of(color)
-    val dusk = LocalDusk.current
-    val ground = if (dusk.dark) mix(tint, Color(0xFF0B0B0C), 0.26f) else mix(tint, Color.White, 0.18f)
+    val theme = LocalOpenBot.current
+    val ground = if (theme.dark) mix(tint, Color(0xFF0B0B0C), 0.26f) else mix(tint, Color.White, 0.18f)
     Box(
         modifier
             .size(size)

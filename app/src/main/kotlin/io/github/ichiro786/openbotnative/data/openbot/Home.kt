@@ -300,7 +300,7 @@ internal fun approvalCard(request: JsonObject, canApprove: Boolean): JsonObject?
     }
 }
 
-// Project only fields the inherited renderers need. Never pass host-supplied Dusk card or HTML fields through.
+// Project only fields the inherited renderers need. Never pass host-supplied OpenBot card or HTML fields through.
 internal fun ServerState.home(canApprove: Boolean = false): Home {
     val pins = (collections[SyncNames.PINS]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject).objects("items")
         .map { it.text("kind") to it.text("id") }.toSet()

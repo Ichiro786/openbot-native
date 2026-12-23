@@ -17,7 +17,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
-/** The dusk account a phone is signed in to (shared/account-api.ts AppGrant.account). */
+/** The OpenBot account a phone is signed in to (shared/account-api.ts AppGrant.account). */
 @Serializable
 data class AccountProfile(val id: String, val email: String, val name: String? = null, val avatarUrl: String? = null)
 
@@ -29,7 +29,7 @@ data class AccountGrant(val origin: String, val token: String, val expiresAt: Lo
 @Serializable
 data class PendingSignIn(val origin: String, val provider: String, val state: String, val verifier: String, val at: Long)
 
-/** One of the account's own dusk clouds, as the session lists it. */
+/** One of the account's own OpenBot clouds, as the session lists it. */
 data class AccountCloud(val id: String, val name: String, val status: String, val origin: String?, val asleep: Boolean)
 
 data class AccountSession(val expiresAt: Long, val account: AccountProfile, val clouds: List<AccountCloud>)
@@ -51,7 +51,7 @@ data class AccountDevice(val name: String, val appVersion: String) {
 }
 
 /**
- * The dusk account service's app routes (shared/account-api.ts ACCOUNT_ROUTES): email codes, a desktop's phone sign-in
+ * The OpenBot account service's app routes (shared/account-api.ts ACCOUNT_ROUTES): email codes, a desktop's phone sign-in
  * code, provider sign-in with PKCE through the browser, the session, and waking the account's cloud.
  */
 class AccountClient(
@@ -61,9 +61,9 @@ class AccountClient(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     companion object {
-        const val PRODUCTION = "https://dusk.bot"
+        const val PRODUCTION = "https://OpenBot"
         /** The deep link the service returns a provider sign-in to (APP_AUTH_REDIRECT). */
-        const val REDIRECT = "duskbot://auth"
+        const val REDIRECT = "openbot-native://auth"
         val PROVIDERS = listOf("google", "apple")
         private const val MAX_ANSWER = 65_536
         /** A browser sign-in that has not come back in this long is not taken. */
@@ -152,7 +152,7 @@ class AccountClient(
      */
     suspend fun providerFinish(link: String, pending: PendingSignIn?): AccountGrant {
         val url = runCatching { java.net.URI(link) }.getOrNull()
-        if (url == null || url.scheme != "duskbot" || url.host != "auth") throw AccountError(0, "invalid_request")
+        if (url == null || url.scheme != "openbot" || url.host != "auth") throw AccountError(0, "invalid_request")
         val query = (url.rawQuery ?: url.rawFragment).orEmpty().split('&').mapNotNull {
             val i = it.indexOf('='); if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
         }.toMap()
@@ -201,7 +201,7 @@ class AccountClient(
     }
 
     /**
-     * Wakes the account's dusk cloud from its control plane, whatever route the phone can reach it by. `paused`: the phone
+     * Wakes the account's OpenBot cloud from its control plane, whatever route the phone can reach it by. `paused`: the phone
      * met the provider's own pause page, so the service resumes a machine it still reads as running. Answers the
      * service's word: awake, waking or asleep.
      */

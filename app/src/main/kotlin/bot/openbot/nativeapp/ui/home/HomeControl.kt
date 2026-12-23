@@ -1,6 +1,6 @@
 package bot.openbot.nativeapp.ui.home
 
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -109,7 +109,7 @@ fun SelectionBar(ws: Workspace, state: WorkspaceState, control: HomeControl, mod
     val allPinned = (bots.isNotEmpty() || rooms.isNotEmpty()) && bots.all { it.pinned } && rooms.all { it.id in control.pinnedRooms }
     Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
         Row(
-            Modifier.fillMaxWidth().height(60.dp).glass(RoundedCornerShape(30.dp), style = LocalDusk.current.home).padding(start = 6.dp, end = 6.dp).testTag("select.bar"),
+            Modifier.fillMaxWidth().height(60.dp).glass(RoundedCornerShape(30.dp), style = LocalOpenBot.current.home).padding(start = 6.dp, end = 6.dp).testTag("select.bar"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { control.clear() }, modifier = Modifier.testTag("select.close")) { Icon(Icons.Rounded.Close, "Stop picking") }

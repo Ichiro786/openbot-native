@@ -147,7 +147,7 @@ class OpenBotMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         if (!DevicePush.configured || "liveUpdate" in message.data) return
-        // Legacy Dusk payloads carry no sealed OpenBot body; route them to the separate Dusk path unchanged.
+        // Legacy OpenBot payloads carry no sealed OpenBot body; route them to the separate OpenBot path unchanged.
         val wire = message.data["sealed"] ?: run {
             bot.openbot.nativeapp.protocol.PushPayload.from(message.data)
                 ?.let { bot.openbot.nativeapp.data.Push.show(applicationContext, it) }

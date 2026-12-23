@@ -5,7 +5,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import bot.openbot.nativeapp.data.Appearance
 import bot.openbot.nativeapp.ui.settings.OpenBotTemplates
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -23,7 +23,7 @@ class TemplateUiTest {
             Json.parseToJsonElement("""{"agents":[{"id":"audit","name":"Audit","description":"Check changes","creatorName":"Creator","version":3,"updatedAt":"today"}],"nextCursor":null}""").jsonObject
         }
         rule.setContent {
-            DuskTheme(Appearance()) { OpenBotTemplates(session, 0L, null, {}, market) }
+            OpenBotTheme(Appearance()) { OpenBotTemplates(session, 0L, null, {}, market) }
         }
         rule.waitUntil(5000) { rule.onAllNodesWithText("Audit").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Audit").assertIsDisplayed()

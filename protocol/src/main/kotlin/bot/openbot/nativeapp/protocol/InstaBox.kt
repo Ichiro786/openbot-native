@@ -199,7 +199,7 @@ sealed interface Woke<out T> {
 object MachineWake {
     /** InstaBox resumes a paused machine in seconds and boots a stopped one in about half a minute. */
     const val MACHINE_MS = 180_000L
-    /** After the machine runs, its tunnel or relay link comes back and dusk bot answers again. */
+    /** After the machine runs, its tunnel or relay link comes back and OpenBot answers again. */
     const val SERVICE_MS = 180_000L
     const val POLL_MS = 2_000L
     /** Starts asked for in one wake: a start InstaBox took but that did not hold is asked again, twice at most. */
@@ -221,7 +221,7 @@ object MachineWake {
         pause: suspend (Long) -> Unit = { delay(it) },
     ): Woke<T> {
         val began = clock()
-        val wake = "dusk-" + UUID.randomUUID()
+        val wake = "OpenBot-" + UUID.randomUUID()
         var starts = 0
         var seen: String? = null
         var failures = 0
@@ -278,16 +278,16 @@ object MachineWake {
         while (true) {
             try {
                 val connected = open()
-                notes.note("dusk bot answered after ${seconds(clock() - began)} (${tries + 1} tries)")
+                notes.note("OpenBot answered after ${seconds(clock() - began)} (${tries + 1} tries)")
                 return Woke.Ready(connected)
             } catch (e: CancellationException) {
                 if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
                 if (clock() - service > SERVICE_MS) return Woke.Failed(e)
             } catch (e: Exception) {
                 if (e is HttpError && e.status == 401) return Woke.Failed(e)
-                if (tries == 0 || tries % 5 == 0) notes.note("dusk bot not answering yet: ${brief(e)}")
+                if (tries == 0 || tries % 5 == 0) notes.note("OpenBot not answering yet: ${brief(e)}")
                 if (clock() - service > SERVICE_MS) {
-                    notes.note("dusk bot did not answer within ${SERVICE_MS / 1_000} s of the machine running")
+                    notes.note("OpenBot did not answer within ${SERVICE_MS / 1_000} s of the machine running")
                     return Woke.Failed(e)
                 }
             }

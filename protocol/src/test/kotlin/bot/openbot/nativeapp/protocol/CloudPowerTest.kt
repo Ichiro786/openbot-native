@@ -19,11 +19,11 @@ class CloudPowerTest {
     private fun edge(status: Int, vararg headers: Pair<String, String>, body: String = "") = Power.of(status, mapOf(*headers), body)
 
     @Test fun readsTheEdgesAnswers() {
-        assertEquals(Power.Asleep, edge(503, "x-dusk-cloud-power" to "asleep", "retry-after" to "5", body = "This dusk bot is asleep."))
-        assertEquals(Power.Waking(5_000), edge(503, "x-dusk-cloud-power" to "waking", "retry-after" to "5"))
+        assertEquals(Power.Asleep, edge(503, "x-OpenBot-cloud-power" to "asleep", "retry-after" to "5", body = "This OpenBot is asleep."))
+        assertEquals(Power.Waking(5_000), edge(503, "x-OpenBot-cloud-power" to "waking", "retry-after" to "5"))
         assertEquals(Power.Waking(5_000), edge(503, "x-omb-cloud-power" to "waking"))
-        assertEquals(Power.Limited(300_000), edge(429, "retry-after" to "300", "content-type" to "text/plain; charset=utf-8", body = "This dusk bot was woken too often this hour. Try again later."))
-        assertEquals(Power.Gone, edge(410, "x-dusk-cloud-power" to "gone"))
+        assertEquals(Power.Limited(300_000), edge(429, "retry-after" to "300", "content-type" to "text/plain; charset=utf-8", body = "This OpenBot was woken too often this hour. Try again later."))
+        assertEquals(Power.Gone, edge(410, "x-OpenBot-cloud-power" to "gone"))
         assertEquals(Power.Waking(5_000, providerPaused = true), edge(502, body = "<html>Sandbox offline</html>"))
         assertNull(edge(503, "content-type" to "application/json", body = "{\"error\":\"busy\"}"))
         assertNull(edge(429, "content-type" to "application/json", body = "{\"error\":\"slow down\"}"))
@@ -99,7 +99,7 @@ class CloudPowerTest {
      * A stand-in for the Cloud edge in front of a sleeping home: reads answer "asleep"
      * and wake nothing; a credentialed POST that isn't a background hint starts the machine and is held until it answers.
      */
-    /** A home behind dusk's edge: reads find it asleep, a credentialed POST wakes it after a hold. */
+    /** A home behind OpenBot's edge: reads find it asleep, a credentialed POST wakes it after a hold. */
     private class FakeEdge : AutoCloseable {
         val awake = AtomicBoolean(false)
         val wakes = AtomicInteger(0)
@@ -112,7 +112,7 @@ class CloudPowerTest {
                 val method = exchange.requestMethod
                 val path = exchange.requestURI.path
                 val credentialed = exchange.requestHeaders.getFirst("Authorization") == "Bearer test-token"
-                val background = exchange.requestHeaders.getFirst("x-dusk-background") == "1"
+                val background = exchange.requestHeaders.getFirst("x-OpenBot-background") == "1"
                 seen += "$method $path"
                 fun answer(status: Int, body: String, vararg headers: Pair<String, String>) {
                     headers.forEach { (k, v) -> exchange.responseHeaders.add(k, v) }
@@ -128,7 +128,7 @@ class CloudPowerTest {
                         awake.set(true)
                         answer(200, "{\"ok\":true}", "content-type" to "application/json")
                     }
-                    !awake.get() -> answer(503, "This dusk bot is asleep. It wakes when someone uses it.", "x-dusk-cloud-power" to "asleep", "retry-after" to "5", "content-type" to "text/plain")
+                    !awake.get() -> answer(503, "This OpenBot is asleep. It wakes when someone uses it.", "x-OpenBot-cloud-power" to "asleep", "retry-after" to "5", "content-type" to "text/plain")
                     path == "/api/bots" -> answer(200, "{\"bots\":[{\"id\":\"b\",\"name\":\"Nova\",\"threadId\":\"t\"}],\"groups\":[],\"sections\":[],\"cursor\":\"1\"}", "content-type" to "application/json")
                     else -> answer(200, "{\"ok\":true}", "content-type" to "application/json")
                 }
@@ -199,7 +199,7 @@ class CloudPowerTest {
     }
 
     @Test fun refusalsCarryTheEdgesWord() {
-        val reply = Reply(503, mapOf("X-Dusk-Cloud-Power" to "asleep", "Content-Type" to "text/plain"), "asleep".byteInputStream())
+        val reply = Reply(503, mapOf("X-OpenBot-Cloud-Power" to "asleep", "Content-Type" to "text/plain"), "asleep".byteInputStream())
         val error = reply.refusal()
         assertEquals(503, error.status)
         assertEquals(Power.Asleep, error.power)

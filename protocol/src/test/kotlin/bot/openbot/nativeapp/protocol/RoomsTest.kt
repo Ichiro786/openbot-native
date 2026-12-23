@@ -27,15 +27,15 @@ class RoomsTest {
     }
 
     @Test fun directAddressDoesNotRouteIncidentalReferences() {
-        val members = listOf(bot("d", "Dusky"), bot("r", "Rook"))
-        assertEquals(listOf("d"), mentioned("dusky can you coordinate?", members))
+        val members = listOf(bot("d", "Nova"), bot("r", "Rook"))
+        assertEquals(listOf("d"), mentioned("nova can you coordinate?", members))
         assertEquals(listOf("r"), mentioned("Rook, review this", members))
-        assertTrue(mentioned("Dusky said it worked", members).isEmpty())
-        assertEquals(listOf("r"), mentioned("Dusky, ask @Rook", members))
+        assertTrue(mentioned("Nova said it worked", members).isEmpty())
+        assertEquals(listOf("r"), mentioned("Nova, ask @Rook", members))
     }
 
     @Test fun whoAnswersRoundTrips() {
-        assertEquals("dusk", Responder.Auto.toJson().str("by"))
+        assertEquals("OpenBot", Responder.Auto.toJson().str("by"))
         listOf(Responder.Everyone, Responder.Mentions, Responder.Auto, Responder.Member("q"), Responder.Member("q", leader = true)).forEach {
             assertEquals(it, Responder.from(it.toJson()))
         }

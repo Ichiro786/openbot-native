@@ -9,12 +9,12 @@ import kotlinx.serialization.json.put
 
 /**
  * The order of the home's folders (the workspace's sidebar sections), kept the way the desktop keeps it: the synced app
- * preference `duskbot.sidebarSectionOrder.v1` (`shared/synced-prefs.ts`), a JSON list of sidebar section ids in which a
+ * preference `openbot.sidebarSectionOrder.v1` (`shared/synced-prefs.ts`), a JSON list of sidebar section ids in which a
  * named folder is `section:<name>` and the sidebar's own groups are `builtin:…`. The phone moves only the named
  * folders; the desktop's built-in groups keep their places.
  */
 object FolderOrder {
-    const val PREF = "duskbot.sidebarSectionOrder.v1"
+    const val PREF = "openbot.sidebarSectionOrder.v1"
     private const val SECTION = "section:"
 
     /**

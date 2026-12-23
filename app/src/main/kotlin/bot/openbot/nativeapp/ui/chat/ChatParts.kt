@@ -16,7 +16,7 @@ import bot.openbot.nativeapp.data.Preset
 import bot.openbot.nativeapp.ui.theme.Surface
 import bot.openbot.nativeapp.ui.theme.glass
 import bot.openbot.nativeapp.ui.theme.BotColors
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.mix
 import bot.openbot.nativeapp.ui.avatar.PixelSprite
 import androidx.compose.ui.graphics.Color
@@ -371,7 +371,7 @@ fun ChatBar(
 @Composable
 private fun RoundFace(bot: Bot, state: WorkspaceState, listening: () -> Boolean, morph: Boolean) {
     val tint = BotColors.of(bot.tint)
-    val ground = if (LocalDusk.current.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
+    val ground = if (LocalOpenBot.current.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
     val typing by remember(listening) { derivedStateOf(listening) }
     val radius by animateFloatAsState(if (morph && (typing || bot.busy)) 12f else 22f,
         motion.spatialFast(), label = "Bot header")

@@ -113,7 +113,7 @@ fun InstaBoxScreen(model: AppModel, placeId: String, onBack: () -> Unit, openLog
     }
     if (removing) GlassDialog(
         "Stop waking this machine?",
-        "dusk bot forgets the InstaBox key on this phone. The key still works on InstaBox until you delete it there.",
+        "OpenBot forgets the InstaBox key on this phone. The key still works on InstaBox until you delete it there.",
         onDismiss = { removing = false },
         confirm = DialogAction("Remove", "instabox.remove.confirm", destructive = true, enabled = !saving) {
             saving = true
@@ -138,7 +138,7 @@ private fun Linked(model: AppModel, link: InstaBoxLink, onReplace: () -> Unit, o
             trailing = { Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp)) },
         )
         Text(
-            "When this workspace is asleep, opening dusk bot, coming back to it, sending a message or tapping Wake now starts the machine and connects when it is ready. InstaBox still puts it to sleep when it is idle, so it only runs while you use it.",
+            "When this workspace is asleep, opening OpenBot, coming back to it, sending a message or tapping Wake now starts the machine and connects when it is ready. InstaBox still puts it to sleep when it is idle, so it only runs while you use it.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -186,7 +186,7 @@ private fun SetupSteps(model: AppModel, origin: String?, saving: Boolean, onDone
     when (val s = setup) {
         Setup.Key, Setup.Checking -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Text(
-                "InstaBox puts an idle machine to sleep, and a sleeping machine can't answer this phone. Give dusk bot an InstaBox API key once and it starts the machine for you whenever you use this workspace.",
+                "InstaBox puts an idle machine to sleep, and a sleeping machine can't answer this phone. Give OpenBot an InstaBox API key once and it starts the machine for you whenever you use this workspace.",
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
@@ -268,7 +268,7 @@ fun ConnectionLogScreen(model: AppModel, onBack: () -> Unit) {
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     val time = remember { DateFormat.getTimeInstance(DateFormat.MEDIUM) }
-    fun report() = ws.log.report(if (ws.isOpenBot) "OpenBot connection log" else "dusk bot connection log · ${ws.saved.shown}")
+    fun report() = ws.log.report(if (ws.isOpenBot) "OpenBot connection log" else "OpenBot connection log · ${ws.saved.shown}")
     Column(Modifier.fillMaxSize().navigationBarsPadding().testTag("connectionLog")) {
         GlassTopBar("Connection log", onBack, subtitle = ws.saved.shown) {
             TextButton(onClick = { clipboard.setText(AnnotatedString(report())); scope.launch { snackbar.showSnackbar("Log copied") } }, enabled = entries.isNotEmpty()) { Text("Copy") }

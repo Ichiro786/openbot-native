@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import kotlin.math.roundToInt
 
 data class DialogAction(
@@ -82,7 +82,7 @@ fun GlassDialog(
         properties = DialogProperties(dismissOnBackPress = dismissible, dismissOnClickOutside = dismissible, usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         BlurBehind()
-        val tokens = LocalDusk.current
+        val tokens = LocalOpenBot.current
         val haptic = rememberHaptic()
         val shown = remember { Animatable(if (tokens.reducedMotion) 1f else 0f) }
         LaunchedEffect(tokens.reducedMotion) {

@@ -17,7 +17,7 @@ import bot.openbot.nativeapp.ui.avatar.PlushFace
 import bot.openbot.nativeapp.ui.avatar.PlushMascot
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import java.io.File
 
 internal val LocalPrivacy = staticCompositionLocalOf<Privacy?> { null }
@@ -107,7 +107,7 @@ internal class Privacy(private val activity: MainActivity) {
     @Composable
     fun Gate(content: @Composable () -> Unit) {
         if (seconds != null && (!lock.unlocked || lock.awayAt != null)) {
-            DuskTheme(Appearance()) {
+            OpenBotTheme(Appearance()) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally) {

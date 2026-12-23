@@ -5,7 +5,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import bot.openbot.nativeapp.data.Appearance
 import bot.openbot.nativeapp.ui.settings.PluginList
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 import io.github.ichiro786.openbotnative.data.openbot.pluginCatalog
 import io.github.ichiro786.openbotnative.data.openbot.ConnectorSummary
 import kotlinx.serialization.json.Json
@@ -18,7 +18,7 @@ class PluginListTest {
 
     @Test fun failedInventoryNeverImpliesNoInstallations() {
         rule.setContent {
-            DuskTheme(Appearance()) { PluginList(emptyList(), null, {}, {}, {}, emptyMap()) }
+            OpenBotTheme(Appearance()) { PluginList(emptyList(), null, {}, {}, {}, emptyMap()) }
         }
         rule.onNodeWithTag("plugins.cat.connected").performClick()
         rule.onNodeWithText("No installed plugins found").assertDoesNotExist()
@@ -32,7 +32,7 @@ class PluginListTest {
             "description":"Charts","server":{"name":"sales","transport":"http","url":"https://example.org/mcp"}}]}]}"""), true)
         var selected = ""
         rule.setContent {
-            DuskTheme(Appearance()) { PluginList(plugins, emptyList(), { selected = it }, {}, {}, mapOf("github" to ConnectorSummary("Connected",true))) }
+            OpenBotTheme(Appearance()) { PluginList(plugins, emptyList(), { selected = it }, {}, {}, mapOf("github" to ConnectorSummary("Connected",true))) }
         }
         rule.onNodeWithText("Reports").assertExists()
         rule.onNodeWithTag("plugins.cat.connected").performClick()

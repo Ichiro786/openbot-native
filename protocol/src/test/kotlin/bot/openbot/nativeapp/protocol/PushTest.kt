@@ -14,7 +14,7 @@ class PushTest {
     @Test fun opensNodePreviewAndRejectsTampering() {
         val key = Codec.base64url(ByteArray(32) { 7 })
         val box = "On2b5CvQ3_126W8eEGfaRojDj8198f4nMjcSyJWcdE2mkGIY2t_W1vfPm2wPjfqrYJEuzLBPWMVdYydFpJ-Oa9pK_yHZig"
-        val push = PushPayload.from(mapOf("dusk" to "1", "kind" to "message", "threadId" to "t", "sealed" to box))!!
+        val push = PushPayload.from(mapOf("OpenBot" to "1", "kind" to "message", "threadId" to "t", "sealed" to box))!!
         assertEquals("Friday ✓", push.preview(key))
         assertNull(push.preview(Codec.randomToken()))
         assertNull(push.copy(sealed = box.dropLast(2) + "AA").preview(key))
@@ -23,7 +23,7 @@ class PushTest {
     }
 
     @Test fun readOnlyClearsTheSameLine() {
-        val read = PushPayload.from(mapOf("dusk" to "1", "kind" to "read", "threadId" to "t", "id" to "old"))!!
+        val read = PushPayload.from(mapOf("OpenBot" to "1", "kind" to "read", "threadId" to "t", "id" to "old"))!!
         assertTrue(read.clears("old"))
         assertFalse(read.clears("new"))
         assertFalse(read.clears(null))
@@ -67,23 +67,23 @@ class PushTest {
     }
 
     @Test fun workspaceRoundTrip() {
-        val p = PushPayload.from(mapOf("dusk" to "1", "kind" to "message", "threadId" to "t", "environmentId" to "second"))!!
+        val p = PushPayload.from(mapOf("OpenBot" to "1", "kind" to "message", "threadId" to "t", "environmentId" to "second"))!!
         val uri = NotificationRoute.buildOpenUri(null, null, p.threadId, p.environmentId)
         assertEquals("second", Links.parseOpenLink(uri)?.get("env"))
         assertNull(Links.parseOpenLink(uri + "&env=other"))
     }
     @Test fun dataPushParses() {
-        val p = PushPayload.from(mapOf("dusk" to "1", "kind" to "message", "botId" to "b1", "threadId" to "t1", "id" to "m1", "botName" to "Scout", "badge" to "3"))!!
+        val p = PushPayload.from(mapOf("OpenBot" to "1", "kind" to "message", "botId" to "b1", "threadId" to "t1", "id" to "m1", "botName" to "Scout", "badge" to "3"))!!
         assertEquals("Scout", p.botName); assertEquals(3, p.badge); assertEquals("New message", p.line)
     }
 
     @Test fun askAndRead() {
-        assertEquals("Needs your answer", PushPayload.from(mapOf("dusk" to "1", "kind" to "approval", "threadId" to "t", "requestId" to "r"))!!.line)
-        assertTrue(PushPayload.from(mapOf("dusk" to "1", "kind" to "read", "threadId" to "t"))!!.isRead)
+        assertEquals("Needs your answer", PushPayload.from(mapOf("OpenBot" to "1", "kind" to "approval", "threadId" to "t", "requestId" to "r"))!!.line)
+        assertTrue(PushPayload.from(mapOf("OpenBot" to "1", "kind" to "read", "threadId" to "t"))!!.isRead)
     }
 
     @Test fun notOurs() {
         assertNull(PushPayload.from(mapOf("kind" to "message", "threadId" to "t")))
-        assertNull(PushPayload.from(mapOf("dusk" to "1", "kind" to "message")))
+        assertNull(PushPayload.from(mapOf("OpenBot" to "1", "kind" to "message")))
     }
 }

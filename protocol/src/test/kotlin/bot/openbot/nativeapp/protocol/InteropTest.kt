@@ -19,9 +19,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Against `tools/phone-fixture.ts`, an isolated workspace: run with `-Ddusk.fixture=<its json>`. */
+/** Against `tools/phone-fixture.ts`, an isolated workspace: run with `-Dopenbot.fixture=<its json>`. */
 class InteropTest {
-    private val fixture: JsonObject? = System.getProperty("dusk.fixture")?.takeIf { it.isNotEmpty() }?.let { WireJson.parseToJsonElement(File(it).readText()).jsonObject }
+    private val fixture: JsonObject? = System.getProperty("theme.fixture")?.takeIf { it.isNotEmpty() }?.let { WireJson.parseToJsonElement(File(it).readText()).jsonObject }
     private val device = DeviceInfo("Interop test phone", "native-test", UUID.randomUUID().toString())
 
     /** The companion link redeems once; every test that needs it shares the phone it paired. */
@@ -85,7 +85,7 @@ class InteropTest {
         assumeTrue("no fixture", f != null)
         val paired = companion(f!!)
         assertEquals("companion", paired.place.transport)
-        assertTrue(paired.token.startsWith("dusk_sess_"))
+        assertTrue(paired.token.startsWith("openbot_sess_"))
         val connected = Connector(paired.place, paired.token, null).connect()
         chat(connected, f.str("botId")!!, "companion")
         connected.client.transport.close()
@@ -135,7 +135,7 @@ class InteropTest {
         private val stream = scope.launch(kotlinx.coroutines.Dispatchers.IO) { client.browserLive(botId, 412, 700, null, null).collect { events.send(it) } }
         private val began = System.currentTimeMillis()
         private val heard = mutableListOf<String>()
-        private val pages = File(System.getProperty("dusk.interopPages") ?: "build/interop-pages").apply { mkdirs() }
+        private val pages = File(System.getProperty("theme.interopPages") ?: "build/interop-pages").apply { mkdirs() }
         var viewer = ""
         var titles = listOf<String>()
         var tabs = listOf<BrowserTab>()
@@ -209,16 +209,16 @@ class InteropTest {
     }
 
     /** Typing and Return reach the focused field of a real page once each: Google's search box, through the phone's client. */
-    @Test fun typingReachesThePage() = searches("duskinterop", keyboardOpen = false)
+    @Test fun typingReachesThePage() = searches("openbotinterop", keyboardOpen = false)
 
     /** The same with the page as short as the phone's keyboard leaves it, and Return as soon after the text as the phone sends it. */
-    @Test fun typingReachesAPageAboveTheKeyboard() = searches("duskkeyboard", keyboardOpen = true)
+    @Test fun typingReachesAPageAboveTheKeyboard() = searches("openbotkeyboard", keyboardOpen = true)
 
     /** The same in a tab the start page opened, as a phone that sees no tabs yet opens it. */
-    @Test fun typingReachesANewTab() = searches("dusknewtab", keyboardOpen = true, newTab = true)
+    @Test fun typingReachesANewTab() = searches("openbotnewtab", keyboardOpen = true, newTab = true)
 
     /** The same with the keyboard's resize landing between the text and Return, as it can when the keyboard opens late. */
-    @Test fun typingSurvivesAResizeBeforeReturn() = searches("duskresize", keyboardOpen = false, resizeBeforeReturn = true)
+    @Test fun typingSurvivesAResizeBeforeReturn() = searches("openbotresize", keyboardOpen = false, resizeBeforeReturn = true)
 
     private fun searches(word: String, keyboardOpen: Boolean, newTab: Boolean = false, resizeBeforeReturn: Boolean = false) = runBlocking {
         val f = fixture

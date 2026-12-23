@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import bot.openbot.nativeapp.ui.theme.Backdrop
 import bot.openbot.nativeapp.ui.theme.LocalBackdrop
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import androidx.compose.animation.SharedTransitionLayout
 import bot.openbot.nativeapp.ui.common.LocalScreenScope
 import bot.openbot.nativeapp.ui.common.LocalSharedScope
@@ -125,7 +125,7 @@ import bot.openbot.nativeapp.ui.settings.NotificationsInboxScreen
 import bot.openbot.nativeapp.ui.settings.TemplatesScreen
 import bot.openbot.nativeapp.ui.settings.UpdatesScreen
 import bot.openbot.nativeapp.ui.settings.VaultScreen
-import bot.openbot.nativeapp.ui.theme.DuskTheme
+import bot.openbot.nativeapp.ui.theme.OpenBotTheme
 
 object Routes {
     const val PAIR = "pair"
@@ -225,7 +225,7 @@ fun AppRoot(model: AppModel) {
     val settled = appearance ?: return
     val unavailable by model.vaultUnavailable.collectAsStateWithLifecycle()
     if (unavailable) {
-        DuskTheme(settled) { VaultRecovery(model) }
+        OpenBotTheme(settled) { VaultRecovery(model) }
         return
     }
     val vault = places ?: return
@@ -236,7 +236,7 @@ fun AppRoot(model: AppModel) {
         else remember(id) { model.settings.customization(id) }
             .collectAsStateWithLifecycle(bot.openbot.nativeapp.data.Customization()).value
     }
-    DuskTheme(settled, custom) {
+    OpenBotTheme(settled, custom) {
         val snackbar = remember { SnackbarHostState() }
         val menus = remember { Menus() }
         val backdrop = remember { Backdrop() }
@@ -274,7 +274,7 @@ private fun Warmup(model: AppModel) {
     LaunchedEffect(resolver) {
         androidx.compose.runtime.withFrameNanos { }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            bot.openbot.nativeapp.ui.theme.DuskType.weights.forEach { (family, weight) ->
+            bot.openbot.nativeapp.ui.theme.OpenBotType.weights.forEach { (family, weight) ->
                 runCatching { resolver.resolve(family, androidx.compose.ui.text.font.FontWeight(weight)) }
             }
         }
@@ -559,7 +559,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         val shared = LocalSharedScope.current
         // An interrupted shared opening already owns both surfaces. Let it reverse alone.
         val reversing = remember(pair) { pair?.rowKey != null && pair.from == openingEntry && shared?.isTransitionActive == true }
-        val animateBack = (outgoing || incoming) && !reversing && !LocalDusk.current.reducedMotion
+        val animateBack = (outgoing || incoming) && !reversing && !LocalOpenBot.current.reducedMotion
         val layer = if (animateBack) {
             val progress = backProgress(outgoing)
             val key = pair?.rowKey

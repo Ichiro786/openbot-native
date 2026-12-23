@@ -661,7 +661,7 @@ data class SearchHit(val botId: String?, val groupId: String?, val threadId: Str
     }
 }
 
-/** Builds `duskbot://open` URIs for notification taps, routing rooms via `group` and 1:1 chats via `bot`. */
+/** Builds `openbot-native://open` URIs for notification taps, routing rooms via `group` and 1:1 chats via `bot`. */
 object NotificationRoute {
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
@@ -675,14 +675,14 @@ object NotificationRoute {
             }
             if (!threadId.isNullOrBlank()) add("thread=${enc(threadId)}")
         }
-        return if (params.isEmpty()) "duskbot://open" else "duskbot://open?${params.joinToString("&")}"
+        return if (params.isEmpty()) "openbot-native://open" else "openbot-native://open?${params.joinToString("&")}"
     }
 
     /** Grouping key so room banners stack together under their room rather than under individual bots. */
     fun stackKey(botId: String?, roomId: String?): String = when {
         !roomId.isNullOrBlank() -> "group:$roomId"
         !botId.isNullOrBlank() -> "bot:$botId"
-        else -> "dusk:general"
+        else -> "OpenBot:general"
     }
 }
 

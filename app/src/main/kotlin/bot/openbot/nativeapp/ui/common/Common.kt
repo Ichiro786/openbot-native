@@ -67,7 +67,7 @@ import bot.openbot.nativeapp.data.Link
 import bot.openbot.nativeapp.protocol.WakeStage
 import bot.openbot.nativeapp.ui.avatar.PlushFace
 import bot.openbot.nativeapp.ui.avatar.PlushMascot
-import bot.openbot.nativeapp.ui.theme.LocalDusk
+import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.glass
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -79,7 +79,7 @@ import java.util.Locale
 @Composable
 fun rememberHaptic(): (Int) -> Unit {
     val view = LocalView.current
-    val enabled = LocalDusk.current.haptics
+    val enabled = LocalOpenBot.current.haptics
     return remember(view, enabled) { { kind: Int -> if (enabled) view.performHapticFeedback(kind) } }
 }
 
@@ -314,7 +314,7 @@ fun whenText(at: Long, now: Long = System.currentTimeMillis()): String {
 @Composable
 fun Modifier.pressScale(source: InteractionSource, pressed: Float = 0.96f): Modifier {
     val down by source.collectIsPressedAsState()
-    val still = LocalDusk.current.reducedMotion
+    val still = LocalOpenBot.current.reducedMotion
     val scale = animateFloatAsState(if (down && !still) pressed else 1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), label = "press")
     return graphicsLayer { scaleX = scale.value; scaleY = scale.value }
 }
