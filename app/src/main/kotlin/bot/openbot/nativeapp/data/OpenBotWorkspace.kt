@@ -62,7 +62,7 @@ internal class OpenBotWorkspace(
         val restore = AsyncTrace("openbot.cache.read").apply { begin() }
         val cached = try { store.snapshot() } finally { restore.end() }
         if (cached != null && !base.loaded && state.value.link !is Link.Removed) {
-            base = cached.cachedHome()
+            base = withContext(Dispatchers.Default) { cached.cachedHome() }
             render()
         }
         val restored = store.outbox()
@@ -139,9 +139,11 @@ internal class OpenBotWorkspace(
 
     fun nudge(networkChanged: Boolean) {
         if (restart?.isActive == true) return
+        val existing = connection
         restart = scope.launch {
-            delay(350)
-            if (state.value.link is Link.Offline || networkChanged && state.value.link is Link.Online) connect()
+            if (networkChanged) delay(350)
+            if (connection === existing && (state.value.link is Link.Offline ||
+                networkChanged && state.value.link is Link.Online)) connect()
         }
     }
 
@@ -396,7 +398,7 @@ internal class OpenBotWorkspace(
     }
 
     private fun render(link: Link = state.value.link) {
-        val visible = base.copy(bots = base.bots.map { bot ->
+        val visible = if (archive.isEmpty()) base else base.copy(bots = base.bots.map { bot ->
             archive[bot.id]?.let { hidden -> if (hidden == bot.hidden) bot else bot.copy(hidden = hidden) } ?: bot
         })
         if (delivered.isNotEmpty()) {
@@ -407,7 +409,10 @@ internal class OpenBotWorkspace(
             state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys)
             return
         }
+        val changed = pending.values.mapTo(HashSet()) { it.first.threadId }
+        delivered.values.mapTo(changed) { it.thread }
         fun transcript(thread: String, rows: List<Message>?): List<Message>? {
+            if (thread !in changed) return rows
             val local = delivered.values.filter { it.thread == thread }.map { it.message } +
                 pending.values.filter { it.first.threadId == thread }.map { it.second }
             return if (local.isEmpty()) rows else rows.orEmpty() + local.filterNot { message ->
@@ -415,8 +420,14 @@ internal class OpenBotWorkspace(
             }
         }
         state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys, failedSends = failed.toSet(),
-            bots = visible.bots.map { it.copy(messages = transcript(it.threadId, it.messages)) },
-            rooms = base.rooms.map { it.copy(messages = transcript(it.threadId, it.messages)) })
+            bots = visible.bots.map { bot ->
+                val rows = transcript(bot.threadId, bot.messages)
+                if (rows === bot.messages) bot else bot.copy(messages = rows)
+            },
+            rooms = visible.rooms.map { room ->
+                val rows = transcript(room.threadId, room.messages)
+                if (rows === room.messages) room else room.copy(messages = rows)
+            })
     }
 
     private fun remote() = live.rpc?.takeIf { state.value.link is Link.Online } ?: throw RpcFailure.Unsupported()

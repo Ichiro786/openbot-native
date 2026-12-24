@@ -50,6 +50,17 @@ class Rc22Test {
         assertFalse(replies.append(delta.copy(revision = 6)))
     }
 
+    @Test fun networkReturnAfterLossCountsAsChangeButFirstAndDuplicateCallbacksDoNot() {
+        val tracker = bot.openbot.nativeapp.NetworkChanges<String>()
+        assertFalse(tracker.available("wifi"))
+        assertFalse(tracker.available("wifi"))
+        tracker.lost("wifi")
+        assertTrue(tracker.available("cell"))
+        tracker.lost("wifi")
+        assertFalse(tracker.available("cell"))
+        assertTrue(tracker.available("wifi"))
+    }
+
     @Test fun distinctMessagesNeverConcatenateAndStopRejectsLateFrames() {
         assertTrue(replies.append(delta))
         assertTrue(replies.append(delta.copy(messageId = "next", revision = 4, delta = "Again")))

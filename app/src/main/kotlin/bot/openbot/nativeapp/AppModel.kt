@@ -185,16 +185,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
     private val joined = mutableMapOf<String, Workspace>()
     private val network = object : ConnectivityManager.NetworkCallback() {
-        private var current: Network? = null
+        private val tracker = NetworkChanges<Network>()
 
         override fun onAvailable(network: Network) {
-            val changed = current != null && current != network
-            current = network
+            val changed = tracker.available(network)
             viewModelScope.launch { nudgeAll(changed) }
         }
 
         override fun onLost(network: Network) {
-            if (current == network) current = null
+            tracker.lost(network)
         }
     }
     @Volatile private var inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -910,5 +909,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         joined.values.forEach { it.stop() }
         joined.clear()
         _workspace.value?.takeUnless { it.isOpenBot }?.stop()
+    }
+}
+
+/** A loss followed by availability is a handoff even if no two networks overlap. */
+internal class NetworkChanges<T : Any> {
+    private var current: T? = null
+    private var seen = false
+    fun available(network: T): Boolean {
+        val changed = seen && current != network
+        current = network
+        seen = true
+        return changed
+    }
+    fun lost(network: T) {
+        if (network == current) current = null
     }
 }

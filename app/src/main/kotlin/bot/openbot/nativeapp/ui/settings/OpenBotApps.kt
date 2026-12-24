@@ -25,7 +25,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.protocol.CallbackValidation
@@ -118,10 +117,10 @@ internal fun <T : Any> AppData(
 ) {
     var data by remember { mutableStateOf<T?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(page.revision, page.peer) {
+    ResumedReadEffect(page.revision, page.peer) {
         error = null
         val peer = page.peer
-        if (peer.offline && data != null && observe == null) return@LaunchedEffect
+        if (peer.offline && data != null && observe == null) return@ResumedReadEffect
         if (data == null && !peer.offline) {
             try { data = peer.cached?.let { load(it) } }
             catch (e: CancellationException) { throw e }
@@ -825,14 +824,8 @@ internal fun RelayReturn(
     val vm = viewModel<OpenBotRelayViewModel>(key = "relay:$id")
     SideEffect { vm.bind(id) }
     var address by remember(id) { mutableStateOf("") }
-    var resumeTick by remember { mutableIntStateOf(0) }
     val body = remember(id) { buildJsonObject { put("flowId", id) } }
     val arrivedReturn by pendingMcpReturn.asStateFlow().collectAsState()
-
-    LifecycleResumeEffect(id) {
-        resumeTick++
-        onPauseOrDispose {}
-    }
 
     fun openExternal(link: String) {
         if (!openBrowserTab(context, link)) {
@@ -883,8 +876,8 @@ internal fun RelayReturn(
         }
     }
 
-    LaunchedEffect(id, peer, resumeTick) {
-        if (peer.offline || vm.phase in setOf("succeeded", "failed")) return@LaunchedEffect
+    ResumedReadEffect(id, peer) {
+        if (peer.offline || vm.phase in setOf("succeeded", "failed")) return@ResumedReadEffect
         try {
             var failures = 0
             while (isActive && vm.flowId == id && vm.phase == "waiting") {
@@ -934,7 +927,7 @@ internal fun RelayReturn(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e is RpcFailure.Unsupported && e.reason == "retired") return@LaunchedEffect
+            if (e is RpcFailure.Unsupported && e.reason == "retired") return@ResumedReadEffect
             vm.showInAppAuth = false
             val msg = if (e is RpcFailure.Http && e.status == 404) {
                 "Sign-in expired on the server. Start again for a fresh link."

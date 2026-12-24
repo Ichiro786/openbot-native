@@ -6,6 +6,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.data.Link
 import bot.openbot.nativeapp.data.Workspace
@@ -34,8 +38,20 @@ internal fun IntegrationPage(ws: Workspace, title: String, onBack: () -> Unit, s
             resume++
             onPauseOrDispose {}
         }
-        var connectionChange by remember { mutableLongStateOf(0L) }
-        LaunchedEffect(peer) { connectionChange++ }
+        // Do not invalidate the first read in the very next frame.
+        val generation = remember { java.util.concurrent.atomic.AtomicLong() }
+        val connectionChange = remember(peer) { generation.getAndIncrement() }
         content(peer, revision + resume.coerceAtLeast(0) + connectionChange)
+    }
+}
+
+/** Suspend screen-owned reads and polling while an external sign-in activity
+ * covers us. Mutations and buffered deep links have separate owners. */
+@Composable
+internal fun ResumedReadEffect(vararg keys: Any?, read: suspend CoroutineScope.() -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latest by rememberUpdatedState(read)
+    LaunchedEffect(lifecycle, *keys) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { latest(this) }
     }
 }
