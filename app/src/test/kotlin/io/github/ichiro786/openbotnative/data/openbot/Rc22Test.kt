@@ -61,6 +61,28 @@ class Rc22Test {
         assertTrue(replies.snapshot().isEmpty())
     }
 
+    @Test fun realCalendarGapsRouteOnlyToTheOwner() {
+        val body = fixture.record("calendar")
+        val window = routineWindow(body, java.time.Instant.parse("2026-12-24T10:00:00Z").toEpochMilli())
+        assertEquals(chat.thread, window.recent.single().thread)
+        assertEquals("Daily · Failed", window.recent.single().name)
+        assertEquals(java.time.Instant.parse("2026-12-25T09:00:00Z").toEpochMilli(), window.upcoming.single().time)
+        assertTrue(routineWindow(JsonObject(body - "routines"), 0).recent.isEmpty())
+        assertThrows(RpcFailure.Malformed::class.java) {
+            routineWindow(JsonObject(body + ("tooLarge" to JsonPrimitive(true))), 0)
+        }
+    }
+
+    @Test fun memoryReceiptIsSystemOnlyAndNeverCopiesMemoryText() {
+        val row = fixture.record("memory")
+        val receipt = checkNotNull(row.memoryReceipt())
+        assertEquals("1 saved · 1 updated", receipt.text("detail"))
+        assertEquals(setOf("kind", "detail"), receipt.keys)
+        assertNull(JsonObject(row + ("author" to JsonPrimitive("assistant"))).memoryReceipt())
+        assertNull(JsonObject(row + ("status" to JsonPrimitive("streaming"))).memoryReceipt())
+        assertNull(JsonObject(row - "memoryChanges").memoryReceipt())
+    }
+
     @Test fun handoffSurvivesEmptyTypingPlaceholderAndIgnoresUnrelatedText() {
         val handoff = ReplyHandoff()
         handoff.shown("Hello")
@@ -96,6 +118,14 @@ class Rc22Test {
         val rpc = OpenBotRpc { _, _, _ -> error("inline") }
         val host = buildJsonObject { put("status", 200); put("body", fixture.record("compatibility")) }
         sync.authenticated(rpc, host) { writes += it }
+        assertEquals("0.95.0", sync.hostVersion)
+        val summary = IntegrationSession(rpc, sync.offeredFeatures, sync.absentCapabilities,
+            hostVersion = sync.hostVersion).diagnostics(null, false, null)
+        assertTrue("Team 10" in summary)
+        assertTrue("Firebase not configured" in summary)
+        assertTrue("Routine calendar · Available" in summary)
+        assertTrue("sign-in-relay-deep-link-v1" in sync.offeredFeatures)
+        assertFalse("https://" in summary)
         writes.clear()
         sync.open(chat)
         sync.open(chat)

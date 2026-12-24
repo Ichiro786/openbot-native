@@ -514,7 +514,7 @@ fun ToolLine(message: Message) {
         }
         val reason = listOf("stopReason", "stoppedReason", "finishReason", "reason").firstNotNullOfOrNull { tool?.str(it) }
             ?: listOf("stopReason", "stoppedReason", "finishReason").firstNotNullOfOrNull { message.raw.str(it) }
-        Text(listOfNotNull(name, status, reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
+        Text(listOfNotNull(name, status, tool?.str("elapsed"), reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -562,6 +562,14 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
     if (workspace.isOpenBot) {
         if (botId != null && card.str("kind") in setOf("mcp-sign-in", "marketplace-suggestion")) {
             return bot.openbot.nativeapp.ui.settings.ChatConnectionCard(workspace, card, openPlugin)
+        }
+        if (card.str("kind") == "memory-receipt") {
+            Text("Memory · ${card.str("detail").orEmpty()}",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp).testTag("memory.receipt"),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return
         }
         if (card.str("kind") == "a2ui") {
             val root = card["surface"] as? JsonObject

@@ -36,6 +36,8 @@ class ConversationUiTest {
         val messages = project(log, active = true)
         assertEquals(listOf("activity", "activity", "text"), messages.map { it.kind })
         assertEquals(listOf("running", "failed"), messages.mapNotNull { it.tool?.str("status") })
+        assertNull(messages.first().tool?.str("elapsed"))
+        assertEquals("1.0 s", messages[1].tool?.str("elapsed"))
         assertTrue(timeline(messages).first() is Entry.Steps)
         assertFalse(messages.toString().contains("hidden"))
         assertEquals("stopped", project(log).first().tool?.str("status"))

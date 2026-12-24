@@ -64,6 +64,8 @@ internal class LiveSync(private val key: ServerKey) {
     var canCalendar = false
     var absentCapabilities: Set<String> = emptySet()
         private set
+    var hostVersion: String? = null
+        private set
     var offeredFeatures = emptySet<String>()
         private set
 
@@ -82,7 +84,10 @@ internal class LiveSync(private val key: ServerKey) {
             throw RpcFailure.Unsupported()
         canPush = ANDROID_PUSH !in absent
         canCalendar = CALENDAR in offered
-        offeredFeatures = offered.toSet()
+        hostVersion = host.text("appVersion")?.takeIf { it.matches(Regex("""[0-9]{1,4}(\.[0-9]{1,4}){2}""")) }
+        // current.ts encodes pre-v10 features by absence. This fallback is
+        // needed when a host does not offer the newer hosted OAuth return.
+        offeredFeatures = (offered + "sign-in-relay-deep-link-v1").toSet() - absent.toSet()
         absentCapabilities = absent.toSet()
         canApprove = REQUEST_SCOPE in offered
         write = send

@@ -112,7 +112,7 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
             if (outer.text("id") != row.key) continue
             if (chat.kind == TargetKind.AGENT) {
                 val turn = outer.text("turnId")
-                val connection = outer.connectionCard()
+                val connection = outer.connectionCard() ?: outer.memoryReceipt()
                 if (connection != null) {
                     add(promptRow(row.key, turn, outer.text("createdAt").millis(), connection))
                     continue

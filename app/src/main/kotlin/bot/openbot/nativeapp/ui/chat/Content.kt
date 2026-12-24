@@ -220,7 +220,7 @@ fun timeline(messages: List<Message>, zone: java.time.ZoneId = java.time.ZoneId.
 /** The newest bot reply that nothing from the person has followed, given entries newest first. */
 fun latestReply(newestFirst: List<Entry>): Message? {
     for (entry in newestFirst) {
-        if (entry is Entry.Steps || entry.first.kind == "compaction") continue
+        if (entry is Entry.Steps || entry.first.kind == "compaction" || entry.first.card?.str("kind") == "memory-receipt") continue
         val message = entry.first
         return message.takeIf { !it.isUser && !it.isRichCard && messageMedia(it).text.isNotBlank() }
     }

@@ -101,7 +101,7 @@ internal class LiveConnection(
             val remote = OpenBotRpc(peer)
             sync.authenticated(remote, compatibility, peer::sendEvent)
             rpc = remote
-            hub.attach(remote, record.account.api, sync.offeredFeatures, sync.absentCapabilities)
+            hub.attach(remote, record.account.api, sync.offeredFeatures, sync.absentCapabilities, sync.hostVersion)
             val deadline = HomeDeadline()
             var previous = sync.state
             publish(previous)

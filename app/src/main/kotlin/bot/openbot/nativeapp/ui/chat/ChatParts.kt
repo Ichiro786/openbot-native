@@ -89,6 +89,7 @@ import bot.openbot.nativeapp.data.WorkspaceState
 import bot.openbot.nativeapp.protocol.Bot
 import bot.openbot.nativeapp.protocol.Message
 import bot.openbot.nativeapp.protocol.bool
+import bot.openbot.nativeapp.protocol.long
 import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.ui.home.mood
 import java.text.DateFormat
@@ -127,7 +128,10 @@ fun StepsChip(steps: List<Message>, running: Boolean = false) {
     val turn by animateFloatAsState(if (open) 180f else 0f, m.spatialFast(), label = "steps")
     val failed = steps.count { it.tool?.bool("ok") == false }
     val stopped = steps.any { it.tool?.str("status") == "stopped" }
-    val seconds = ((steps.last().at - steps.first().at) / 1000).takeIf { steps.size > 1 && it > 0 }
+    val end = if (steps.first().id.startsWith("trace:")) {
+        if (steps.all { it.tool?.long("endedAt") != null }) steps.maxOf { it.tool!!.long("endedAt")!! } else null
+    } else steps.last().at.takeIf { steps.size > 1 }
+    val seconds = end?.let { (it - steps.first().at) / 1000 }?.takeIf { it > 0 }
     val title = if (steps.size == 1) stepName(steps.first()) else "${steps.size} steps · ${stepName(steps.last())}"
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(
