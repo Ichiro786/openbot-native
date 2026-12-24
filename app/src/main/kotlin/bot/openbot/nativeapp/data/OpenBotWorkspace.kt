@@ -239,6 +239,11 @@ internal class OpenBotWorkspace(
                     }.toSet()
                     val noRooms = SyncNames.CHANNELS in snapshot.unavailable
                     val exclusions = denied + listOfNotNull(SyncNames.AGENTS.takeIf { unavailable }, SyncNames.CHANNELS.takeIf { noRooms })
+                    if (unavailable || denied.isNotEmpty() && status !is Link.Online) {
+                        publishStream?.cancel()
+                        replies.reconcile(snapshot, emptySet(), emptyMap())
+                        streaming.value = replies.snapshot()
+                    }
                     if (status is Link.Online) {
                         val now = System.currentTimeMillis()
                         optimisticWorking.entries.removeAll { (thread, sentAt) ->

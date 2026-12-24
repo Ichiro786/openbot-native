@@ -50,6 +50,25 @@ class Rc22Test {
         assertFalse(replies.append(delta.copy(revision = 6)))
     }
 
+    @Test fun equalRevisionPrefixAndRevokedAccessCannotBringBackOldText() {
+        page("", "streaming", 2)
+        assertTrue(replies.append(delta))
+        page("Hel", "streaming", 3)
+        assertEquals("Hello", replies.snapshot()[chat.thread])
+        replies.reconcile(ServerState(unavailable = setOf(SyncNames.AGENTS)), emptySet(), emptyMap())
+        assertTrue(replies.snapshot().isEmpty())
+        assertFalse(replies.append(delta.copy(revision = 4)))
+    }
+
+    @Test fun questionPauseDoesNotRetireTheTurn() {
+        page("", "streaming", 2)
+        assertTrue(replies.append(delta))
+        val state = ServerState(chats = mapOf(chat to LogState(meta = fixture.record("meta"))))
+        replies.reconcile(state, emptySet(), emptyMap())
+        assertTrue(replies.snapshot().isEmpty())
+        assertTrue(replies.append(delta.copy(messageId = "after-answer", revision = 4)))
+    }
+
     @Test fun networkReturnAfterLossCountsAsChangeButFirstAndDuplicateCallbacksDoNot() {
         val tracker = bot.openbot.nativeapp.NetworkChanges<String>()
         assertFalse(tracker.available("wifi"))
