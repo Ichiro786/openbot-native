@@ -475,5 +475,69 @@
         }
       }
     }
-  ]
+  ],
+  "mcp": {
+    "list": {
+      "path": "/v1/mcp-servers",
+      "response": [
+        {
+          "id": "linear",
+          "name": "Linear",
+          "transport": "http",
+          "enabled": true,
+          "command": "",
+          "args": [],
+          "env": [],
+          "envPassthrough": [],
+          "workingDirectory": "",
+          "url": "https://example.invalid/mcp",
+          "headers": []
+        }
+      ]
+    },
+    "test": {
+      "path": "/v1/mcp-servers/test",
+      "body": {
+        "config": {
+          "id": "linear",
+          "name": "Linear",
+          "transport": "http",
+          "enabled": true,
+          "command": "",
+          "args": [],
+          "env": [],
+          "envPassthrough": [],
+          "workingDirectory": "",
+          "url": "https://example.invalid/mcp",
+          "headers": []
+        }
+      },
+      "response": {
+        "toolCount": 4,
+        "error": null
+      }
+    },
+    "denied": {
+      "path": "/v1/mcp-servers/test",
+      "body": {
+        "config": {
+          "id": "linear",
+          "name": "Linear",
+          "transport": "http",
+          "enabled": true,
+          "command": "",
+          "args": [],
+          "env": [],
+          "envPassthrough": [],
+          "workingDirectory": "",
+          "url": "https://example.invalid/mcp",
+          "headers": []
+        }
+      },
+      "response": {
+        "toolCount": 0,
+        "error": "401 Unauthorized"
+      }
+    }
+  }
 }

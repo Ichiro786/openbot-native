@@ -104,4 +104,14 @@ const providers = ['codex','claude','antigravity'].map(provider => {
     pending:example(root+'status',{provider,accountId},{result:null}),
     done:example(root+'status',{provider,accountId},{result:{error:null}})}
 })
-writeFileSync('app/src/test/resources/rc22-integrations.json',JSON.stringify({connectors,messages,providers},null,2)+'\n')
+const { MCP_ROUTES, mcpRequest, mcpResponse } = await contract('mcp-v1')
+const config = {id:'linear',name:'Linear',transport:'http',enabled:true,command:'',args:[],env:[],
+  envPassthrough:[],workingDirectory:'',url:'https://example.invalid/mcp',headers:[]}
+const mcp = {
+  list:{path:MCP_ROUTES.list, response:mcpResponse(MCP_ROUTES.list,200,[config])},
+  test:{path:MCP_ROUTES.test,body:mcpRequest(MCP_ROUTES.test,{config}),
+    response:mcpResponse(MCP_ROUTES.test,200,{toolCount:4,error:null})},
+  denied:{path:MCP_ROUTES.test,body:mcpRequest(MCP_ROUTES.test,{config}),
+    response:mcpResponse(MCP_ROUTES.test,200,{toolCount:0,error:'401 Unauthorized'})}
+}
+writeFileSync('app/src/test/resources/rc22-integrations.json',JSON.stringify({connectors,messages,providers,mcp},null,2)+'\n')

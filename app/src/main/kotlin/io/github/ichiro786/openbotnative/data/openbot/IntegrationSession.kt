@@ -24,9 +24,13 @@ internal class IntegrationSession(
     val sidebarRevision = MutableStateFlow(0L)
     val taskRevision = MutableStateFlow(0L)
     @Volatile private var active = true
-    internal fun retire() { active = false }
+    internal val mcpChecks = McpChecks()
+    internal fun retire() { active = false; mcpChecks.clear() }
     private fun checkActive() { if (!active) throw RpcFailure.Unsupported("retired") }
-    internal fun notifyChanged() { if (!offline) changed() }
+    internal fun notifyChanged() {
+        mcpChecks.clear()
+        if (!offline) changed()
+    }
 
     // Share only overlapping reads. A later operation (and every write) checks the role again.
     private var checking: CompletableDeferred<JsonObject>? = null
@@ -103,7 +107,10 @@ internal class IntegrationSession(
                 adminChecked.value = adminAccess
                 if (!adminAccess) screens?.revokeAdmin()
             }
-            if (write) changed()
+            if (write) {
+                if ("mcp-servers" in route.path) mcpChecks.clear()
+                changed()
+            }
             return result
         } catch (e: RpcFailure.Http) {
             if ((admin || route.path == "/v1/me") && e.status in setOf(401, 403)) {

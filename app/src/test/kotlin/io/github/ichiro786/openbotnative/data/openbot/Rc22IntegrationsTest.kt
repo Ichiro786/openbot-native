@@ -1,6 +1,8 @@
 package io.github.ichiro786.openbotnative.data.openbot
 
 import bot.openbot.nativeapp.ui.settings.ProviderSignInViewModel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -23,7 +25,7 @@ class Rc22IntegrationsTest {
             } else {
                 val expected = requests.next()
                 assertEquals(expected.string("path"), payload.string("path"))
-                assertEquals(expected.record("body"), payload.record("body"))
+                if ("body" in expected) assertEquals(expected.record("body"), payload.record("body"))
                 expected["response"] ?: throw RequestChecked()
             }
             buildJsonObject { put("status", 200); put("body", result) }
@@ -57,6 +59,36 @@ class Rc22IntegrationsTest {
         }
         assertEquals(connectorLabels.keys + setOf("gmail", "linear"), cards.mapNotNull { it.text("appId") }.toSet())
         assertEquals("linear", cards.single { it.text("kind") == "mcp-sign-in" }.string("mcpServerId"))
+    }
+
+    @Test fun toolCountsExpireCoalesceAndCannotOutliveInvalidation() = runTest {
+        var now = 0L
+        val cache = McpChecks { now }
+        var calls = 0
+        suspend fun read() = cache.verify("github") { delay(5); ++calls; 3L }
+        val jobs = List(5) { async { read() } }
+        jobs.forEach { assertEquals(3L, it.await()) }
+        assertEquals(1, calls)
+        now += 30_000_000_000L
+        read()
+        assertEquals(2, calls)
+        cache.clear()
+        assertTrue(runCatching { cache.verify("github") { cache.clear(); 4L } }.exceptionOrNull() is RpcFailure.Http)
+        read()
+        assertEquals(3, calls)
+    }
+
+    @Test fun signInAloneCannotMaskARejectedToolProbeOrRunALocalCommand() = runTest {
+        val mcp = fixture.record("mcp")
+        val list = mcp.record("list")
+        val peer = session(list, mcp.record("test"))
+        assertEquals(4L, peer.verifyHttpMcp("linear"))
+        assertEquals(4L, peer.verifyHttpMcp("linear"))
+        val reconnect = session(list, mcp.record("denied"))
+        val failure = runCatching { reconnect.verifyHttpMcp("linear") }.exceptionOrNull()
+        assertTrue(failure is McpTestFailure && failure.health is McpServerHealth.NeedsSignIn)
+        val local = Json.parseToJsonElement(list.toString().replace("\"http\"", "\"stdio\"")).jsonObject
+        assertTrue(runCatching { session(local).verifyHttpMcp("linear") }.exceptionOrNull() is RpcFailure.Http)
     }
 
     @Test fun codeAccountStatusKeepsTheSameAccountAcrossPeerReplacement() = runTest {
