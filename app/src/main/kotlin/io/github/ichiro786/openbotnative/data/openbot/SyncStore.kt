@@ -119,7 +119,7 @@ class SyncStore {
                 logs.remove(key)
                 if (request.after == null) awaitingReset.add(key) else awaitingReset.remove(key)
             }
-            it.copy(unavailable = it.unavailable - request.log)
+            it.copy(unavailable = it.unavailable - request.log - listOfNotNull(chat(request.log)?.metaName))
         }
 
         fun unsubscribe(chat: ChatKey) = update {

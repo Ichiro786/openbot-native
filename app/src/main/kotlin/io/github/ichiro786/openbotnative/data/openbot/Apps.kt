@@ -4,6 +4,8 @@ import bot.openbot.nativeapp.protocol.CallbackProblem
 import bot.openbot.nativeapp.protocol.CallbackValidation
 import bot.openbot.nativeapp.protocol.isLoopbackUrl
 import bot.openbot.nativeapp.protocol.validateCallback
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -158,6 +160,42 @@ internal suspend fun IntegrationSession.mcpServerConfig(id: String): JsonObject?
 
 internal suspend fun IntegrationSession.testInstalledMcp(id: String) =
     testMcp(mcpServerConfig(id) ?: malformed())
+
+/** Per active Team peer. Store only IDs, successful counts and monotonic time.
+ * A cancelled read never owns a shared job, so a waiting screen can retry. */
+internal class McpChecks(private val now: () -> Long = System::nanoTime) {
+    private data class Result(val at: Long, val tools: Long)
+    private val recent = linkedMapOf<String, Result>()
+    private val locks = Array(8) { Mutex() }
+    private var revision = 0L
+
+    @Synchronized fun clear() {
+        revision++
+        recent.clear()
+    }
+
+    suspend fun verify(id: String, probe: suspend () -> Long): Long =
+        locks[id.hashCode() and 7].withLock {
+            val start = synchronized(this) {
+                recent[id]?.let { if (now() - it.at < 30_000_000_000L) return@withLock it.tools }
+                revision
+            }
+            val count = probe()
+            synchronized(this) {
+                if (start != revision) throw RpcFailure.Http(409)
+                if (recent.size >= 32) recent.remove(recent.keys.first())
+                recent[id] = Result(now(), count)
+            }
+            count
+        }
+}
+
+internal suspend fun IntegrationSession.verifyHttpMcp(id: String) = mcpChecks.verify(id) {
+    val config = mcpServerConfig(id) ?: throw RpcFailure.Http(404)
+    // A configuration may have changed since the list loaded. Never auto-test a local command.
+    if (!config.flag("enabled") || config.string("transport") != "http") throw RpcFailure.Http(409)
+    testMcp(config)
+}
 
 internal sealed interface McpServerHealth {
     data object Unknown : McpServerHealth

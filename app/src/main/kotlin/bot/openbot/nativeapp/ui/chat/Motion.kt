@@ -21,7 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.ui.theme.LocalOpenBot
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 val Emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
@@ -37,31 +37,17 @@ fun rememberReveal(target: String, from: Int = 0): String {
     var shown by remember { mutableIntStateOf(from.coerceIn(0, target.length)) }
     val latest by rememberUpdatedState(target)
     LaunchedEffect(still) {
-        if (still) return@LaunchedEffect
-        snapshotFlow { latest.length }.collectLatest { length ->
-            if (shown > length) shown = length
-            var last = 0L
-            var lastEmit = 0L
-            var carry = 0f
-            var pendingIndex = shown
-            while (pendingIndex < latest.length) {
-                withFrameNanos { now ->
-                    val dt = if (last == 0L) 0.016f else ((now - last) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    last = now
-                    carry += revealSpeed(latest.length - pendingIndex) * dt
-                    val step = carry.toInt()
-                    if (step > 0) {
-                        carry -= step
-                        pendingIndex = safeCut(latest, pendingIndex + step)
-                    }
-                    val reached = pendingIndex >= latest.length
-                    if (pendingIndex != shown && StreamReveal.shouldEmit(lastEmit, now, reached)) {
-                        shown = pendingIndex
-                        lastEmit = now
-                    }
-                }
+        if (still) {
+            snapshotFlow { latest.length }.collect { shown = it }
+            return@LaunchedEffect
+        }
+        val clock = RevealClock(shown)
+        snapshotFlow { latest.length }.collect {
+            // Read the current target on every frame. A newer chunk must not cancel
+            // this loop and discard the fractional speed or the emission deadline.
+            while (shown != latest.length) {
+                withFrameNanos { now -> shown = clock.advance(latest, now) }
             }
-            if (shown != pendingIndex) shown = pendingIndex
         }
     }
     return if (still || shown >= target.length) target else target.substring(0, shown)

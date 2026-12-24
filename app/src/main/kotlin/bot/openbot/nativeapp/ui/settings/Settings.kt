@@ -453,6 +453,7 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit, open
                         trailing = { if (link != null) Icon(Icons.Rounded.Check, "Linked", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 12.dp)) },
                     )
                 }
+                if (ws.isOpenBot) item(key = "capabilities") { ServerCapabilities(ws) }
                 item(key = "log") { SettingRow("Connection log", "What this phone did to reach ${ws.saved.shown}", Icons.Rounded.Info, onClick = openLog) }
             }
             items(list, key = { it.place.id }) { saved ->

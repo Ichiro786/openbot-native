@@ -12,6 +12,7 @@ private const val PINS = "sidebar-pins-v1"
 internal const val REQUEST_SCOPE = "approval-request-scope-v1"
 private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
 internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, "pending-approval-v1", "file-request-id-v1", CALENDAR, ANDROID_PUSH,
+    "frame-deflate-v1", "conversation-delta-item-type-v1", "memory-changes-v1",
     "agent-memories-v1", "agent-builtin-memory-v1", "context-reset-v1",
     "vault-v1", "vault-v2", "agent-fast-mode-v1", "openbot-credits-events-v1", "usage-limit-event-v1",
     "message-pins-v1", "message-delete-v1", "agent-tasks-v1", "channel-chats-v1",
@@ -63,6 +64,8 @@ internal class LiveSync(private val key: ServerKey) {
     var canCalendar = false
     var absentCapabilities: Set<String> = emptySet()
         private set
+    var hostVersion: String? = null
+        private set
     var offeredFeatures = emptySet<String>()
         private set
 
@@ -81,7 +84,10 @@ internal class LiveSync(private val key: ServerKey) {
             throw RpcFailure.Unsupported()
         canPush = ANDROID_PUSH !in absent
         canCalendar = CALENDAR in offered
-        offeredFeatures = offered.toSet()
+        hostVersion = host.text("appVersion")?.takeIf { it.matches(Regex("""[0-9]{1,4}(\.[0-9]{1,4}){2}""")) }
+        // current.ts encodes pre-v10 features by absence. This fallback is
+        // needed when a host does not offer the newer hosted OAuth return.
+        offeredFeatures = (offered + "sign-in-relay-deep-link-v1").toSet() - absent.toSet()
         absentCapabilities = absent.toSet()
         canApprove = REQUEST_SCOPE in offered
         write = send
@@ -121,7 +127,7 @@ internal class LiveSync(private val key: ServerKey) {
 
     private fun subscribeLog(chat: ChatKey) {
         if (chat.kind == TargetKind.CHANNEL && CHANNELS in absentCapabilities) return
-        session.subscribe(chat.metaName).forEach { write(Control(it)) }
+        // sync-log-meta-v1 is required above. Android skips the redundant page-meta collection.
         val request = LogSubscribe(chat.logName, state.chats[chat]?.cursor, 100)
         session.subscribe(request)
         write(Control(request))
@@ -134,7 +140,6 @@ internal class LiveSync(private val key: ServerKey) {
         if (ready) active?.let {
             session.unsubscribe(it)
             write(Control(Unsubscribe(it.logName)))
-            write(Control(Unsubscribe(it.metaName)))
         }
         active = chat
         if (ready && chat != null) subscribeLog(chat)
@@ -171,7 +176,8 @@ internal class Sends {
     private val pending = mutableSetOf<String>()
     private val accepted = linkedSetOf<String>()
 
-    suspend fun send(rpc: OpenBotRpc, chat: ChatKey, text: String, id: String, reply: String?, attachments: List<String> = emptyList()): Boolean {
+    suspend fun send(rpc: OpenBotRpc, chat: ChatKey, text: String, id: String, reply: String?, attachments: List<String> = emptyList(),
+        recipient: String? = null): Boolean {
         if (id in accepted || !pending.add(id)) return false
         try {
             val channel = chat.kind == TargetKind.CHANNEL
@@ -183,7 +189,7 @@ internal class Sends {
                     put("type", "send")
                     put("channelId", chat.id)
                     put("operationId", id)
-                    put("recipientAgentId", JsonNull)
+                    put("recipientAgentId", recipient)
                 } else put("clientMessageId", id)
             }
             val receipt = rpc.http(if (channel) channelCommand else Routes.send(chat.id), body, capabilities).jsonObject
@@ -197,4 +203,26 @@ internal class Sends {
             pending.remove(id)
         }
     }
+}
+
+/** Match Native's plain @name picker to Android's leading channelRecipient rule.
+ * Only a current, unambiguous member can be the recipient. */
+internal fun channelRecipient(text: String, members: Map<String, String>): String? {
+    val start = text.trimStart()
+    if (!start.startsWith('@') || start.startsWith("@everyone", ignoreCase = true)) return null
+    val matches = members.filter { (_, name) ->
+        name.isNotBlank() && start.startsWith("@$name", ignoreCase = true) &&
+            start.getOrNull(name.length + 1).let { it == null || it.isWhitespace() || it in ".,!?;:" }
+    }
+    val longest = matches.values.maxOfOrNull { it.length } ?: return null
+    return matches.entries.singleOrNull { it.value.length == longest }?.key
+}
+
+internal suspend fun OpenBotRpc.queueCommand(agent: String, delivery: String, steer: Boolean, turn: String?) {
+    val action = if (steer) "steer" else "cancel"
+    val body = buildJsonObject {
+        put("deliveryId", delivery)
+        if (steer) put("expectedTurnId", requireNotNull(turn))
+    }
+    http(Route("POST", "/v1/agents/${segment(agent)}/queue/$action"), body, capabilities)
 }

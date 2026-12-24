@@ -17,7 +17,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import bot.openbot.nativeapp.protocol.CallbackValidation
 import bot.openbot.nativeapp.protocol.hasLoopback
@@ -35,7 +34,7 @@ private fun <T : Any> providerRead(label: String, revision: Long, session: Integ
     var retry by remember { mutableIntStateOf(0) }
     var value by remember { mutableStateOf<T?>(null) }
     var error by remember(revision, retry) { mutableStateOf<String?>(null) }
-    LaunchedEffect(revision, retry, session) {
+    ResumedReadEffect(revision, retry, session) {
         if (value == null && !session.offline) {
             try { value = session.cached?.let { read(it) } }
             catch (e: CancellationException) { throw e }
@@ -366,20 +365,23 @@ internal fun OpenBotProviders(
         var code by remember(auth) { mutableStateOf("") }
         var showInAppAuth by remember(auth) { mutableStateOf(false) }
         var useExternal by remember(auth) { mutableStateOf(false) }
-        var resumeTick by remember { mutableIntStateOf(0) }
         val authUrl = auth?.url?.toString()
         val loopback = remember(authUrl) { hasLoopback(authUrl) }
-        LifecycleResumeEffect(auth) {
-            resumeTick++
-            onPauseOrDispose {}
-        }
-        LaunchedEffect(auth, paste, resumeTick, session) {
+        ResumedReadEffect(auth, paste, session) {
             if (auth != null && !paste && !session.offline) {
                 while (true) {
-                    val connected = runCatching {
+                    val connected = try {
                         if (account != null) api.accountConnected(id, account)
                         else api.status().any { it.id == id && it.state == "available" }
-                    }.getOrDefault(false)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: RpcFailure.Http) {
+                        if (e.status in setOf(401, 403, 404, 409)) {
+                            issue = integrationError(e)
+                            break
+                        }
+                        false
+                    } catch (_: java.io.IOException) { false }
                     if (connected) {
                         started(null)
                         break

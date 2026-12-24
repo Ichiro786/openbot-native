@@ -15,16 +15,22 @@ internal class IntegrationSession(
     private val changed: () -> Unit = {},
     private val screens: ScreenReads? = null,
     val offline: Boolean = false,
+    val hostVersion: String? = null,
 ) {
+    val adminChecked = MutableStateFlow<Boolean?>(null)
     val browserHolds = MutableStateFlow<Set<String>>(emptySet())
     val browserRequests = MutableStateFlow<List<JsonObject>>(emptyList())
     val creditRevision = MutableStateFlow(0L)
     val sidebarRevision = MutableStateFlow(0L)
     val taskRevision = MutableStateFlow(0L)
     @Volatile private var active = true
-    internal fun retire() { active = false }
+    internal val mcpChecks = McpChecks()
+    internal fun retire() { active = false; mcpChecks.clear() }
     private fun checkActive() { if (!active) throw RpcFailure.Unsupported("retired") }
-    internal fun notifyChanged() { if (!offline) changed() }
+    internal fun notifyChanged() {
+        mcpChecks.clear()
+        if (!offline) changed()
+    }
 
     // Share only overlapping reads. A later operation (and every write) checks the role again.
     private var checking: CompletableDeferred<JsonObject>? = null
@@ -96,11 +102,21 @@ internal class IntegrationSession(
             val result = rpc.http(route, body, capabilities)
             checkActive()
             if (key != null) screens?.save(key, screenProjection(route.path, result))
-            if (route.path == "/v1/me" && !mayAdminister(result.obj())) screens?.revokeAdmin()
-            if (write) changed()
+            if (route.path == "/v1/me") {
+                val adminAccess = mayAdminister(result.obj())
+                adminChecked.value = adminAccess
+                if (!adminAccess) screens?.revokeAdmin()
+            }
+            if (write) {
+                if ("mcp-servers" in route.path) mcpChecks.clear()
+                changed()
+            }
             return result
         } catch (e: RpcFailure.Http) {
-            if ((admin || route.path == "/v1/me") && e.status in setOf(401, 403)) screens?.revokeAdmin()
+            if ((admin || route.path == "/v1/me") && e.status in setOf(401, 403)) {
+                adminChecked.value = false
+                screens?.revokeAdmin()
+            }
             throw e
         }
     }
@@ -128,9 +144,9 @@ internal class IntegrationHub {
     }
     val revision = updates.asStateFlow()
 
-    fun attach(peer: OpenBotRpc, apiUrl: String, offered: Set<String>, absent: Set<String>) {
+    fun attach(peer: OpenBotRpc, apiUrl: String, offered: Set<String>, absent: Set<String>, hostVersion: String? = null) {
         current.value?.retire()
-        current.value = IntegrationSession(peer, offered, absent, apiUrl, ::invalidate, screens)
+        current.value = IntegrationSession(peer, offered, absent, apiUrl, ::invalidate, screens, hostVersion = hostVersion)
         stored.value = current.value?.cached
     }
 
@@ -177,4 +193,39 @@ internal fun integrationError(e: Exception): String = when (e) {
     }
     is IllegalArgumentException -> "Check the entered values and try again."
     else -> "Could not confirm the result. Check the connection and refresh."
+}
+
+/** Only display fixed labels and the validated numeric version. Unknown host
+ * capabilities can contain arbitrary strings and must never be copied out. */
+internal fun IntegrationSession.diagnostics(admin: Boolean?, firebase: Boolean, registered: Boolean?): String {
+    val features = listOf(
+        "Routine calendar" to CALENDAR, "Attention queue" to "attention-queue-v1",
+        "Compressed frames" to "frame-deflate-v1", "Typed deltas" to "conversation-delta-item-type-v1",
+        "Hosted sign-in return" to "sign-in-relay-return-v1", "Workflow pause" to "workflows-pause-v1",
+        "Email" to "email-v1", "Vault receipts" to "vault-receipt-v1",
+    )
+    val baseline = listOf(
+        "Memory receipts" to "memory-changes-v1", "Fast mode" to "agent-fast-mode-v1",
+        "Library folders" to "library-folders-v1", "GitHub skills" to "github-skills-v1",
+        "Workflow GitHub" to "workflows-github-v1",
+    )
+    return buildList {
+        add("OpenBot ${hostVersion ?: "version unknown"} · Team 10")
+        add(when (admin) {
+            true -> "Admin access confirmed"
+            false -> "Admin actions unavailable"
+            null -> "Admin access not checked"
+        })
+        add(when {
+            ANDROID_PUSH in absent -> "Push unavailable on host"
+            !firebase -> "Firebase not configured"
+            registered == true -> "Push registered"
+            registered == false -> "Push off or not registered"
+            else -> "Push registration unknown"
+        })
+        for ((label, flag) in features + baseline) {
+            val available = flag !in absent && (flag in offered || baseline.any { it.second == flag })
+            add("$label · " + if (available) "Available" else "Not advertised")
+        }
+    }.joinToString("\n")
 }

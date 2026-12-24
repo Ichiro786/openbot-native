@@ -1750,12 +1750,19 @@ class Workspace(
 
     /** Takes a waiting message back; it drops from the queue as soon as the server says so. */
     fun cancelQueued(botId: String, threadId: String, queueId: String) {
+        if (isOpenBot) {
+            mobile?.queueAction(botId, threadId, queueId, steer = false)
+            return
+        }
         _state.update { s -> s.copy(steerQueue = s.steerQueue.mapValues { (_, l) -> l.filterNot { it.queueId == queueId } }.filterValues { it.isNotEmpty() }) }
         act { it.cancelQueued(botId, threadId, queueId) }
     }
 
     /** Steers the waiting messages into the running turn now, without stopping it. */
-    fun steerQueued(botId: String, threadId: String, queueId: String) = act { it.steerQueued(botId, threadId, queueId) }
+    fun steerQueued(botId: String, threadId: String, queueId: String) {
+        if (isOpenBot) mobile?.queueAction(botId, threadId, queueId, steer = true)
+        else act { it.steerQueued(botId, threadId, queueId) }
+    }
 
     fun sendWidgetAction(botId: String, threadId: String, messageId: String, ref: String, rev: Int, values: JsonObject? = null) =
         act { it.sendWidgetAction(botId, threadId, messageId, ref, rev, values) }

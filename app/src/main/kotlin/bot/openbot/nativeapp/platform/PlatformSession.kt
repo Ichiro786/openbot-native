@@ -27,17 +27,18 @@ internal fun Context.scheduleRefresh(enabled: Boolean) {
     }
 }
 
-internal data class PanelState(val scope: String, val view: Projection?, val calendar: Boolean = false)
+internal data class PanelState(val scope: String, val view: Projection?, val calendar: Boolean = false, val recentRuns: List<Tile> = emptyList())
 internal val panels = MutableStateFlow<PanelState?>(null)
 
 /** Owned by one joined workspace. Only the selected workspace publishes panels. A reconnect invalidates both registration and calendar work. */
 internal class PlatformSession(private val context: Context, private val session: StoredSession,
-                               private val scope: CoroutineScope, private val live: LiveConnection) {
+                               private val scope: CoroutineScope, private val live: LiveConnection,
+                               private val stops: TurnStops) {
     private val id = session.id
     private var tasks: Job? = null
     private var removing = false
     private var turns = TurnUpdates()
-    private var calendar: List<Tile>? = null
+    private var calendar: RoutineWindow? = null
     private var current: Projection? = null
     private val selected = MutableStateFlow(false)
 
@@ -45,7 +46,7 @@ internal class PlatformSession(private val context: Context, private val session
         selected.value = value
         if (value) {
             panels.value = PanelState(id, null)
-            current?.let(::render) ?: context.publishWidgets(id, null, false)
+            current?.let { render(it) } ?: context.publishWidgets(id, null, false)
         } else if (panels.value?.scope == id) panels.value = null
     }
 
@@ -63,10 +64,10 @@ internal class PlatformSession(private val context: Context, private val session
                     if (live.sync.canPush) launch { DevicePush.register(context, session, rpc, Registration(), selected) }
                     if (live.sync.canCalendar) launch {
                         while (isActive) {
-                            val rows = runCatching { withContext(Dispatchers.Default) { rpc.calendar() } }.getOrNull()
+                            val rows = runCatching { withContext(Dispatchers.Default) { rpc.calendar(includeHistory = true) } }.getOrNull()
                             ensureActive()
                             calendar = rows
-                            current?.let(::render)
+                            current?.let { render(it) }
                             delay(30 * 60_000L)
                         }
                     }
@@ -77,17 +78,17 @@ internal class PlatformSession(private val context: Context, private val session
         render(view)
     }
 
-    private fun render(view: Projection) {
+    private fun render(view: Projection, only: String? = null) {
         val all = view.rows(Panel.RECENT).associateBy { it.thread }
-        val rows = calendar.orEmpty().filter { it.thread in all }.sortedBy { it.time }
+        val rows = calendar?.upcoming.orEmpty().filter { it.thread in all }.sortedBy { it.time }
         val next = view.copy(lists = view.lists + (Panel.ROUTINES to rows))
-        val state = PanelState(id, next, calendar != null)
+        val state = PanelState(id, next, calendar != null, calendar?.recent.orEmpty().filter { it.thread in all }.take(10))
         if (selected.value && panels.value != state) {
             panels.value = state
             context.publishWidgets(id, next, state.calendar)
         }
-        for (thread in turns.threads + view.turns.keys) {
-            val turn = turns.update(thread, view.turns[thread] ?: Turn.DONE, SystemClock.elapsedRealtime()) ?: continue
+        for (thread in if (only == null) turns.threads + view.turns.keys else setOf(only)) {
+            val turn = turns.update(thread, stops.notice(thread, view.turns[thread]), SystemClock.elapsedRealtime()) ?: continue
             val label = when (turn) {
                 Turn.NEEDS -> R.string.platform_needs
                 Turn.WORKING -> R.string.platform_working
@@ -105,10 +106,9 @@ internal class PlatformSession(private val context: Context, private val session
         }
     }
 
-    /** Turn ended/stopped locally: drop live Working notifications at once. */
-    fun clearTurns() {
-        turns = TurnUpdates()
-        context.clearNotices(id, turnsOnly = true)
+    /** Re-evaluate only the tapped turn, including a rejected stop. */
+    fun refreshTurn(thread: String) {
+        current?.let { render(it, thread) }
     }
 
     fun disconnect() {
@@ -165,7 +165,7 @@ class RefreshJob : JobService() {
             if (panels.value != null) return@coroutineScope
             val rpc = checkNotNull(live.rpc)
             val calendar = if (live.sync.canCalendar) runCatching { rpc.calendar() }.getOrNull() else null
-            val projection = withContext(Dispatchers.Default) { state.projection(state.home(), calendar.orEmpty()) }
+            val projection = withContext(Dispatchers.Default) { state.projection(state.home(), calendar?.upcoming.orEmpty()) }
             val latest = vault.read()
             if (latest.active == id && latest.sessions[id] == encoded && panels.value == null) {
                 publishWidgets(id, projection.takeIf { SyncNames.AGENTS in state.collections }, calendar != null)

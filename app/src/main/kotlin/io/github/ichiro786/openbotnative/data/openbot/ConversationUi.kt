@@ -33,6 +33,12 @@ internal fun JsonObject.toolSteps(owner: String, active: Boolean): List<JsonObje
                     else -> "Tool call"
                 })
                 put("status", status)
+                val end = step.text("endedAt").millis()
+                if (end >= at) {
+                    val duration = end - at
+                    put("endedAt", end)
+                    put("elapsed", if (duration < 1000) "$duration ms" else "${duration / 1000}.${duration % 1000 / 100} s")
+                }
                 if (status == "completed" || status == "failed") put("ok", status == "completed")
             }
         }
@@ -275,4 +281,25 @@ internal class TeamPrompt private constructor(
                 holdMs = (card["holdMs"] as? JsonPrimitive)?.longOrNull ?: 0, vaultKind = card.text("vaultKind"))
         }
     }
+}
+
+// ipc-conversation-memory-changes.ts. Keep the contents, previous text and IDs
+// out of Home, notifications and the offline chat copy.
+internal fun JsonObject.memoryReceipt(): JsonObject? {
+    if (text("author") != "system" || text("source") != "system" ||
+        text("status") != "completed" || text("itemType") != "memory-changes") return null
+    val changes = this["memoryChanges"] as? JsonArray ?: return null
+    if (changes.size !in 1..50) return null
+    val counts = linkedMapOf("saved" to 0, "updated" to 0, "forgotten" to 0)
+    for (item in changes) {
+        val change = item as? JsonObject ?: return null
+        if (change.text("memoryId")?.matches(identifier) != true ||
+            change.text("text")?.length !in 0..500) return null
+        val action = change.text("action") ?: return null
+        if (action == "notChanged") continue
+        counts[action] = (counts[action] ?: return null) + 1
+    }
+    val detail = counts.filterValues { it > 0 }.entries.joinToString(" · ") { (name, count) -> "$count $name" }
+    if (detail.isEmpty()) return null
+    return buildJsonObject { put("kind", "memory-receipt"); put("detail", detail) }
 }

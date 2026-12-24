@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.AppModel
+import bot.openbot.nativeapp.platform.panels
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.protocol.openbot.AccountClient
 import bot.openbot.nativeapp.protocol.openbot.MobileDevice
@@ -150,6 +151,24 @@ internal fun OpenBotInbox(ws: Workspace, back: () -> Unit, open: (String?, Strin
         val state by ws.state.collectAsStateWithLifecycle()
         Column(Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState())) {
             GlassTopBar("Needs you", back, subtitle = ws.saved.shown)
+            val active by panels.collectAsStateWithLifecycle()
+            val panel = active?.takeIf { it.scope == ws.saved.place.id && it.calendar }
+            if (panel != null && CALENDAR in session.offered) {
+                val now = System.currentTimeMillis()
+                val upcoming = panel.view?.rows(Panel.ROUTINES).orEmpty().filter { it.time >= now }.take(10)
+                for ((title, rows) in listOf("Coming up" to upcoming, "Recent routine runs" to panel.recentRuns)) {
+                    if (rows.isNotEmpty()) SectionLabel(title)
+                    for (row in rows) {
+                        val bot = state.bots.find { it.threadId == row.thread }
+                        val room = state.rooms.find { it.threadId == row.thread }
+                        val owner = bot?.name ?: room?.name ?: continue
+                        val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                            java.text.DateFormat.SHORT).format(Date(row.time))
+                        SettingRow(row.name, "$time · Open $owner", Icons.Rounded.Schedule,
+                            onClick = { open(bot?.id, room?.id, row.thread) })
+                    }
+                }
+            }
             if ("attention-queue-v1" !in session.offered) {
                 Empty("Attention queue unavailable", "This server does not offer an attention queue. Review requests in chat.")
                 return@Column
@@ -186,5 +205,32 @@ internal fun OpenBotVault(ws: Workspace, back: () -> Unit) {
                 SettingRow("Existing items", "View or edit individual credentials on the host.", Icons.Rounded.Info)
             }
         }
+    }
+}
+
+@Composable
+internal fun ServerCapabilities(ws: Workspace) {
+    val peer by ws.integrations.collectAsStateWithLifecycle()
+    val session = peer
+    if (session == null) {
+        SettingRow("Server capabilities", "Offline · Connect to check", Icons.Rounded.Info)
+        return
+    }
+    val admin by session.adminChecked.collectAsStateWithLifecycle()
+    val push by bot.openbot.nativeapp.platform.DevicePush.status.collectAsStateWithLifecycle()
+    val registered = push[ws.saved.place.id]?.startsWith("Registered")
+    val summary = remember(session, admin, registered) {
+        session.diagnostics(admin, bot.openbot.nativeapp.platform.DevicePush.configured, registered)
+    }
+    var visible by remember(session) { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    SettingRow("Server capabilities", summary.lineSequence().first(), Icons.Rounded.Info, onClick = { visible = true })
+    if (visible) GlassDialog("Server capabilities", { visible = false },
+        DialogAction("Copy summary") {
+            context.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Server capabilities", summary))
+            visible = false
+        }, DialogAction("Close") { visible = false }, scrollBody = true) {
+        Text(summary, style = MaterialTheme.typography.bodyMedium)
     }
 }

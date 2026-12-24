@@ -51,7 +51,8 @@ class SealedPlaceStore(context: Context, placeId: String, pairing: ByteArray? = 
 
     override suspend fun outbox(): Outbox = read("outbox.bin").let { withContext(Dispatchers.Default) { Outbox.decode(it) } }
 
-    override suspend fun saveOutbox(outbox: Outbox) = if (outbox.isEmpty) remove("outbox.bin") else write("outbox.bin", outbox.encode())
+    override suspend fun saveOutbox(outbox: Outbox) = if (outbox.isEmpty) remove("outbox.bin") else
+        lock.withLock { writeLocked("outbox.bin", withContext(Dispatchers.Default) { outbox.encode() }) }
 
     override suspend fun connectionLog(): String? = read("log.bin")
 
@@ -118,7 +119,9 @@ class SealedPlaceStore(context: Context, placeId: String, pairing: ByteArray? = 
         }
     }
 
-    private suspend fun write(name: String, text: String) = lock.withLock {
+    private suspend fun write(name: String, text: String) = lock.withLock { writeLocked(name, text) }
+
+    private suspend fun writeLocked(name: String, text: String) {
         withContext(Dispatchers.IO) {
             dir.mkdirs()
             val temp = File(dir, "$name.tmp")

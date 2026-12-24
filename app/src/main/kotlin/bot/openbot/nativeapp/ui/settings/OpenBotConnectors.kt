@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import bot.openbot.nativeapp.ui.common.*
@@ -88,7 +87,7 @@ internal fun connectorSummaries(page: AppPage): Map<String,ConnectorSummary> {
     val rows = remember { mutableStateMapOf<String,ConnectorSummary>() }
     val state by page.ws.state.collectAsStateWithLifecycle()
     val bots = remember(state.bots) { state.bots.map { it.id }.toSet() }
-    LaunchedEffect(page.peer, page.revision, bots) {
+    ResumedReadEffect(page.peer, page.revision, bots) {
         connectorLabels.keys.filter(page.peer::hasConnector).forEach { id ->
             launch {
                 val peer = page.peer
@@ -503,21 +502,16 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
     }
 
     if (id == "telegram" && vm.awaitingTelegram) {
-        var resumeTick by remember { mutableIntStateOf(0) }
         val initialCount = remember(scopeKey) { accounts.size }
-        LifecycleResumeEffect(scopeKey) {
-            resumeTick++
-            onPauseOrDispose {}
-        }
         LaunchedEffect(accounts.size) {
             if (accounts.size > initialCount) {
                 vm.awaitingTelegram = false
                 page.peer.notifyChanged()
             }
         }
-        LaunchedEffect(vm.awaitingTelegram, resumeTick) {
+        ResumedReadEffect(vm.awaitingTelegram, scopeKey) {
             repeat(40) {
-                delay(if (it == 0 && resumeTick > 0) 400 else 3000)
+                delay(if (it == 0) 400 else 3000)
                 page.revision++
             }
             vm.awaitingTelegram = false
@@ -643,12 +637,6 @@ private fun WhatsAppLink(page: AppPage) {
     SideEffect { vm.bind(scopeKey) }
     var phone by remember { mutableStateOf("") }
     var own by remember { mutableStateOf(true) }
-    var resumeTick by remember { mutableIntStateOf(0) }
-
-    LifecycleResumeEffect(scopeKey) {
-        resumeTick++
-        onPauseOrDispose {}
-    }
 
     LaunchedEffect(page.peer, scopeKey) {
         if (!vm.checkedInitial && !page.peer.offline) {
@@ -660,8 +648,8 @@ private fun WhatsAppLink(page: AppPage) {
     }
 
     val linkStatus = vm.link?.text("status")
-    LaunchedEffect(linkStatus, page.peer, resumeTick) {
-        if (linkStatus != "waiting" || page.peer.offline) return@LaunchedEffect
+    ResumedReadEffect(linkStatus, page.peer, scopeKey) {
+        if (linkStatus != "waiting" || page.peer.offline) return@ResumedReadEffect
         while (isActive && vm.link?.text("status") == "waiting") {
             delay(2500)
             val next = try {

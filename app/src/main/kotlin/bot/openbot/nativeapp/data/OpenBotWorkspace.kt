@@ -35,7 +35,8 @@ internal class OpenBotWorkspace(
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val live = LiveConnection(record, hub = hub)
-    private val streamGuard = StreamGuard()
+    private val replies = TeamReplies()
+    private val stops = TurnStops()
     private var publishStream: Job? = null
     private val pending = mutableMapOf<String, Pair<Outgoing, Message>>()
     /** Accepted by the host but not in its log yet. Dropping these at once made the bubble vanish and the chat jump. */
@@ -59,9 +60,10 @@ internal class OpenBotWorkspace(
     private var archiveSync: Job? = null
     private val restoring = scope.launch {
         archive = store.archiveOverrides()
-        val cached = store.snapshot()
+        val restore = AsyncTrace("openbot.cache.read").apply { begin() }
+        val cached = try { store.snapshot() } finally { restore.end() }
         if (cached != null && !base.loaded && state.value.link !is Link.Removed) {
-            base = cached.cachedHome()
+            base = withContext(Dispatchers.Default) { cached.cachedHome() }
             render()
         }
         val restored = store.outbox()
@@ -72,7 +74,7 @@ internal class OpenBotWorkspace(
         render()
     }
 
-    private val platform = bot.openbot.nativeapp.platform.PlatformSession(context, record, scope, live)
+    private val platform = bot.openbot.nativeapp.platform.PlatformSession(context, record, scope, live, stops)
     private var sidebar: Sidebar? = null
 
     init {
@@ -138,9 +140,11 @@ internal class OpenBotWorkspace(
 
     fun nudge(networkChanged: Boolean) {
         if (restart?.isActive == true) return
+        val existing = connection
         restart = scope.launch {
-            delay(350)
-            if (state.value.link is Link.Offline || networkChanged && state.value.link is Link.Online) connect()
+            if (networkChanged) delay(350)
+            if (connection === existing && (state.value.link is Link.Offline ||
+                networkChanged && state.value.link is Link.Online)) connect()
         }
     }
 
@@ -166,28 +170,30 @@ internal class OpenBotWorkspace(
         var wait = 1000L
         var lastFailure: String? = null
         while (isActive) {
+            val started = System.nanoTime()
+            fun elapsedMs() = (System.nanoTime() - started) / 1_000_000
             state.value = state.value.copy(link = Link.Connecting)
             var excluded = emptySet<String>()
             try {
                 live.run(
                     context,
                     progress = { stage ->
-                        log.add(stage)
+                        log.add("+${elapsedMs()} ms · $stage")
                         val detail = listOfNotNull(stage, lastFailure).joinToString("\n")
                         state.value = state.value.copy(connectionDetail = detail)
                     },
                     onDelta = { delta ->
-                        val working = delta.threadId in base.working || delta.threadId in optimisticWorking
-                        if (streamGuard.onContentDelta(delta.threadId, delta.turnId, delta.messageId, delta.delta, working)) {
+                        if (active?.thread == delta.threadId && replies.append(delta)) {
                             if (publishStream?.isActive != true) publishStream = scope.launch {
                                 delay(24)
-                                streaming.value = streamGuard.liveSnapshot()
+                                streaming.value = replies.snapshot(stops)
                             }
                         }
                     },
                     onStreamReset = {
                         publishStream?.cancel()
-                        streamGuard.onSnapshot(emptyMap())
+                        replies.reset()
+                        stops.reset()
                         streaming.value = emptyMap()
                     },
                 ) { snapshot ->
@@ -200,13 +206,14 @@ internal class OpenBotWorkspace(
                     if (status is Link.Online) {
                         wait = 1000L
                         lastFailure = null
-                        if (state.value.link !is Link.Online) log.add("Bots and rooms synced")
+                        if (state.value.link !is Link.Online) log.add("+${elapsedMs()} ms · Bots and rooms synced")
                     } else if (status is Link.Syncing && state.value.link !is Link.Syncing) {
                         log.add("Waiting for bot and room collections and sync barrier")
                     }
                     val approvals = live.sync.canApprove
+                    val partial = mutableMapOf<String, JsonObject>()
                     val (workspace, projection) = withContext(Dispatchers.Default) {
-                        val home = snapshot.home(approvals)
+                        val home = traced("openbot.home.project") { snapshot.home(approvals, partial) }
                         val bots = home.bots.mapNotNull { Bot.from(it) }
                         val rooms = home.rooms.mapNotNull { Room.from(it) }
                         WorkspaceState(link = status,
@@ -217,6 +224,10 @@ internal class OpenBotWorkspace(
                                 SyncNames.CHANNELS in snapshot.unavailable -> "Rooms are unavailable on this server."
                                 else -> null
                             },
+                            steerQueue = bots.mapNotNull { bot ->
+                                val queue = queuedDeliveries(bot.messages.orEmpty(), snapshot.turn(bot.id))
+                                if (queue.isEmpty()) null else bot.threadId to queue
+                            }.toMap(),
                             working = bots.filter { snapshot.working(it.id) }.map { it.threadId }.toSet() +
                                 rooms.filter { it.working }.map { it.threadId }) to snapshot.projection(home, emptyList())
                     }
@@ -230,6 +241,11 @@ internal class OpenBotWorkspace(
                     }.toSet()
                     val noRooms = SyncNames.CHANNELS in snapshot.unavailable
                     val exclusions = denied + listOfNotNull(SyncNames.AGENTS.takeIf { unavailable }, SyncNames.CHANNELS.takeIf { noRooms })
+                    if (unavailable || denied.isNotEmpty() && status !is Link.Online) {
+                        publishStream?.cancel()
+                        replies.reconcile(snapshot, emptySet(), emptyMap())
+                        streaming.value = replies.snapshot(stops)
+                    }
                     if (status is Link.Online) {
                         val now = System.currentTimeMillis()
                         optimisticWorking.entries.removeAll { (thread, sentAt) ->
@@ -237,11 +253,9 @@ internal class OpenBotWorkspace(
                                 workspace.bots.firstOrNull { it.threadId == thread }?.messages
                                     ?.any { !it.isUser && it.at > sentAt } == true
                         }
-                        for (b in workspace.bots) {
-                            val rows = b.messages ?: continue
-                            streamGuard.onThreadLoaded(b.threadId, rows, b.threadId in workspace.working)
-                        }
-                        val nextLive = streamGuard.liveSnapshot()
+                        stops.reconcile(snapshot)
+                        replies.reconcile(snapshot, workspace.working, partial)
+                        val nextLive = replies.snapshot(stops)
                         if (streaming.value != nextLive) streaming.value = nextLive
                     }
                     base = if (unavailable) WorkspaceState(link = status) else base.revalidated(workspace, denied)
@@ -396,7 +410,7 @@ internal class OpenBotWorkspace(
     }
 
     private fun render(link: Link = state.value.link) {
-        val visible = base.copy(bots = base.bots.map { bot ->
+        val visible = if (archive.isEmpty()) base else base.copy(bots = base.bots.map { bot ->
             archive[bot.id]?.let { hidden -> if (hidden == bot.hidden) bot else bot.copy(hidden = hidden) } ?: bot
         })
         if (delivered.isNotEmpty()) {
@@ -404,19 +418,28 @@ internal class OpenBotWorkspace(
             delivered.values.removeAll { sent -> sent.settled(base.rowsOf(sent.thread), now) }
         }
         if (pending.isEmpty() && delivered.isEmpty()) {
-            state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys)
+            state.value = visible.copy(link = link, working = stops.visible(visible.working) + optimisticWorking.keys)
             return
         }
+        val changed = pending.values.mapTo(HashSet()) { it.first.threadId }
+        delivered.values.mapTo(changed) { it.thread }
         fun transcript(thread: String, rows: List<Message>?): List<Message>? {
+            if (thread !in changed) return rows
             val local = delivered.values.filter { it.thread == thread }.map { it.message } +
                 pending.values.filter { it.first.threadId == thread }.map { it.second }
             return if (local.isEmpty()) rows else rows.orEmpty() + local.filterNot { message ->
                 rows?.any { it.sendId == message.sendId } == true
             }
         }
-        state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys, failedSends = failed.toSet(),
-            bots = visible.bots.map { it.copy(messages = transcript(it.threadId, it.messages)) },
-            rooms = base.rooms.map { it.copy(messages = transcript(it.threadId, it.messages)) })
+        state.value = visible.copy(link = link, working = stops.visible(visible.working) + optimisticWorking.keys, failedSends = failed.toSet(),
+            bots = visible.bots.map { bot ->
+                val rows = transcript(bot.threadId, bot.messages)
+                if (rows === bot.messages) bot else bot.copy(messages = rows)
+            },
+            rooms = visible.rooms.map { room ->
+                val rows = transcript(room.threadId, room.messages)
+                if (rows === room.messages) room else room.copy(messages = rows)
+            })
     }
 
     private fun remote() = live.rpc?.takeIf { state.value.link is Link.Online } ?: throw RpcFailure.Unsupported()
@@ -447,7 +470,7 @@ internal class OpenBotWorkspace(
         failed.remove(item.sendId)
         val started = System.currentTimeMillis()
         optimisticWorking[item.threadId] = started
-        render()
+        traced("openbot.send.optimistic") { render() }
         // Dispatch immediately: disk persistence and restore must not delay first send.
         flush()
         scope.launch {
@@ -481,7 +504,12 @@ internal class OpenBotWorkspace(
                     val unavailable = live.sync.state.unavailable
                     check(item.deliverable(base) && chat.logName !in unavailable && chat.metaName !in unavailable)
                     val known = base.rowsOf(item.threadId).mapTo(HashSet()) { it.id }
-                    live.sends.send(rpc, chat, item.text, item.sendId, item.replyToId, item.attachments.map { it.path })
+                    val recipient = if (chat.kind == TargetKind.CHANNEL && item.text.trimStart().startsWith('@')) {
+                        val members = base.rooms.find { it.id == chat.id }?.memberIds.orEmpty()
+                        channelRecipient(item.text, base.bots.filter { it.id in members }.associate { it.id to it.name })
+                            ?.takeIf { it in item.mentions }
+                    } else null
+                    live.sends.send(rpc, chat, item.text, item.sendId, item.replyToId, item.attachments.map { it.path }, recipient)
                     pending.remove(item.sendId)?.let { (_, message) ->
                         delivered[item.sendId] = Delivered(item.threadId, message.accepted(), known, System.currentTimeMillis())
                         scope.launch {
@@ -521,37 +549,70 @@ internal class OpenBotWorkspace(
         }
     }
 
-    fun interrupt(bot: String?, room: String?) {
-        val thread = bot?.let { "AGENT:$it" } ?: room?.let { "CHANNEL:$it" }
-        if (thread != null) {
-            optimisticWorking.remove(thread)
-            streamGuard.clearLive(thread)
-            streaming.value = streamGuard.liveSnapshot()
-            base = base.copy(working = base.working - thread)
-            render()
-        }
-        platform.clearTurns()
+    private val queueActions = mutableSetOf<Pair<String, String>>()
+
+    fun queueAction(bot: String, thread: String, delivery: String, steer: Boolean) {
+        val chat = ChatKey(TargetKind.AGENT, bot)
+        if (chat != active || thread != chat.thread) return
+        val entry = base.steerQueue[thread]?.singleOrNull { it.queueId == delivery } ?: return
+        val key = thread to delivery
+        if (!queueActions.add(key)) return
         scope.launch {
             try {
-                val snapshot = live.sync.state
+                if (steer && (entry.expectedTurn == null || entry.expectedTurn != live.sync.state.turn(bot))) {
+                    error("The active turn changed. Review the queue.")
+                    return@launch
+                }
+                remote().queueCommand(bot, delivery, steer, entry.expectedTurn)
+                // Only the synced delivery can remove the item.
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error("The server could not update this queued message.")
+            } finally {
+                queueActions.remove(key)
+            }
+        }
+    }
+
+    fun interrupt(bot: String?, room: String?) {
+        val thread = bot?.let { "AGENT:$it" } ?: room?.let { "CHANNEL:$it" } ?: return
+        val snapshot = live.sync.state
+        val id = if (bot != null) snapshot.turn(bot) else snapshot.runningChannelTask(checkNotNull(room))
+        val peer = live.rpc
+        if (peer == null || state.value.link !is Link.Online || id == null) {
+            error("Could not stop the active OpenBot turn.")
+            return
+        }
+        val target = stops.begin(thread, id) ?: return
+        optimisticWorking.remove(thread)
+        streaming.value = replies.snapshot(stops)
+        render()
+        platform.refreshTurn(thread)
+        scope.launch {
+            try {
                 if (bot != null) {
-                    remote().http(Routes.stop(bot), buildJsonObject {
-                        put("turnId", checkNotNull(snapshot.turn(bot)))
-                    }, capabilities)
+                    peer.http(Routes.stop(bot), buildJsonObject { put("turnId", id) }, capabilities)
                 } else {
-                    val chat = ChatKey(TargetKind.CHANNEL, checkNotNull(room))
-                    val task = snapshot.metadata(chat).objects("tasks").single { it.text("state") == "running" }
-                    remote().http(channelCommand, buildJsonObject {
+                    peer.http(channelCommand, buildJsonObject {
                         put("type", "stop")
                         put("channelId", room)
-                        put("taskId", checkNotNull(task.text("id")))
+                        put("taskId", id)
                         put("operationId", UUID.randomUUID().toString())
                         put("recipientAgentId", JsonNull)
                     }, capabilities)
                 }
+                if (live.rpc === peer && stops.hides(thread, id)) replies.stop(thread, id)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) { error("Could not stop the active OpenBot turn.") }
+            } catch (_: Exception) {
+                if (stops.reject(target)) {
+                    streaming.value = replies.snapshot(stops)
+                    render()
+                    platform.refreshTurn(thread)
+                    error("Could not stop the active OpenBot turn.")
+                }
+            }
         }
     }
 
@@ -630,7 +691,7 @@ internal class Delivered(val thread: String, val message: Message, private val k
     // Rooms do not echo the client's ID, so a new message from the person with the same text also counts.
     fun settled(rows: List<Message>, now: Long): Boolean = now - at >= PATIENCE || rows.any { row ->
         row.sendId != null && row.sendId == message.sendId ||
-            row.isUser && row.id !in known && row.text.trim() == message.text.trim()
+            row.isUser && row.sendId == null && row.id !in known && row.text.trim() == message.text.trim()
     }
 
     companion object { const val PATIENCE = 20_000L }

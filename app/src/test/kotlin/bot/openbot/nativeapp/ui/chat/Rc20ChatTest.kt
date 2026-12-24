@@ -25,6 +25,7 @@ class Rc20ChatTest {
         assertFalse(sent.settled(listOf(message("m1", "user", "Yo open browser")), 1_200))
         assertFalse(sent.settled(listOf(message("m2", "bot", "Yo open browser")), 1_200))
         assertTrue(sent.settled(listOf(message("m2", "user", "Yo open browser", "s1")), 1_200))
+        assertFalse(sent.settled(listOf(message("m3", "user", "Yo open browser", "s2")), 1_200))
         // Rooms do not echo the client's ID.
         assertTrue(sent.settled(listOf(message("m3", "user", "Yo open browser ")), 1_200))
         assertTrue(sent.settled(emptyList(), 1_000 + Delivered.PATIENCE))

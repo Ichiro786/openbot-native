@@ -371,7 +371,7 @@ private fun Conversation(
     }
     val openedAt = remember(threadId) { System.currentTimeMillis() }
     val initial = remember(threadId, messages == null) { messages?.mapTo(HashSet()) { it.id } }
-    val handoff = remember(threadId) { IntArray(1) }
+    val handoff = remember(threadId) { ReplyHandoff() }
     val played = remember(threadId) { HashSet<String>() }
     val arrived = remember(threadId, messages, initial) { arrivals(messages, initial, openedAt) }
     val prefs by model.settings.phase3.collectAsStateWithLifecycle(Phase3Prefs())
@@ -588,7 +588,7 @@ private fun Conversation(
             ) {
                 if (showLive) item(key = "live/$threadId", contentType = "live") {
                     val live by remember(ws, threadId) { ws.streaming.map { it[threadId] }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember(ws, threadId) { ws.streaming.value[threadId] })
-                    LiveBubble(live, bot?.body, bot?.tint, onShown = { handoff[0] = it }, modifier = Modifier.listMotion(this, still, slide))
+                    LiveBubble(live, bot?.body, bot?.tint, onShown = handoff::shown, modifier = Modifier.listMotion(this, still, slide))
                 }
                 if (working && liveArtifact != null) item(key = "artifact-live/$threadId", contentType = "artifactLive") {
                     ArtifactLiveRow(liveArtifact!!, messages, modifier = Modifier.listMotion(this, still, slide))
@@ -606,7 +606,11 @@ private fun Conversation(
                 items(entries, key = { it.key }, contentType = { e -> when { e is Entry.Steps -> 0; e.first.kind == "compaction" -> 4; e.first.card != null -> 1; e.first.isUser -> 2; else -> 3 } }) { entry ->
                     val message = entry.first
                     val isNew = remember(entry.key) { message.id in arrived && played.add(entry.key) }
-                    val takesOver = remember(entry.key) { if (isNew && !message.isUser && entry is Entry.One) handoff[0].also { handoff[0] = 0 } else 0 }
+                    val takesOver = remember(entry.key) {
+                        if (isNew && !message.isUser && entry is Entry.One && !message.isRichCard && message.kind == "text")
+                            handoff.take(message.text)
+                        else 0
+                    }
                     Column(
                         Modifier.listMotion(this, still, slide)
                             .arrive(isNew && takesOver == 0, rise = if (message.isUser) 18.dp else 10.dp, origin = if (message.isUser) TransformOrigin(1f, 1f) else TransformOrigin(0f, 1f)),

@@ -27,7 +27,7 @@ internal fun Snapshot.cachedHome() = WorkspaceState(loaded = true,
 internal fun WorkspaceState.revalidated(next: WorkspaceState, denied: Set<String> = emptySet()): WorkspaceState {
     if (!loaded) return next
     if (next.link is Link.Syncing) return copy(
-        link = next.link, working = emptySet(),
+        link = next.link, working = emptySet(), steerQueue = emptyMap(),
         bots = bots.map { bot -> bot.copy(messages = bot.messages
             ?.takeUnless { bot.threadId in denied }?.filter { it.card == null }) },
         rooms = rooms.map { room -> room.copy(working = false,

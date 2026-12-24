@@ -92,7 +92,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.SideEffect
@@ -515,7 +514,7 @@ fun ToolLine(message: Message) {
         }
         val reason = listOf("stopReason", "stoppedReason", "finishReason", "reason").firstNotNullOfOrNull { tool?.str(it) }
             ?: listOf("stopReason", "stoppedReason", "finishReason").firstNotNullOfOrNull { message.raw.str(it) }
-        Text(listOfNotNull(name, status, reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
+        Text(listOfNotNull(name, status, tool?.str("elapsed"), reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -563,6 +562,14 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
     if (workspace.isOpenBot) {
         if (botId != null && card.str("kind") in setOf("mcp-sign-in", "marketplace-suggestion")) {
             return bot.openbot.nativeapp.ui.settings.ChatConnectionCard(workspace, card, openPlugin)
+        }
+        if (card.str("kind") == "memory-receipt") {
+            Text("Memory · ${card.str("detail").orEmpty()}",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp).testTag("memory.receipt"),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return
         }
         if (card.str("kind") == "a2ui") {
             val root = card["surface"] as? JsonObject
@@ -920,18 +927,14 @@ fun BubbleBody(
 fun BubbleShape(mine: Boolean) = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = if (mine) 24.dp else 8.dp, bottomEnd = if (mine) 8.dp else 24.dp)
 
 @Composable
-fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> Unit = {}, modifier: Modifier = Modifier) {
+fun LiveBubble(text: String?, body: String?, color: String?, onShown: (String) -> Unit = {}, modifier: Modifier = Modifier) {
     val theme = LocalOpenBot.current
     val shown = rememberReveal(text.orEmpty())
-    SideEffect { onShown(shown.length) }
+    SideEffect { onShown(shown) }
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
                 .background(if (theme.chat == Preset.Tonal) Color.Transparent else theme.botBubble)
-                .then(
-                    if (theme.reducedMotion) Modifier
-                    else Modifier.animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)),
-                )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             if (shown.isBlank()) Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1422,7 +1422,7 @@ private fun QueuedStrip(workspace: Workspace, botId: String, threadId: String, w
                         Text(item.why ?: "Waiting for this turn", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (working) TextButton(onClick = { haptic(Haptic.CONFIRM); workspace.steerQueued(botId, threadId, item.queueId) }, modifier = Modifier.testTag("queue.steer")) { Text("Steer now") }
+                    if (working && (!workspace.isOpenBot || item.expectedTurn != null)) TextButton(onClick = { haptic(Haptic.CONFIRM); workspace.steerQueued(botId, threadId, item.queueId) }, modifier = Modifier.testTag("queue.steer")) { Text("Steer now") }
                     IconButton(onClick = { haptic(Haptic.TAP); workspace.cancelQueued(botId, threadId, item.queueId) }, modifier = Modifier.testTag("queue.cancel")) {
                         Icon(Icons.Rounded.Close, "Take back", tint = scheme.onSurfaceVariant)
                     }

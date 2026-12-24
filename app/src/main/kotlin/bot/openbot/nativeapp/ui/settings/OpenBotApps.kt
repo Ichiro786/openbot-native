@@ -25,7 +25,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.protocol.CallbackValidation
@@ -44,7 +43,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal class AppPage(val ws: Workspace, peer: IntegrationSession, private val scope: CoroutineScope) {
     var peer by mutableStateOf(peer)
     var revision by mutableLongStateOf(0)
-    var refreshTick by mutableLongStateOf(0)
     var upstream = 0L
     var busy by mutableStateOf(false)
         private set
@@ -86,7 +84,7 @@ internal fun OpenBotAppPage(ws: Workspace, title: String, onBack: () -> Unit, co
         val modifier = if (scroll == null) Modifier else Modifier.nestedScroll(scroll.nestedScrollConnection)
         Column(modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
             val refresh: @Composable () -> Unit = {
-                IconButton({ page.refreshTick++; page.revision++ }, enabled = !page.busy) { Icon(Icons.Rounded.Refresh,"Refresh") }
+                IconButton({ page.peer.mcpChecks.clear(); page.revision++ }, enabled = !page.busy) { Icon(Icons.Rounded.Refresh,"Refresh") }
             }
             if (scroll == null) GlassTopBar(title, onBack, subtitle = ws.saved.shown, actions = refresh)
             else MediumTopAppBar(
@@ -118,10 +116,10 @@ internal fun <T : Any> AppData(
 ) {
     var data by remember { mutableStateOf<T?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(page.revision, page.peer) {
+    ResumedReadEffect(page.revision, page.peer) {
         error = null
         val peer = page.peer
-        if (peer.offline && data != null && observe == null) return@LaunchedEffect
+        if (peer.offline && data != null && observe == null) return@ResumedReadEffect
         if (data == null && !peer.offline) {
             try { data = peer.cached?.let { load(it) } }
             catch (e: CancellationException) { throw e }
@@ -350,44 +348,9 @@ private fun AppPanel(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-internal class OpenBotMcpHealthViewModel : ViewModel() {
-    val health = mutableStateMapOf<String, McpServerHealth>()
-    private val inFlight = mutableSetOf<String>()
-
-    fun clear() {
-        health.clear()
-        inFlight.clear()
-    }
-
-    fun clearServer(id: String) {
-        health.remove(id)
-        inFlight.remove(id)
-    }
-
-    suspend fun verify(peer: IntegrationSession, id: String, force: Boolean = false) {
-        if (peer.offline) return
-        if (!force && id in health && health[id] !is McpServerHealth.Unknown) return
-        if (!inFlight.add(id)) return
-        health[id] = McpServerHealth.Checking
-        try {
-            val count = peer.testInstalledMcp(id)
-            health[id] = McpServerHealth.Connected(count)
-        } catch (e: CancellationException) {
-            health.remove(id)
-            throw e
-        } catch (e: McpTestFailure) {
-            health[id] = e.health
-        } catch (e: Exception) {
-            health[id] = classifyMcpTestFailure(integrationError(e))
-        } finally {
-            inFlight.remove(id)
-        }
-    }
-}
-
 @Composable
 private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, error: String?,
-    chatFlow: MutableState<String?>? = null, healthVm: OpenBotMcpHealthViewModel? = null) {
+    chatFlow: MutableState<String?>? = null) {
     val chat = chatFlow != null
     val id = server.id
     val name = server.name
@@ -399,28 +362,20 @@ private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, er
     var menu by remember { mutableStateOf(false) }
     var flow by (chatFlow ?: rememberSaveable(id) { mutableStateOf<String?>(null) })
     var configure by rememberSaveable(id) { mutableStateOf(false) }
-    var localHealth by remember(id) { mutableStateOf<McpServerHealth>(McpServerHealth.Unknown) }
-    val currentHealth = healthVm?.health?.get(id) ?: localHealth
-    val setHealth: (McpServerHealth) -> Unit = { next ->
-        if (healthVm != null) healthVm.health[id] = next else localHealth = next
-    }
-    LaunchedEffect(id, page.peer, page.revision, signed, enabled) {
-        if (!page.peer.offline && http && enabled && signed && status != null && !chat) {
-            if (healthVm != null) {
-                healthVm.verify(page.peer, id, force = false)
-            } else if (localHealth is McpServerHealth.Unknown) {
-                localHealth = McpServerHealth.Checking
-                try {
-                    val count = page.peer.testInstalledMcp(id)
-                    localHealth = McpServerHealth.Connected(count)
-                } catch (e: CancellationException) {
-                    localHealth = McpServerHealth.Unknown
-                    throw e
-                } catch (e: McpTestFailure) {
-                    localHealth = e.health
-                } catch (e: Exception) {
-                    localHealth = classifyMcpTestFailure(integrationError(e))
-                }
+    var localHealth by remember(id, page.peer, enabled, signed) { mutableStateOf<McpServerHealth>(McpServerHealth.Unknown) }
+    val currentHealth = localHealth
+    ResumedReadEffect(id, page.peer, page.revision, signed, enabled, http) {
+        if (!page.peer.offline && http && enabled && signed) {
+            if (localHealth !is McpServerHealth.Connected) localHealth = McpServerHealth.Checking
+            try {
+                localHealth = McpServerHealth.Connected(page.peer.verifyHttpMcp(id))
+            } catch (e: CancellationException) {
+                if (localHealth is McpServerHealth.Checking) localHealth = McpServerHealth.Unknown
+                throw e
+            } catch (e: McpTestFailure) {
+                localHealth = e.health
+            } catch (e: Exception) {
+                localHealth = classifyMcpTestFailure(integrationError(e))
             }
         }
     }
@@ -433,16 +388,17 @@ private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, er
     }
     val test = {
         page.run {
-            setHealth(McpServerHealth.Checking)
+            page.peer.mcpChecks.clear()
+            localHealth = McpServerHealth.Checking
             try {
                 val count = page.peer.testInstalledMcp(id)
-                setHealth(McpServerHealth.Connected(count))
+                localHealth = McpServerHealth.Connected(count)
                 page.notice = "$count tool${if (count == 1L) "" else "s"} available"
             } catch (e: McpTestFailure) {
-                setHealth(e.health)
+                localHealth = e.health
                 throw e
             } catch (e: Exception) {
-                setHealth(classifyMcpTestFailure(integrationError(e)))
+                localHealth = classifyMcpTestFailure(integrationError(e))
                 throw e
             }
         }
@@ -460,7 +416,7 @@ private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, er
                 DropdownMenuItem({ Text("Test") }, { menu = false; test() })
                 DropdownMenuItem({ Text(if (enabled) "Disable" else "Enable") }, {
                     menu = false
-                    healthVm?.clearServer(id)
+                    page.peer.mcpChecks.clear()
                     localHealth = McpServerHealth.Unknown
                     page.run { page.peer.changeMcp(id, !enabled) }
                 })
@@ -470,7 +426,7 @@ private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, er
                 if (signed) DropdownMenuItem({ Text("Sign out") }, {
                     menu = false
                     page.remove("Sign out of $name on this server?") {
-                        healthVm?.clearServer(id)
+                        page.peer.mcpChecks.clear()
                         localHealth = McpServerHealth.Unknown
                         page.peer.signOutMcp(id)
                     }
@@ -478,7 +434,7 @@ private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, er
                 DropdownMenuItem({ Text("Remove", color = MaterialTheme.colorScheme.error) }, {
                     menu = false
                     page.remove("Remove $name from ${page.ws.saved.shown}?") {
-                        healthVm?.clearServer(id)
+                        page.peer.mcpChecks.clear()
                         page.peer.changeMcp(id, null)
                     }
                 })
@@ -495,14 +451,14 @@ private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, er
         healthNeedsSignIn != null -> "Needs sign-in"
         healthError != null -> "Error"
         status == null || page.peer.offline -> "Saved · offline"
+        !enabled -> "Disabled"
         checking -> if (signed) "Verifying…" else "Testing…"
         verifiedConnected != null -> {
             val n = verifiedConnected.toolCount
             if (chat) status.signInLabel(id) else "Connected · $n tool${if (n == 1L) "" else "s"}"
         }
-        signed -> if (chat) status.signInLabel(id) else "Signed in"
+        signed -> "Signed in"
         relay -> "Needs sign-in"
-        !enabled -> "Disabled"
         else -> "Installed"
     }
     val colors = MaterialTheme.colorScheme
@@ -543,7 +499,7 @@ private fun ServerControls(page: AppPage, server: McpRow, status: McpStatus?, er
     if (manage && configure) OAuthClient(page, server) { configure = false }
     flow?.let { active ->
         RelayReturn(page.peer, active, page.busy, page::run, { flow = null }, name, start) {
-            healthVm?.clearServer(id)
+            page.peer.mcpChecks.clear()
             localHealth = McpServerHealth.Unknown
             page.revision++
         }
@@ -597,31 +553,51 @@ internal fun ChatConnectionCard(ws: Workspace, card: JsonObject, openPlugin: (St
             Text("Reconnect to check sign-in.")
             return@AppPanel
         }
-        val page = remember(ws, id) { AppPage(ws, peer, scope) }
-        SideEffect { page.peer = peer }
-        LaunchedEffect(revision) { page.revision++ }
+        val page = remember(ws, id, peer) { AppPage(ws, peer, scope).also { it.upstream = revision } }
+        LaunchedEffect(revision, page) {
+            if (page.upstream != revision) { page.upstream = revision; page.revision++ }
+        }
         if (app != null) {
             val connector = connectorLabels[app]
             val target = if (connector != null) "connector:$app" else app
             AppData(page, {
                 if (connector != null) {
                     val status = connectorStatus(app)
-                    connector to (status.text("state") == "connected" ||
-                        status.objects("connections").any { it.text("state") == "connected" })
+                    val bots = ws.state.value.bots.map { it.id }.toSet()
+                    connector to connectorSummary(status, app, bots).label
                 } else {
                     val plugin = plugins().find { it.slug == app } ?: throw RpcFailure.Http(404)
                     val servers = mcpServers(listOf(plugin))
                     val signed = if (offline || plugin.apps.none { it.method == "link" }) emptySet() else mcpStatus().signedIn
-                    plugin.info.string("name") to plugin.apps.all { entry ->
-                        servers.any { entry in it.apps && it.enabled && (entry.method != "link" || it.id in signed) }
+                    val installed = plugin.apps.map { entry ->
+                        servers.firstOrNull { entry in it.apps && it.enabled && (entry.method != "link" || it.id in signed) }
                     }
+                    val label = when {
+                        installed.isEmpty() || installed.any { it == null } -> "Connect"
+                        installed.any { it?.transport != "http" || it.id !in signed } -> "Installed"
+                        else -> try {
+                            installed.filterNotNull().distinctBy { it.id }.forEach { verifyHttpMcp(it.id) }
+                            "Connected"
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            "Check connection"
+                        }
+                    }
+                    plugin.info.string("name") to label
                 }
-            }) { (name, connected) ->
+            }) { (name, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BrandLogo(app, name)
                     Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    if (connected) Text("Connected", color = MaterialTheme.colorScheme.primary)
-                    else Button({ openPlugin(target) }) { Text("Connect") }
+                    if (label == "Connected") Text(label, color = MaterialTheme.colorScheme.primary)
+                    else Button({ openPlugin(target) }) {
+                        Text(when (label) {
+                            "Installed" -> "Installed"
+                            "Check connection" -> "Check connection"
+                            else -> "Connect"
+                        })
+                    }
                 }
             }
             return@AppPanel
@@ -637,14 +613,6 @@ internal fun ChatConnectionCard(ws: Workspace, card: JsonObject, openPlugin: (St
 
 @Composable
 internal fun OpenBotMcp(page: AppPage) {
-    val healthVm = viewModel<OpenBotMcpHealthViewModel>(key = "mcp-health:${page.ws.saved.place.id}")
-    var lastRefreshTick by remember { mutableLongStateOf(page.refreshTick) }
-    LaunchedEffect(page.refreshTick) {
-        if (page.refreshTick != lastRefreshTick) {
-            lastRefreshTick = page.refreshTick
-            healthVm.clear()
-        }
-    }
     AppData(page, { installedApps() }) { data ->
         var add by rememberSaveable { mutableStateOf(false) }
         var query by rememberSaveable { mutableStateOf("") }
@@ -683,7 +651,7 @@ internal fun OpenBotMcp(page: AppPage) {
             visible.groupBy { it.enabled }.toSortedMap(reverseOrder()).forEach { (enabled, group) ->
                 item { Text(if (enabled) "Enabled" else "Disabled", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                 items(group, key = { it.id }) { server ->
-                    AppPanel { ServerControls(page, server, data.status, data.error, healthVm = healthVm) }
+                    AppPanel { ServerControls(page, server, data.status, data.error) }
                 }
             }
         }
@@ -825,14 +793,8 @@ internal fun RelayReturn(
     val vm = viewModel<OpenBotRelayViewModel>(key = "relay:$id")
     SideEffect { vm.bind(id) }
     var address by remember(id) { mutableStateOf("") }
-    var resumeTick by remember { mutableIntStateOf(0) }
     val body = remember(id) { buildJsonObject { put("flowId", id) } }
     val arrivedReturn by pendingMcpReturn.asStateFlow().collectAsState()
-
-    LifecycleResumeEffect(id) {
-        resumeTick++
-        onPauseOrDispose {}
-    }
 
     fun openExternal(link: String) {
         if (!openBrowserTab(context, link)) {
@@ -883,8 +845,8 @@ internal fun RelayReturn(
         }
     }
 
-    LaunchedEffect(id, peer, resumeTick) {
-        if (peer.offline || vm.phase in setOf("succeeded", "failed")) return@LaunchedEffect
+    ResumedReadEffect(id, peer) {
+        if (peer.offline || vm.phase in setOf("succeeded", "failed")) return@ResumedReadEffect
         try {
             var failures = 0
             while (isActive && vm.flowId == id && vm.phase == "waiting") {
@@ -934,7 +896,7 @@ internal fun RelayReturn(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e is RpcFailure.Unsupported && e.reason == "retired") return@LaunchedEffect
+            if (e is RpcFailure.Unsupported && e.reason == "retired") return@ResumedReadEffect
             vm.showInAppAuth = false
             val msg = if (e is RpcFailure.Http && e.status == 404) {
                 "Sign-in expired on the server. Start again for a fresh link."

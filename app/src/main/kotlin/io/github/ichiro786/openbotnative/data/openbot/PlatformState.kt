@@ -78,14 +78,14 @@ internal fun calendarRows(calendar: JsonObject, now: Long): List<Tile> {
     }
 }
 
-internal suspend fun OpenBotRpc.calendar(): List<Tile> {
+internal suspend fun OpenBotRpc.calendar(includeHistory: Boolean = false): RoutineWindow {
     val now = Instant.now()
     val body = buildJsonObject {
-        put("from", now.toString())
+        put("from", (if (includeHistory) now.minusSeconds(86400) else now).toString())
         put("to", now.plusSeconds(86400).toString())
         put("upcomingRunLimit", 20)
     }
-    return calendarRows(http(Route("POST", "/v1/routine-calendar"), body, capabilities).jsonObject, now.toEpochMilli())
+    return routineWindow(http(Route("POST", "/v1/routine-calendar"), body, capabilities).jsonObject, now.toEpochMilli())
 }
 
 internal enum class Turn { WORKING, NEEDS, DONE }
@@ -106,3 +106,43 @@ internal fun targetId(scope: String, thread: String) =
 
 internal fun Projection.resolveTarget(scope: String, target: String): String? =
     rows(Panel.RECENT).firstOrNull { targetId(scope, it.thread) == target }?.thread
+
+internal data class RoutineWindow(val upcoming: List<Tile>, val recent: List<Tile>)
+
+/** routine-calendar-v1 history uses per-routine gap encoding and parallel arrays.
+ * The run ID is not a chat message ID. Route only to the owning conversation. */
+internal fun routineWindow(calendar: JsonObject, now: Long): RoutineWindow {
+    if (calendar["tooLarge"] == JsonPrimitive(true)) malformed()
+    val routines = calendar.objects("routines").associateBy { it.text("id") }
+    val recent = calendar.objects("history").mapNotNull { row ->
+        val entry = routines[row.text("routineId") ?: return@mapNotNull null] ?: return@mapNotNull null
+        val owner = entry["owner"] as? JsonObject ?: return@mapNotNull null
+        val thread = when (owner.text("kind")) {
+            "agent" -> "AGENT:" + segment(owner.string("agentId"))
+            "channel" -> "CHANNEL:" + segment(owner.string("channelId"))
+            else -> return@mapNotNull null
+        }
+        val times = row.getValue("times").jsonArray
+        val statuses = row.getValue("statuses").jsonArray
+        if (times.size != statuses.size || times.size != row.getValue("ids").jsonArray.size) malformed()
+        var at = 0L
+        var latest: Tile? = null
+        for ((i, gap) in times.withIndex()) {
+            at = Math.addExact(at, gap.jsonPrimitive.long.also { require(it >= 0) })
+            if (at > now) break
+            val status = when (statuses[i].jsonPrimitive.content) {
+                "succeeded" -> "Completed"
+                "needs-attention" -> "Needs attention"
+                "failed" -> "Failed"
+                "interrupted" -> "Interrupted"
+                "cancelled" -> "Cancelled"
+                "running" -> "Running"
+                "queued" -> "Queued"
+                else -> continue
+            }
+            latest = Tile(thread, "${entry.string("name").take(100)} · $status", at)
+        }
+        latest
+    }
+    return RoutineWindow(calendarRows(calendar, now), recent.sortedByDescending { it.time })
+}

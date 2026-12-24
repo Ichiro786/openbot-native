@@ -201,7 +201,8 @@ fun freshStartsFirst(messages: List<Message>): List<Message> {
 fun timeline(messages: List<Message>, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Entry> {
     val groups = mutableListOf<MutableList<Message>>()
     for (message in freshStartsFirst(messages)) {
-        if (message.hidden) continue
+        if (message.hidden || message.raw["queuedDelivery"] != null ||
+            message.raw["cancelledDelivery"] != null) continue
         val step = message.kind == "activity" && !message.isRichCard
         val last = groups.lastOrNull()
         if (step && last != null && last.last().let { it.kind == "activity" && !it.isRichCard }) last.add(message)
@@ -220,7 +221,7 @@ fun timeline(messages: List<Message>, zone: java.time.ZoneId = java.time.ZoneId.
 /** The newest bot reply that nothing from the person has followed, given entries newest first. */
 fun latestReply(newestFirst: List<Entry>): Message? {
     for (entry in newestFirst) {
-        if (entry is Entry.Steps || entry.first.kind == "compaction") continue
+        if (entry is Entry.Steps || entry.first.kind == "compaction" || entry.first.card?.str("kind") == "memory-receipt") continue
         val message = entry.first
         return message.takeIf { !it.isUser && !it.isRichCard && messageMedia(it).text.isNotBlank() }
     }
@@ -239,7 +240,7 @@ fun safeCut(text: String, index: Int): Int {
 }
 
 /** Characters per second for a reveal [backlog] characters behind: steady when close, quicker the further it lags. */
-fun revealSpeed(backlog: Int): Float = (backlog * 4.5f).coerceIn(55f, 1800f)
+fun revealSpeed(backlog: Int): Float = (backlog * 10f).coerceIn(55f, 1800f)
 
 /**
  * Pure frame-aligned reveal coalescer (target ~24ms / ~41 updates/sec) so high-refresh displays (90/120Hz)
@@ -250,4 +251,42 @@ object StreamReveal {
 
     fun shouldEmit(lastEmitNanos: Long, nowNanos: Long, reachedTarget: Boolean): Boolean =
         reachedTarget || lastEmitNanos == 0L || (nowNanos - lastEmitNanos) >= MIN_EMIT_INTERVAL_NANOS
+}
+
+/** A frame clock lives as long as the visible reply, even across bursts. */
+internal class RevealClock(start: Int) {
+    private var pending = start
+    private var visible = start
+    private var carry = 0f
+    private var lastFrame = 0L
+    private var lastEmit = 0L
+
+    fun advance(target: String, now: Long): Int {
+        val dt = if (lastFrame == 0L) 0.016f else ((now - lastFrame) / 1_000_000_000f).coerceIn(0f, 0.1f)
+        lastFrame = now
+        pending = pending.coerceAtMost(target.length)
+        carry += revealSpeed(target.length - pending) * dt
+        val step = carry.toInt()
+        carry -= step
+        pending = safeCut(target, pending + step.coerceAtLeast(if (visible == 0) 1 else 0))
+        if (pending != visible && StreamReveal.shouldEmit(lastEmit, now, pending == target.length)) {
+            visible = pending
+            lastEmit = now
+        }
+        return visible
+    }
+}
+
+/** The typing placeholder may clear before the final row is composed. Preserve
+ * the last drawn prefix, but never apply a raw character count to unrelated text. */
+internal class ReplyHandoff {
+    private var prefix = ""
+    fun shown(text: String) {
+        if (text.isNotEmpty()) prefix = text
+    }
+    fun take(text: String): Int {
+        val shown = prefix
+        prefix = ""
+        return if (text.startsWith(shown)) safeCut(text, shown.length) else 0
+    }
 }
