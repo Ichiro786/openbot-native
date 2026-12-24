@@ -92,7 +92,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.SideEffect
@@ -920,18 +919,14 @@ fun BubbleBody(
 fun BubbleShape(mine: Boolean) = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = if (mine) 24.dp else 8.dp, bottomEnd = if (mine) 8.dp else 24.dp)
 
 @Composable
-fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> Unit = {}, modifier: Modifier = Modifier) {
+fun LiveBubble(text: String?, body: String?, color: String?, onShown: (String) -> Unit = {}, modifier: Modifier = Modifier) {
     val theme = LocalOpenBot.current
     val shown = rememberReveal(text.orEmpty())
-    SideEffect { onShown(shown.length) }
+    SideEffect { onShown(shown) }
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
                 .background(if (theme.chat == Preset.Tonal) Color.Transparent else theme.botBubble)
-                .then(
-                    if (theme.reducedMotion) Modifier
-                    else Modifier.animateContentSize(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)),
-                )
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             if (shown.isBlank()) Row(verticalAlignment = Alignment.CenterVertically) {

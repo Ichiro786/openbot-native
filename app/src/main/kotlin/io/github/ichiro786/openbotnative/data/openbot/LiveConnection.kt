@@ -8,6 +8,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /** Parsed OpenBot `conversation-delta` streaming chunk (Team protocol `provider-aware-codec.ts`). */
 internal data class ConversationDelta(
@@ -15,6 +17,8 @@ internal data class ConversationDelta(
     val turnId: String?,
     val messageId: String?,
     val delta: String,
+    val revision: Long?,
+    val publicThread: String?,
 )
 
 private val HIDDEN_DELTA_ITEMS = setOf(
@@ -33,6 +37,8 @@ internal fun parseConversationDelta(payload: JsonObject?): ConversationDelta? {
         turnId = payload.text("turnId"),
         messageId = payload.text("messageId"),
         delta = delta,
+        revision = (payload["revision"] as? JsonPrimitive)?.longOrNull,
+        publicThread = payload.text("threadId"),
     )
 }
 
@@ -115,7 +121,9 @@ internal class LiveConnection(
                     }
                 }
                 val frame = raw?.let { withContext(decoder) { SyncCodec.decode(it) } }
+                val replay = frame is Event && frame.sequence <= sync.state.ack.throughSequence
                 if (frame != null) sync.event(frame)
+                if (replay) continue // Re-ACK, but never repeat side effects outside SyncStore.
                 val message = (frame as? Event)?.message
                 val event = (message as? Other)?.payload as? JsonObject
                 val change = event?.text("type")
@@ -155,6 +163,7 @@ internal class LiveConnection(
                 }
             }
         } finally {
+            onStreamReset()
             hub.detach()
             rpc = null
             sync.disconnected()

@@ -44,7 +44,7 @@ internal fun ServerState.working(id: String): Boolean {
     val finished = chats[chat]?.rows?.values?.any { row ->
         val message = row.value as? JsonObject ?: return@any false
         message.text("turnId") == turn && message.text("author") in setOf("assistant", "agent") &&
-            message.text("itemType") == "final_answer"
+            message.text("itemType") == "final_answer" && message.text("status") != "streaming"
     } == true
     if (finished) return false
     val active = runtime.objects("activeTurns").firstOrNull(::matches)
@@ -93,7 +93,8 @@ internal fun JsonObject.connectionCard(): JsonObject? {
     }
 }
 
-private fun LogState.messages(chat: ChatKey, active: String?, pending: List<JsonObject>): List<JsonObject> {
+private fun LogState.messages(chat: ChatKey, active: String?, pending: List<JsonObject>,
+    live: MutableMap<String, JsonObject>?): List<JsonObject> {
     val ordered = rows.values.sortedBy { it.order }
     val traces = ordered.mapNotNull { row ->
         val value = row.value as? JsonObject ?: return@mapNotNull null
@@ -144,6 +145,12 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
                     }
                     continue
                 }
+            }
+            if (live != null && active != null && outer.text("turnId") == active &&
+                outer.text("status") == "streaming" && outer.text("author") != "user" &&
+                outer.visibleChatMessage() && outer.text("text") != null) {
+                live[chat.thread] = outer
+                continue
             }
             row.message(chat)?.let(::add)
         }
@@ -301,7 +308,7 @@ internal fun approvalCard(request: JsonObject, canApprove: Boolean): JsonObject?
 }
 
 // Project only fields the inherited renderers need. Never pass host-supplied OpenBot card or HTML fields through.
-internal fun ServerState.home(canApprove: Boolean = false): Home {
+internal fun ServerState.home(canApprove: Boolean = false, live: MutableMap<String, JsonObject>? = null): Home {
     val pins = (collections[SyncNames.PINS]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject).objects("items")
         .map { it.text("kind") to it.text("id") }.toSet()
     val hidden = (collections[SyncNames.HIDDEN]?.get(SyncNames.SNAPSHOT)?.value as? JsonObject)
@@ -358,7 +365,8 @@ internal fun ServerState.home(canApprove: Boolean = false): Home {
             }
             put("hasMore", log?.olderCursor != null)
             if (log != null) putJsonArray("messages") {
-                log.messages(chat, if (agent) turn(id) else null, if (agent) prompts[id].orEmpty() else emptyList())
+                log.messages(chat, if (agent) turn(id) else null, if (agent) prompts[id].orEmpty() else emptyList(),
+                    live?.takeIf { agent && working(id) })
                     .forEach { add(it) }
                 if (agent) approvals[id].orEmpty().mapNotNull { approvalCard(it, canApprove) }.forEach { add(it) }
             }

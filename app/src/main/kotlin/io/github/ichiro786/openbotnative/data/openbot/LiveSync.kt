@@ -12,6 +12,7 @@ private const val PINS = "sidebar-pins-v1"
 internal const val REQUEST_SCOPE = "approval-request-scope-v1"
 private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
 internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, "pending-approval-v1", "file-request-id-v1", CALENDAR, ANDROID_PUSH,
+    "frame-deflate-v1", "conversation-delta-item-type-v1", "memory-changes-v1",
     "agent-memories-v1", "agent-builtin-memory-v1", "context-reset-v1",
     "vault-v1", "vault-v2", "agent-fast-mode-v1", "openbot-credits-events-v1", "usage-limit-event-v1",
     "message-pins-v1", "message-delete-v1", "agent-tasks-v1", "channel-chats-v1",
@@ -121,7 +122,7 @@ internal class LiveSync(private val key: ServerKey) {
 
     private fun subscribeLog(chat: ChatKey) {
         if (chat.kind == TargetKind.CHANNEL && CHANNELS in absentCapabilities) return
-        session.subscribe(chat.metaName).forEach { write(Control(it)) }
+        // sync-log-meta-v1 is required above. Android skips the redundant page-meta collection.
         val request = LogSubscribe(chat.logName, state.chats[chat]?.cursor, 100)
         session.subscribe(request)
         write(Control(request))
@@ -134,7 +135,6 @@ internal class LiveSync(private val key: ServerKey) {
         if (ready) active?.let {
             session.unsubscribe(it)
             write(Control(Unsubscribe(it.logName)))
-            write(Control(Unsubscribe(it.metaName)))
         }
         active = chat
         if (ready && chat != null) subscribeLog(chat)

@@ -35,7 +35,7 @@ internal class OpenBotWorkspace(
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val live = LiveConnection(record, hub = hub)
-    private val streamGuard = StreamGuard()
+    private val replies = TeamReplies()
     private var publishStream: Job? = null
     private val pending = mutableMapOf<String, Pair<Outgoing, Message>>()
     /** Accepted by the host but not in its log yet. Dropping these at once made the bubble vanish and the chat jump. */
@@ -180,17 +180,16 @@ internal class OpenBotWorkspace(
                         state.value = state.value.copy(connectionDetail = detail)
                     },
                     onDelta = { delta ->
-                        val working = delta.threadId in base.working || delta.threadId in optimisticWorking
-                        if (streamGuard.onContentDelta(delta.threadId, delta.turnId, delta.messageId, delta.delta, working)) {
+                        if (active?.thread == delta.threadId && replies.append(delta)) {
                             if (publishStream?.isActive != true) publishStream = scope.launch {
                                 delay(24)
-                                streaming.value = streamGuard.liveSnapshot()
+                                streaming.value = replies.snapshot()
                             }
                         }
                     },
                     onStreamReset = {
                         publishStream?.cancel()
-                        streamGuard.onSnapshot(emptyMap())
+                        replies.reset()
                         streaming.value = emptyMap()
                     },
                 ) { snapshot ->
@@ -208,8 +207,9 @@ internal class OpenBotWorkspace(
                         log.add("Waiting for bot and room collections and sync barrier")
                     }
                     val approvals = live.sync.canApprove
+                    val partial = mutableMapOf<String, JsonObject>()
                     val (workspace, projection) = withContext(Dispatchers.Default) {
-                        val home = traced("openbot.home.project") { snapshot.home(approvals) }
+                        val home = traced("openbot.home.project") { snapshot.home(approvals, partial) }
                         val bots = home.bots.mapNotNull { Bot.from(it) }
                         val rooms = home.rooms.mapNotNull { Room.from(it) }
                         WorkspaceState(link = status,
@@ -240,11 +240,8 @@ internal class OpenBotWorkspace(
                                 workspace.bots.firstOrNull { it.threadId == thread }?.messages
                                     ?.any { !it.isUser && it.at > sentAt } == true
                         }
-                        for (b in workspace.bots) {
-                            val rows = b.messages ?: continue
-                            streamGuard.onThreadLoaded(b.threadId, rows, b.threadId in workspace.working)
-                        }
-                        val nextLive = streamGuard.liveSnapshot()
+                        replies.reconcile(snapshot, workspace.working, partial)
+                        val nextLive = replies.snapshot()
                         if (streaming.value != nextLive) streaming.value = nextLive
                     }
                     base = if (unavailable) WorkspaceState(link = status) else base.revalidated(workspace, denied)
@@ -528,8 +525,8 @@ internal class OpenBotWorkspace(
         val thread = bot?.let { "AGENT:$it" } ?: room?.let { "CHANNEL:$it" }
         if (thread != null) {
             optimisticWorking.remove(thread)
-            streamGuard.clearLive(thread)
-            streaming.value = streamGuard.liveSnapshot()
+            replies.stop(thread, bot?.let(live.sync.state::turn))
+            streaming.value = replies.snapshot()
             base = base.copy(working = base.working - thread)
             render()
         }

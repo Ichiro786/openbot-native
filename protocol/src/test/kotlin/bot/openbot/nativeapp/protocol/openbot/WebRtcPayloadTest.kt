@@ -5,6 +5,15 @@ import java.util.zip.Deflater
 import kotlin.test.*
 
 class WebRtcPayloadTest {
+    @Test fun upstreamV095DeflatedCompatibilityFrame() {
+        val frame = checkNotNull(javaClass.getResourceAsStream("/rc22-deflate.bin")).use { it.readBytes() }
+        assertEquals(3, frame[16].toInt())
+        val decoded = assertNotNull(WebRtcPayload().accept(frame))
+        assertFalse(decoded.binary)
+        assertTrue(decoded.bytes.size > frame.size)
+        assertTrue(decoded.bytes.decodeToString().contains("\"frame-deflate-v1\""))
+    }
+
     @Test fun uploadChunksKeepTheirBinaryTypeThroughRelayFragmentation() {
         val bytes = ByteArray(30 * 1024) { it.toByte() }
         val chunk = TeamFraming.encodeChunk(TeamFileChunk("upload", 31, bytes))
