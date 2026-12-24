@@ -91,11 +91,16 @@ internal class TeamReplies {
         previous = state
     }
 
-    fun snapshot() = replies.mapValues { it.value.text.toString() }
+    fun snapshot(stops: TurnStops? = null) = buildMap {
+        for ((thread, reply) in replies) {
+            if (stops?.hides(thread, reply.turn) != true) put(thread, reply.text.toString())
+        }
+    }
 
     fun stop(thread: String, turn: String?) {
-        val removed = replies.remove(thread)
-        (turn ?: removed?.turn)?.let { stopped[thread] = it }
+        val reply = replies[thread]
+        if (turn == null || reply?.turn == turn) replies.remove(thread)
+        (turn ?: reply?.turn)?.let { stopped[thread] = it }
     }
 
     fun reset() {
@@ -107,3 +112,35 @@ internal class TeamReplies {
 
     private fun JsonObject?.revision() = (this?.get("revision") as? JsonPrimitive)?.longOrNull ?: -1L
 }
+
+/** Bind a tap to the host turn/task visible at that instant. Keep consuming
+ * deltas until the RPC resolves so rejection can restore the complete reply. */
+internal class TurnStops {
+    class Target(val thread: String, val id: String)
+    private val pending = mutableMapOf<String, Target>()
+
+    fun begin(thread: String, id: String): Target? {
+        if (pending[thread]?.id == id) return null
+        return Target(thread, id).also { pending[thread] = it }
+    }
+
+    fun reject(target: Target) = pending.remove(target.thread, target)
+    fun hides(thread: String, turn: String?) = turn != null && pending[thread]?.id == turn
+    fun visible(working: Set<String>) = if (pending.isEmpty()) working else working - pending.keys
+    fun notice(thread: String, turn: Turn?) =
+        if (turn == Turn.WORKING && thread in pending) Turn.DONE else turn ?: Turn.DONE
+
+    fun reconcile(state: ServerState) {
+        pending.values.removeAll { target ->
+            val id = target.thread.substringAfter(':')
+            if (target.thread.startsWith("AGENT:")) state.turn(id) != target.id
+            else state.runningChannelTask(id) != target.id
+        }
+    }
+
+    fun reset() = pending.clear()
+}
+
+internal fun ServerState.runningChannelTask(id: String): String? =
+    metadata(ChatKey(TargetKind.CHANNEL, id)).objects("tasks")
+        .singleOrNull { it.text("state") == "running" }?.text("id")

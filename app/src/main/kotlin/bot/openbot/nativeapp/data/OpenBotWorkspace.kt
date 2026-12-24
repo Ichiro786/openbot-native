@@ -36,6 +36,7 @@ internal class OpenBotWorkspace(
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val live = LiveConnection(record, hub = hub)
     private val replies = TeamReplies()
+    private val stops = TurnStops()
     private var publishStream: Job? = null
     private val pending = mutableMapOf<String, Pair<Outgoing, Message>>()
     /** Accepted by the host but not in its log yet. Dropping these at once made the bubble vanish and the chat jump. */
@@ -73,7 +74,7 @@ internal class OpenBotWorkspace(
         render()
     }
 
-    private val platform = bot.openbot.nativeapp.platform.PlatformSession(context, record, scope, live)
+    private val platform = bot.openbot.nativeapp.platform.PlatformSession(context, record, scope, live, stops)
     private var sidebar: Sidebar? = null
 
     init {
@@ -185,13 +186,14 @@ internal class OpenBotWorkspace(
                         if (active?.thread == delta.threadId && replies.append(delta)) {
                             if (publishStream?.isActive != true) publishStream = scope.launch {
                                 delay(24)
-                                streaming.value = replies.snapshot()
+                                streaming.value = replies.snapshot(stops)
                             }
                         }
                     },
                     onStreamReset = {
                         publishStream?.cancel()
                         replies.reset()
+                        stops.reset()
                         streaming.value = emptyMap()
                     },
                 ) { snapshot ->
@@ -242,7 +244,7 @@ internal class OpenBotWorkspace(
                     if (unavailable || denied.isNotEmpty() && status !is Link.Online) {
                         publishStream?.cancel()
                         replies.reconcile(snapshot, emptySet(), emptyMap())
-                        streaming.value = replies.snapshot()
+                        streaming.value = replies.snapshot(stops)
                     }
                     if (status is Link.Online) {
                         val now = System.currentTimeMillis()
@@ -251,8 +253,9 @@ internal class OpenBotWorkspace(
                                 workspace.bots.firstOrNull { it.threadId == thread }?.messages
                                     ?.any { !it.isUser && it.at > sentAt } == true
                         }
+                        stops.reconcile(snapshot)
                         replies.reconcile(snapshot, workspace.working, partial)
-                        val nextLive = replies.snapshot()
+                        val nextLive = replies.snapshot(stops)
                         if (streaming.value != nextLive) streaming.value = nextLive
                     }
                     base = if (unavailable) WorkspaceState(link = status) else base.revalidated(workspace, denied)
@@ -415,7 +418,7 @@ internal class OpenBotWorkspace(
             delivered.values.removeAll { sent -> sent.settled(base.rowsOf(sent.thread), now) }
         }
         if (pending.isEmpty() && delivered.isEmpty()) {
-            state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys)
+            state.value = visible.copy(link = link, working = stops.visible(visible.working) + optimisticWorking.keys)
             return
         }
         val changed = pending.values.mapTo(HashSet()) { it.first.threadId }
@@ -428,7 +431,7 @@ internal class OpenBotWorkspace(
                 rows?.any { it.sendId == message.sendId } == true
             }
         }
-        state.value = visible.copy(link = link, working = visible.working + optimisticWorking.keys, failedSends = failed.toSet(),
+        state.value = visible.copy(link = link, working = stops.visible(visible.working) + optimisticWorking.keys, failedSends = failed.toSet(),
             bots = visible.bots.map { bot ->
                 val rows = transcript(bot.threadId, bot.messages)
                 if (rows === bot.messages) bot else bot.copy(messages = rows)
@@ -573,36 +576,43 @@ internal class OpenBotWorkspace(
     }
 
     fun interrupt(bot: String?, room: String?) {
-        val thread = bot?.let { "AGENT:$it" } ?: room?.let { "CHANNEL:$it" }
-        if (thread != null) {
-            optimisticWorking.remove(thread)
-            replies.stop(thread, bot?.let(live.sync.state::turn))
-            streaming.value = replies.snapshot()
-            base = base.copy(working = base.working - thread)
-            render()
+        val thread = bot?.let { "AGENT:$it" } ?: room?.let { "CHANNEL:$it" } ?: return
+        val snapshot = live.sync.state
+        val id = if (bot != null) snapshot.turn(bot) else snapshot.runningChannelTask(checkNotNull(room))
+        val peer = live.rpc
+        if (peer == null || state.value.link !is Link.Online || id == null) {
+            error("Could not stop the active OpenBot turn.")
+            return
         }
-        platform.clearTurns()
+        val target = stops.begin(thread, id) ?: return
+        optimisticWorking.remove(thread)
+        streaming.value = replies.snapshot(stops)
+        render()
+        platform.refreshTurn(thread)
         scope.launch {
             try {
-                val snapshot = live.sync.state
                 if (bot != null) {
-                    remote().http(Routes.stop(bot), buildJsonObject {
-                        put("turnId", checkNotNull(snapshot.turn(bot)))
-                    }, capabilities)
+                    peer.http(Routes.stop(bot), buildJsonObject { put("turnId", id) }, capabilities)
                 } else {
-                    val chat = ChatKey(TargetKind.CHANNEL, checkNotNull(room))
-                    val task = snapshot.metadata(chat).objects("tasks").single { it.text("state") == "running" }
-                    remote().http(channelCommand, buildJsonObject {
+                    peer.http(channelCommand, buildJsonObject {
                         put("type", "stop")
                         put("channelId", room)
-                        put("taskId", checkNotNull(task.text("id")))
+                        put("taskId", id)
                         put("operationId", UUID.randomUUID().toString())
                         put("recipientAgentId", JsonNull)
                     }, capabilities)
                 }
+                if (live.rpc === peer && stops.hides(thread, id)) replies.stop(thread, id)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) { error("Could not stop the active OpenBot turn.") }
+            } catch (_: Exception) {
+                if (stops.reject(target)) {
+                    streaming.value = replies.snapshot(stops)
+                    render()
+                    platform.refreshTurn(thread)
+                    error("Could not stop the active OpenBot turn.")
+                }
+            }
         }
     }
 

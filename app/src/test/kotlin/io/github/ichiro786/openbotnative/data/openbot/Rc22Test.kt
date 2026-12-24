@@ -91,6 +91,38 @@ class Rc22Test {
         assertTrue(replies.snapshot().isEmpty())
     }
 
+    @Test fun rejectedStopRetainsDeltasAndNeverClearsAnotherChatsNotice() {
+        val stops = TurnStops()
+        val thread = chat.thread
+        assertTrue(replies.append(delta))
+        val target = checkNotNull(stops.begin(thread, checkNotNull(delta.turnId)))
+        assertNull(stops.begin(thread, target.id))
+        assertTrue(replies.append(delta.copy(revision = 4, delta = " again")))
+        assertTrue(replies.snapshot(stops).isEmpty())
+        assertEquals(Turn.DONE, stops.notice(thread, Turn.WORKING))
+        assertEquals(Turn.NEEDS, stops.notice(thread, Turn.NEEDS))
+        assertEquals(Turn.WORKING, stops.notice("AGENT:two", Turn.WORKING))
+        assertEquals(setOf("AGENT:two"), stops.visible(setOf(thread, "AGENT:two")))
+        assertTrue(stops.reject(target))
+        assertEquals("Hello again", replies.snapshot(stops)[thread])
+        assertEquals(Turn.WORKING, stops.notice(thread, Turn.WORKING))
+    }
+
+    @Test fun oldStopCannotSuppressOrCancelTheNextTurn() {
+        val stops = TurnStops()
+        val first = checkNotNull(stops.begin(chat.thread, "old"))
+        stops.reconcile(ServerState(chats = mapOf(chat to LogState(meta = fixture.record("meta")))))
+        assertFalse(stops.hides(chat.thread, "old"))
+        assertTrue(replies.append(delta))
+        replies.stop(chat.thread, "old")
+        assertEquals("Hello", replies.snapshot(stops)[chat.thread])
+        val second = checkNotNull(stops.begin(chat.thread, checkNotNull(delta.turnId)))
+        assertFalse(stops.reject(first))
+        assertTrue(stops.hides(chat.thread, second.id))
+        stops.reset()
+        assertFalse(stops.hides(chat.thread, second.id))
+    }
+
     @Test fun leadingMentionOnlyRoutesToAnUnambiguousMember() = runTest {
         val members = mapOf("agent-1" to "Nova", "agent-2" to "Nova Lee")
         assertEquals("agent-2", channelRecipient("@Nova Lee hello", members))
