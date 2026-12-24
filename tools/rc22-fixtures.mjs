@@ -60,7 +60,7 @@ const { mcpSignInItemType } = await import(root + '/mcp-sign-in-events.ts')
 const ids = [...CONNECTOR_IDS, 'whatsapp-agent']
 const codecs = new Map()
 for (const file of ['connectors', 'onepassword-connector', 'bitwarden-connector', 'password-managers',
-  'whatsapp-connector', 'whatsapp-agent-connector', 'provider-account-code']) {
+  'routine-calendar', 'mcp-sign-in', 'sign-in-relay', 'whatsapp-connector', 'whatsapp-agent-connector', 'provider-account-code']) {
   for (const [key, map] of Object.entries(await contract(file+'-v1'))) {
     if (key.endsWith('_CODECS')) for (const [path, codec] of map) codecs.set(path, codec)
   }
@@ -115,3 +115,27 @@ const mcp = {
     response:mcpResponse(MCP_ROUTES.test,200,{toolCount:0,error:'401 Unauthorized'})}
 }
 writeFileSync('app/src/test/resources/rc22-integrations.json',JSON.stringify({connectors,messages,providers,mcp},null,2)+'\n')
+
+// Additional route examples for reviewers. These are host validations, not recordings of a session.
+const { channelRequest, CHANNEL_ROUTES } = await contract('channels-v1')
+const relay = '/v1/admin/sign-in-relay/'
+const flow = {flowId:'flow-1'}
+const waiting = {authorizeUrl:'https://example.invalid/oauth',callback:null,result:null}
+const baseRequest = (path, body) => ({path,body:request('POST',path,body)})
+const examples = [
+  baseRequest('/v1/agents/agent-1/messages',{text:'Hello',replyToMessageId:null,attachmentDraftIds:[],clientMessageId:'send-1'}),
+  baseRequest('/v1/agents/agent-1/interrupt',{turnId:'turn-1'}),
+  {path:CHANNEL_ROUTES.command, body:channelRequest(CHANNEL_ROUTES.command,channel)},
+  {path:CHANNEL_ROUTES.command, body:channelRequest(CHANNEL_ROUTES.command,
+    {type:'stop',channelId:'room',operationId:'stop-1',taskId:'task-1',recipientAgentId:null})},
+  example('/v1/routine-calendar',{from:'2026-12-23T00:00:00.000Z',to:'2026-12-25T00:00:00.000Z',upcomingRunLimit:20},calendar),
+  example('/v1/admin/mcp-servers/sign-ins',{},[{mcpServerId:'linear',signedIn:true}]),
+  example(relay+'mcp/start',{config},{...flow,expiresAt:123456789}),
+  example(relay+'status',flow,waiting),
+  example(relay+'complete',{...flow,query:'code=test&state=test'},{...waiting,authorizeUrl:null,result:{error:null,toolCount:4}}),
+  example(relay+'cancel',flow,{}),
+  ...['slack','discord'].map(platform=>example('/v1/admin/connectors/messaging/complete',
+    {platform,nonce:'test',grant:'test'},{accepted:true})),
+  example('/v1/admin/connectors/whatsapp/link/state',{})
+]
+writeFileSync('docs/RC22-WIRE.json',JSON.stringify(examples,null,2)+'\n')

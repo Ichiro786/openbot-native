@@ -1,5 +1,9 @@
 # Android parity ledger
 
+## 1.3.0-rc22
+
+See the [audit, measurements and phone checklist](RC22-AUDIT.md), [graded feature matrix](RC22-MATRIX.md), [pinned source inventory](RC22-INVENTORY.tsv) and [additional wire examples](RC22-WIRE.json). Earlier counts and statuses below refer to their original checkpoints.
+
 The [Android migration audit](OPENBOT_NATIVE_AUDIT.md) supplies the per-file and per-declaration index. This ledger compares the pinned mobile source with Native, including the inherited OpenBot Native 1.2.0 and openbot-local `apk-0.86.1` references.
 
 | Inventory | Coverage and disposition |

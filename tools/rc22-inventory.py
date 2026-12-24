@@ -31,8 +31,74 @@ for path, tag in [(core, "v0.95.0"), (android, "android-v1.4.19")]:
         raise ValueError(f"Expected {tag} at {path}")
 
 rows = []
-def add(kind, name, source, extra=""):
-    rows.append((kind, group(name), name, str(source), extra or "-"))
+def add(kind, name, source, extra="", decoder="", literal=""):
+    rows.append((kind, group(name), name, str(source), extra or "-", decoder or "-", literal or "-"))
+
+def argument(code, start):
+    """Read one balanced TypeScript argument, leaving custom validators as named references."""
+    stack = []
+    quote = ""
+    escape = False
+    for i in range(start, len(code)):
+        ch = code[i]
+        if quote:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == quote:
+                quote = ""
+        elif ch in "'\"`":
+            quote = ch
+        elif ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}":
+            if not stack:
+                return None
+            stack.pop()
+            if not stack and code[start] == "(":
+                return code[start:i+1]
+        elif ch == "," and not stack:
+            return code[start:i].strip()
+    return None
+
+
+def request_decoder(code, offset, key):
+    """Follow the named property in this file only. Never infer a schema from the route name."""
+    groups = list(re.finditer(r"\bconst\s+(\w+)\s*=\s*\{", code[:offset]))
+    if not groups or not key.isidentifier():
+        return ""
+    ref = groups[-1][1] + "." + key
+    found = re.search(r"\[\s*" + re.escape(ref) + r"\s*,\s*adminRoute\(\s*", code)
+    if not found:
+        return ""
+    arg = argument(code, found.end())
+    if not arg:
+        return ""
+    at = code.count("\n", 0, found.start()) + 1
+    if arg == "empty":
+        arg = "{}"
+    elif arg.isidentifier():
+        decl = re.search(r"\bconst\s+" + re.escape(arg) + r"(?:\s*:\s*AdminDecoder)?\s*=\s*fields\(", code)
+        if decl:
+            body = argument(code, decl.end() - 1)
+            if body and re.fullmatch(r"\([^;]*\)", body):
+                arg += " " + body
+    if "=>" in arg or len(arg) > 420:
+        arg = "custom decoder"
+    return "#" + str(at) + " " + " ".join(arg.split())
+
+
+# Exact strings only, including the known /v1/ prefix used by Editors.
+# Templates and concatenated path segments require manual review.
+native_literals = {}
+for module in ("app", "protocol"):
+    for file in sorted(Path(module, "src/main/kotlin").rglob("*.kt")):
+        for i, line in enumerate(file.read_text().splitlines(), 1):
+            for token in re.findall(r'"((?:/v1/)?[a-z][a-z0-9/-]*)"', line):
+                if token.startswith("/v1/") or "/" in token:
+                    path = token if token.startswith("/") else "/v1/" + token
+                    native_literals.setdefault(path, set()).add(file.name + "#" + str(i))
 
 contracts = core / "packages/contracts/src"
 paths = {}
@@ -45,13 +111,16 @@ for src in [contracts / "team-api-routes.ts", *sorted((contracts / "team-protoco
         path = match[1].replace("${REMOTE_SCREEN}", "/v1/remote-screen")
         path = re.sub(r'\$\{segment\((\w+)\)\}', r'{\1}', path)
         path = path.replace("$" + "{sessionId}", "{sessionId}")
-        key = code[:match.start()].splitlines()[-1].strip().rstrip(":")
+        prop = re.search(r"(\w+)\s*:\s*$", code[:match.start()].splitlines()[-1])
+        key = prop[1] if prop else ""
         at = str(src.relative_to(core)) + "#" + str(code.count("\n", 0, match.start()) + 1)
-        if path not in paths or src.name != "v8-webrtc-adapter.ts":
-            paths[path] = (at, key if key.isidentifier() else "-")
+        decoder = request_decoder(code, match.start(), key)
+        if path not in paths or decoder and not paths[path][2]:
+            paths[path] = (at, key if key.isidentifier() else "-", decoder)
 
-for path, (source, key) in sorted(paths.items()):
-    add("Team", path, source, key)
+for path, (source, key, decoder) in sorted(paths.items()):
+    literals = ", ".join(sorted(native_literals.get(path, ())))
+    add("Team", path, source, key, decoder, literals)
 for f in sorted((core / "src/main/team-api").glob("route-*.ts")):
     if ".test." not in f.name:
         add("Handler", f.stem, f.relative_to(core))
@@ -76,7 +145,8 @@ for name in sorted({x[len(modules):].split("/")[0] for x in git(android,"ls-tree
     add("Module", name, modules + name + "/android")
 add("Module", "wear", "apps/mobile/wear")
 with Path("docs/RC22-INVENTORY.tsv").open("w") as file:
-    print("Kind", "Review area", "Surface", "Upstream file#line", "Declaration or change", sep="\t", file=file)
+    print("Kind", "Review area", "Surface", "Upstream file#line", "Declaration or change", "Local adminRoute request decoder and line",
+          "Native literal candidates incl. /v1/ prefix", sep="\t", file=file)
     for row in rows:
         print(*row, sep="\t", file=file)
 print(Counter(row[0] for row in rows), "new", len(new-old), "removed", len(old-new))

@@ -1,0 +1,179 @@
+[
+  {
+    "path": "/v1/agents/agent-1/messages",
+    "body": {
+      "text": "Hello",
+      "attachmentDraftIds": [],
+      "replyToMessageId": null,
+      "clientMessageId": "send-1"
+    }
+  },
+  {
+    "path": "/v1/agents/agent-1/interrupt",
+    "body": {
+      "turnId": "turn-1"
+    }
+  },
+  {
+    "path": "/v1/channels/commands",
+    "body": {
+      "type": "send",
+      "operationId": "send-1",
+      "channelId": "room",
+      "text": "@Nova check",
+      "recipientAgentId": "agent-1",
+      "replyToMessageId": null,
+      "attachmentDraftIds": []
+    }
+  },
+  {
+    "path": "/v1/channels/commands",
+    "body": {
+      "type": "stop",
+      "operationId": "stop-1",
+      "channelId": "room",
+      "taskId": "task-1",
+      "recipientAgentId": null
+    }
+  },
+  {
+    "path": "/v1/routine-calendar",
+    "body": {
+      "from": "2026-12-23T00:00:00.000Z",
+      "to": "2026-12-25T00:00:00.000Z",
+      "upcomingRunLimit": 20
+    },
+    "response": {
+      "routines": [
+        {
+          "id": "daily",
+          "name": "Daily",
+          "owner": {
+            "kind": "agent",
+            "agentId": "agent-1"
+          },
+          "active": true,
+          "timezone": "UTC",
+          "schedule": {
+            "kind": "daily",
+            "time": "09:00"
+          }
+        }
+      ],
+      "history": [
+        {
+          "routineId": "daily",
+          "ids": [
+            "run-0"
+          ],
+          "times": [
+            1798016400000
+          ],
+          "statuses": [
+            "failed"
+          ]
+        }
+      ],
+      "scheduled": [
+        {
+          "routineId": "daily",
+          "times": [
+            1798102800000,
+            86400000
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "path": "/v1/admin/mcp-servers/sign-ins",
+    "body": {},
+    "response": [
+      {
+        "mcpServerId": "linear",
+        "signedIn": true
+      }
+    ]
+  },
+  {
+    "path": "/v1/admin/sign-in-relay/mcp/start",
+    "body": {
+      "config": {
+        "id": "linear",
+        "name": "Linear",
+        "transport": "http",
+        "enabled": true,
+        "command": "",
+        "args": [],
+        "env": [],
+        "envPassthrough": [],
+        "workingDirectory": "",
+        "url": "https://example.invalid/mcp",
+        "headers": []
+      }
+    },
+    "response": {
+      "flowId": "flow-1",
+      "expiresAt": 123456789
+    }
+  },
+  {
+    "path": "/v1/admin/sign-in-relay/status",
+    "body": {
+      "flowId": "flow-1"
+    },
+    "response": {
+      "authorizeUrl": "https://example.invalid/oauth",
+      "callback": null,
+      "result": null
+    }
+  },
+  {
+    "path": "/v1/admin/sign-in-relay/complete",
+    "body": {
+      "flowId": "flow-1",
+      "query": "code=test&state=test"
+    },
+    "response": {
+      "authorizeUrl": null,
+      "callback": null,
+      "result": {
+        "error": null,
+        "toolCount": 4
+      }
+    }
+  },
+  {
+    "path": "/v1/admin/sign-in-relay/cancel",
+    "body": {
+      "flowId": "flow-1"
+    },
+    "response": {}
+  },
+  {
+    "path": "/v1/admin/connectors/messaging/complete",
+    "body": {
+      "platform": "slack",
+      "nonce": "test",
+      "grant": "test"
+    },
+    "response": {
+      "accepted": true
+    }
+  },
+  {
+    "path": "/v1/admin/connectors/messaging/complete",
+    "body": {
+      "platform": "discord",
+      "nonce": "test",
+      "grant": "test"
+    },
+    "response": {
+      "accepted": true
+    }
+  },
+  {
+    "path": "/v1/admin/connectors/whatsapp/link/state",
+    "body": {}
+  }
+]
