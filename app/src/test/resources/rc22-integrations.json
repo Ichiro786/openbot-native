@@ -1,0 +1,479 @@
+{
+  "connectors": [
+    {
+      "id": "slack",
+      "fields": {
+        "place": null
+      },
+      "action": "connect",
+      "read": {
+        "path": "/v1/admin/connectors/messaging/overview",
+        "body": {
+          "platform": "slack"
+        },
+        "response": {
+          "connections": []
+        }
+      },
+      "start": {
+        "path": "/v1/admin/connectors/messaging/connect",
+        "body": {
+          "platform": "slack",
+          "place": null
+        }
+      }
+    },
+    {
+      "id": "discord",
+      "fields": {
+        "place": null
+      },
+      "action": "connect",
+      "read": {
+        "path": "/v1/admin/connectors/messaging/overview",
+        "body": {
+          "platform": "discord"
+        },
+        "response": {
+          "connections": []
+        }
+      },
+      "start": {
+        "path": "/v1/admin/connectors/messaging/connect",
+        "body": {
+          "platform": "discord",
+          "place": null
+        }
+      }
+    },
+    {
+      "id": "telegram",
+      "fields": {
+        "place": "direct"
+      },
+      "action": "connect",
+      "read": {
+        "path": "/v1/admin/connectors/messaging/overview",
+        "body": {
+          "platform": "telegram"
+        },
+        "response": {
+          "connections": []
+        }
+      },
+      "start": {
+        "path": "/v1/admin/connectors/messaging/connect",
+        "body": {
+          "platform": "telegram",
+          "place": "direct"
+        }
+      }
+    },
+    {
+      "id": "whatsapp",
+      "fields": {
+        "method": "code",
+        "phoneNumber": "+12025550123",
+        "ownNumber": false
+      },
+      "action": "link/start",
+      "read": {
+        "path": "/v1/admin/connectors/whatsapp/overview",
+        "body": {},
+        "response": {
+          "connections": [],
+          "accounts": []
+        }
+      },
+      "start": {
+        "path": "/v1/admin/connectors/whatsapp/link/start",
+        "body": {
+          "method": "code",
+          "phoneNumber": "+12025550123",
+          "ownNumber": false
+        }
+      }
+    },
+    {
+      "id": "github",
+      "fields": {},
+      "action": "connect",
+      "read": {
+        "path": "/v1/admin/connectors/github/status",
+        "body": {},
+        "response": {
+          "available": true,
+          "state": "disconnected",
+          "login": null,
+          "avatarUrl": null,
+          "userCode": null,
+          "verificationUri": null,
+          "error": null,
+          "installUrl": null,
+          "revokeUrl": null
+        }
+      },
+      "start": {
+        "path": "/v1/admin/connectors/github/connect",
+        "body": {}
+      }
+    },
+    {
+      "id": "onepassword",
+      "fields": {
+        "token": "test"
+      },
+      "action": "connect",
+      "read": {
+        "path": "/v1/admin/connectors/onepassword/status",
+        "body": {},
+        "response": {
+          "state": "disconnected",
+          "vaultNames": [],
+          "loginCount": null,
+          "error": null
+        }
+      },
+      "start": {
+        "path": "/v1/admin/connectors/onepassword/connect",
+        "body": {
+          "token": "test"
+        }
+      }
+    },
+    {
+      "id": "bitwarden",
+      "fields": {
+        "serverUrl": "https://example.invalid",
+        "clientId": "test",
+        "clientSecret": "test",
+        "masterPassword": "test"
+      },
+      "action": "connect",
+      "read": {
+        "path": "/v1/admin/connectors/bitwarden/status",
+        "body": {},
+        "response": {
+          "state": "disconnected",
+          "serverUrl": null,
+          "error": null
+        }
+      },
+      "start": {
+        "path": "/v1/admin/connectors/bitwarden/connect",
+        "body": {
+          "serverUrl": "https://example.invalid",
+          "clientId": "test",
+          "clientSecret": "test",
+          "masterPassword": "test"
+        }
+      }
+    },
+    {
+      "id": "protonpass",
+      "fields": {
+        "method": {
+          "kind": "browser"
+        }
+      },
+      "action": "connect",
+      "read": {
+        "path": "/v1/admin/password-managers/list",
+        "body": {},
+        "response": {
+          "managers": [
+            {
+              "manager": "protonpass",
+              "state": "disconnected",
+              "step": null,
+              "methods": [
+                "browser"
+              ],
+              "signInUrl": null,
+              "vaultNames": [],
+              "loginCount": null,
+              "expiresAt": null,
+              "error": null,
+              "errorCode": null
+            }
+          ]
+        }
+      },
+      "start": {
+        "path": "/v1/admin/password-managers/connect",
+        "body": {
+          "manager": "protonpass",
+          "method": {
+            "kind": "browser"
+          }
+        }
+      }
+    },
+    {
+      "id": "whatsapp-agent",
+      "fields": {
+        "token": "test",
+        "agentId": "bot"
+      },
+      "action": "connect",
+      "read": {
+        "path": "/v1/admin/connectors/whatsapp-agent/overview",
+        "body": {},
+        "response": {
+          "connections": []
+        }
+      },
+      "start": {
+        "path": "/v1/admin/connectors/whatsapp-agent/connect",
+        "body": {
+          "token": "test",
+          "agentId": "bot"
+        }
+      }
+    }
+  ],
+  "messages": [
+    {
+      "id": "card-0",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:slack"
+    },
+    {
+      "id": "card-1",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:discord"
+    },
+    {
+      "id": "card-2",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:telegram"
+    },
+    {
+      "id": "card-3",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:whatsapp"
+    },
+    {
+      "id": "card-4",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:github"
+    },
+    {
+      "id": "card-5",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:onepassword"
+    },
+    {
+      "id": "card-6",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:bitwarden"
+    },
+    {
+      "id": "card-7",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:protonpass"
+    },
+    {
+      "id": "card-8",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:whatsapp-agent"
+    },
+    {
+      "id": "card-9",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:gmail"
+    },
+    {
+      "id": "card-10",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "marketplace-suggestion:linear"
+    },
+    {
+      "id": "card-11",
+      "turnId": "turn-1",
+      "author": "system",
+      "source": "system",
+      "status": "completed",
+      "text": "Connect",
+      "createdAt": "2026-08-20T11:00:00.000Z",
+      "itemType": "mcp-sign-in:linear"
+    }
+  ],
+  "providers": [
+    {
+      "provider": "codex",
+      "start": {
+        "path": "/v1/admin/providers/accounts/code/start",
+        "body": {
+          "provider": "codex",
+          "accountId": null
+        },
+        "response": {
+          "accountId": "a0123456789abcdef",
+          "start": {
+            "kind": "link",
+            "verificationUrl": "https://example.invalid/login",
+            "expiresAt": 123456789
+          }
+        }
+      },
+      "pending": {
+        "path": "/v1/admin/providers/accounts/code/status",
+        "body": {
+          "provider": "codex",
+          "accountId": "a0123456789abcdef"
+        },
+        "response": {
+          "result": null
+        }
+      },
+      "done": {
+        "path": "/v1/admin/providers/accounts/code/status",
+        "body": {
+          "provider": "codex",
+          "accountId": "a0123456789abcdef"
+        },
+        "response": {
+          "result": {
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "provider": "claude",
+      "start": {
+        "path": "/v1/admin/providers/accounts/code/start",
+        "body": {
+          "provider": "claude",
+          "accountId": null
+        },
+        "response": {
+          "accountId": "a0123456789abcdef",
+          "start": {
+            "kind": "link",
+            "verificationUrl": "https://example.invalid/login",
+            "expiresAt": 123456789
+          }
+        }
+      },
+      "pending": {
+        "path": "/v1/admin/providers/accounts/code/status",
+        "body": {
+          "provider": "claude",
+          "accountId": "a0123456789abcdef"
+        },
+        "response": {
+          "result": null
+        }
+      },
+      "done": {
+        "path": "/v1/admin/providers/accounts/code/status",
+        "body": {
+          "provider": "claude",
+          "accountId": "a0123456789abcdef"
+        },
+        "response": {
+          "result": {
+            "error": null
+          }
+        }
+      }
+    },
+    {
+      "provider": "antigravity",
+      "start": {
+        "path": "/v1/admin/providers/accounts/code/start",
+        "body": {
+          "provider": "antigravity",
+          "accountId": null
+        },
+        "response": {
+          "accountId": "a0123456789abcdef",
+          "start": {
+            "kind": "link",
+            "verificationUrl": "https://example.invalid/login",
+            "expiresAt": 123456789
+          }
+        }
+      },
+      "pending": {
+        "path": "/v1/admin/providers/accounts/code/status",
+        "body": {
+          "provider": "antigravity",
+          "accountId": "a0123456789abcdef"
+        },
+        "response": {
+          "result": null
+        }
+      },
+      "done": {
+        "path": "/v1/admin/providers/accounts/code/status",
+        "body": {
+          "provider": "antigravity",
+          "accountId": "a0123456789abcdef"
+        },
+        "response": {
+          "result": {
+            "error": null
+          }
+        }
+      }
+    }
+  ]
+}

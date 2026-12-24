@@ -1,5 +1,6 @@
 package io.github.ichiro786.openbotnative.data.openbot
 
+import io.github.ichiro786.openbotnative.protocol.openbot.SyncNames
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull

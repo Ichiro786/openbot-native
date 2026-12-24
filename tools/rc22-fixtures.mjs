@@ -52,3 +52,56 @@ const frames = encodeTeamWebRtcPayload(text, 16384, 42, {deflate:true})
 console.log('Compatibility body bytes',Buffer.byteLength(text),'framed compressed',frames.map(f=>f.byteLength))
 writeFileSync('protocol/src/test/resources/rc22-deflate.bin',Buffer.from(frames[0]))
 writeFileSync('app/src/test/resources/rc22-team.json',JSON.stringify({delta,partial,meta,memory,calendar,queued,cancel,steer,channel,compatibility},null,2)+'\n')
+
+// Validate both directions with Team's own field decoders. Synthetic IDs and
+// deliberately empty account sets exercise idle states without any user data.
+const { CONNECTOR_IDS, marketplaceSuggestionItemType } = await import(root + '/marketplace-suggestion-events.ts')
+const { mcpSignInItemType } = await import(root + '/mcp-sign-in-events.ts')
+const ids = [...CONNECTOR_IDS, 'whatsapp-agent']
+const codecs = new Map()
+for (const file of ['connectors', 'onepassword-connector', 'bitwarden-connector', 'password-managers',
+  'whatsapp-connector', 'whatsapp-agent-connector', 'provider-account-code']) {
+  for (const [key, map] of Object.entries(await contract(file+'-v1'))) {
+    if (key.endsWith('_CODECS')) for (const [path, codec] of map) codecs.set(path, codec)
+  }
+}
+function example(path, input, output) {
+  const codec = codecs.get(path)
+  const result = {path, body: codec.request(input)}
+  if (output !== undefined) result.response = codec.response(200, output)
+  return result
+}
+const idle = {state:'disconnected',error:null}
+const connectors = ids.map(id => {
+  const messaging = ['telegram','slack','discord'].includes(id)
+  const root = '/v1/admin/' + (id === 'protonpass' ? 'password-managers' : 'connectors/'+(messaging ? 'messaging' : id)) + '/'
+  const base = messaging ? {platform:id} : {}
+  const read = {
+    github:['status',{...idle,available:true,login:null,avatarUrl:null,userCode:null,verificationUri:null,installUrl:null,revokeUrl:null}],
+    bitwarden:['status',{...idle,serverUrl:null}],
+    onepassword:['status',{...idle,vaultNames:[],loginCount:null}],
+    protonpass:['list',{managers:[{...idle,manager:id,step:null,methods:['browser'],signInUrl:null,vaultNames:[],loginCount:null,expiresAt:null,errorCode:null}]}],
+    whatsapp:['overview',{connections:[],accounts:[]}]
+  }[id] ?? ['overview',{connections:[]}]
+  const fields = {
+    github:{}, bitwarden:{serverUrl:'https://example.invalid',clientId:'test',clientSecret:'test',masterPassword:'test'},
+    onepassword:{token:'test'}, protonpass:{method:{kind:'browser'}},
+    whatsapp:{method:'code',phoneNumber:'+12025550123',ownNumber:false}, 'whatsapp-agent':{token:'test',agentId:'bot'}
+  }[id] ?? {place:id === 'telegram' ? 'direct' : null}
+  const action = id === 'whatsapp' ? 'link/start' : 'connect'
+  return {id, fields, action, read:example(root+read[0],base,read[1]),
+    start:example(root+action,{...base,...(id === 'protonpass' ? {manager:id} : {}),...fields})}
+})
+const cards = [...ids,'gmail','linear'].map(appId => marketplaceSuggestionItemType({appId}))
+cards.push(mcpSignInItemType({mcpServerId:'linear'}))
+const messages = cards.map((itemType,i) => AGENT_MESSAGES_SYNC_LOG.decode({id:'card-'+i,turnId:'turn-1',author:'system',
+  source:'system',status:'completed',text:'Connect',createdAt:partial.createdAt,itemType}))
+const providers = ['codex','claude','antigravity'].map(provider => {
+  const root = '/v1/admin/providers/accounts/code/'
+  const accountId = 'a0123456789abcdef'
+  const start = {kind:'link',verificationUrl:'https://example.invalid/login',expiresAt:123456789}
+  return {provider, start:example(root+'start',{provider,accountId:null},{accountId,start}),
+    pending:example(root+'status',{provider,accountId},{result:null}),
+    done:example(root+'status',{provider,accountId},{result:{error:null}})}
+})
+writeFileSync('app/src/test/resources/rc22-integrations.json',JSON.stringify({connectors,messages,providers},null,2)+'\n')
