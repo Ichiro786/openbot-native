@@ -1,6 +1,7 @@
 package bot.openbot.nativeapp
 
 import android.app.Application
+import bot.openbot.nativeapp.data.traced
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
@@ -18,6 +19,10 @@ import kotlinx.coroutines.flow.map
 class OpenBotApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        traced("openbot.application") { initialize() }
+    }
+
+    private fun initialize() {
         CoroutineScope(furWorker).launch {
             val store = FurDisk(filesDir.resolve("fur"))
             Bloub.prepare(resources)

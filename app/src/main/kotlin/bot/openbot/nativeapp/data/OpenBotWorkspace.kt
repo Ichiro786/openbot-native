@@ -59,7 +59,8 @@ internal class OpenBotWorkspace(
     private var archiveSync: Job? = null
     private val restoring = scope.launch {
         archive = store.archiveOverrides()
-        val cached = store.snapshot()
+        val restore = AsyncTrace("openbot.cache.read").apply { begin() }
+        val cached = try { store.snapshot() } finally { restore.end() }
         if (cached != null && !base.loaded && state.value.link !is Link.Removed) {
             base = cached.cachedHome()
             render()
@@ -166,13 +167,15 @@ internal class OpenBotWorkspace(
         var wait = 1000L
         var lastFailure: String? = null
         while (isActive) {
+            val started = System.nanoTime()
+            fun elapsedMs() = (System.nanoTime() - started) / 1_000_000
             state.value = state.value.copy(link = Link.Connecting)
             var excluded = emptySet<String>()
             try {
                 live.run(
                     context,
                     progress = { stage ->
-                        log.add(stage)
+                        log.add("+${elapsedMs()} ms · $stage")
                         val detail = listOfNotNull(stage, lastFailure).joinToString("\n")
                         state.value = state.value.copy(connectionDetail = detail)
                     },
@@ -200,13 +203,13 @@ internal class OpenBotWorkspace(
                     if (status is Link.Online) {
                         wait = 1000L
                         lastFailure = null
-                        if (state.value.link !is Link.Online) log.add("Bots and rooms synced")
+                        if (state.value.link !is Link.Online) log.add("+${elapsedMs()} ms · Bots and rooms synced")
                     } else if (status is Link.Syncing && state.value.link !is Link.Syncing) {
                         log.add("Waiting for bot and room collections and sync barrier")
                     }
                     val approvals = live.sync.canApprove
                     val (workspace, projection) = withContext(Dispatchers.Default) {
-                        val home = snapshot.home(approvals)
+                        val home = traced("openbot.home.project") { snapshot.home(approvals) }
                         val bots = home.bots.mapNotNull { Bot.from(it) }
                         val rooms = home.rooms.mapNotNull { Room.from(it) }
                         WorkspaceState(link = status,
@@ -447,7 +450,7 @@ internal class OpenBotWorkspace(
         failed.remove(item.sendId)
         val started = System.currentTimeMillis()
         optimisticWorking[item.threadId] = started
-        render()
+        traced("openbot.send.optimistic") { render() }
         // Dispatch immediately: disk persistence and restore must not delay first send.
         flush()
         scope.launch {
