@@ -95,6 +95,35 @@
       }
     ]
   },
+  "queued": {
+    "id": "steer",
+    "text": "steer",
+    "author": "user",
+    "turnId": "steered",
+    "createdAt": "2026-01-01T00:33:20.000Z",
+    "status": "completed",
+    "delivery": {
+      "id": "steer",
+      "status": "queued",
+      "position": 1
+    }
+  },
+  "cancel": {
+    "deliveryId": "steer"
+  },
+  "steer": {
+    "deliveryId": "steer",
+    "expectedTurnId": "turn-1"
+  },
+  "channel": {
+    "operationId": "send-1",
+    "channelId": "room",
+    "type": "send",
+    "text": "@Nova check",
+    "recipientAgentId": "agent-1",
+    "replyToMessageId": null,
+    "attachmentDraftIds": []
+  },
   "compatibility": {
     "appVersion": "0.95.0",
     "protocol": {

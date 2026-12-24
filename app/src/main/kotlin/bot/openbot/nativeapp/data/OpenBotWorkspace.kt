@@ -222,6 +222,10 @@ internal class OpenBotWorkspace(
                                 SyncNames.CHANNELS in snapshot.unavailable -> "Rooms are unavailable on this server."
                                 else -> null
                             },
+                            steerQueue = bots.mapNotNull { bot ->
+                                val queue = queuedDeliveries(bot.messages.orEmpty(), snapshot.turn(bot.id))
+                                if (queue.isEmpty()) null else bot.threadId to queue
+                            }.toMap(),
                             working = bots.filter { snapshot.working(it.id) }.map { it.threadId }.toSet() +
                                 rooms.filter { it.working }.map { it.threadId }) to snapshot.projection(home, emptyList())
                     }
@@ -492,7 +496,12 @@ internal class OpenBotWorkspace(
                     val unavailable = live.sync.state.unavailable
                     check(item.deliverable(base) && chat.logName !in unavailable && chat.metaName !in unavailable)
                     val known = base.rowsOf(item.threadId).mapTo(HashSet()) { it.id }
-                    live.sends.send(rpc, chat, item.text, item.sendId, item.replyToId, item.attachments.map { it.path })
+                    val recipient = if (chat.kind == TargetKind.CHANNEL && item.text.trimStart().startsWith('@')) {
+                        val members = base.rooms.find { it.id == chat.id }?.memberIds.orEmpty()
+                        channelRecipient(item.text, base.bots.filter { it.id in members }.associate { it.id to it.name })
+                            ?.takeIf { it in item.mentions }
+                    } else null
+                    live.sends.send(rpc, chat, item.text, item.sendId, item.replyToId, item.attachments.map { it.path }, recipient)
                     pending.remove(item.sendId)?.let { (_, message) ->
                         delivered[item.sendId] = Delivered(item.threadId, message.accepted(), known, System.currentTimeMillis())
                         scope.launch {
@@ -529,6 +538,32 @@ internal class OpenBotWorkspace(
             pending.remove(id)
             render()
             scope.launch { persist() }
+        }
+    }
+
+    private val queueActions = mutableSetOf<Pair<String, String>>()
+
+    fun queueAction(bot: String, thread: String, delivery: String, steer: Boolean) {
+        val chat = ChatKey(TargetKind.AGENT, bot)
+        if (chat != active || thread != chat.thread) return
+        val entry = base.steerQueue[thread]?.singleOrNull { it.queueId == delivery } ?: return
+        val key = thread to delivery
+        if (!queueActions.add(key)) return
+        scope.launch {
+            try {
+                if (steer && (entry.expectedTurn == null || entry.expectedTurn != live.sync.state.turn(bot))) {
+                    error("The active turn changed. Review the queue.")
+                    return@launch
+                }
+                remote().queueCommand(bot, delivery, steer, entry.expectedTurn)
+                // Only the synced delivery can remove the item.
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error("The server could not update this queued message.")
+            } finally {
+                queueActions.remove(key)
+            }
         }
     }
 
@@ -641,7 +676,7 @@ internal class Delivered(val thread: String, val message: Message, private val k
     // Rooms do not echo the client's ID, so a new message from the person with the same text also counts.
     fun settled(rows: List<Message>, now: Long): Boolean = now - at >= PATIENCE || rows.any { row ->
         row.sendId != null && row.sendId == message.sendId ||
-            row.isUser && row.id !in known && row.text.trim() == message.text.trim()
+            row.isUser && row.sendId == null && row.id !in known && row.text.trim() == message.text.trim()
     }
 
     companion object { const val PATIENCE = 20_000L }

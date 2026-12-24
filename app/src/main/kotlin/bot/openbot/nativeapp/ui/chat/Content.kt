@@ -201,7 +201,8 @@ fun freshStartsFirst(messages: List<Message>): List<Message> {
 fun timeline(messages: List<Message>, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Entry> {
     val groups = mutableListOf<MutableList<Message>>()
     for (message in freshStartsFirst(messages)) {
-        if (message.hidden) continue
+        if (message.hidden || message.raw["queuedDelivery"] != null ||
+            message.raw["cancelledDelivery"] != null) continue
         val step = message.kind == "activity" && !message.isRichCard
         val last = groups.lastOrNull()
         if (step && last != null && last.last().let { it.kind == "activity" && !it.isRichCard }) last.add(message)

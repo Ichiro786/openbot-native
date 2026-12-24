@@ -203,6 +203,14 @@ private fun LogRow.message(chat: ChatKey): JsonObject? {
         }
         put("at", message.text("createdAt").millis())
         put("sendId", message.text("clientMessageId"))
+        if (!channel && message.text("author") == "user") {
+            val delivery = message["delivery"] as? JsonObject
+            if (delivery?.text("status") == "cancelled") put("cancelledDelivery", true)
+            if (delivery?.text("status") == "queued") {
+                delivery.text("id")?.takeIf { it.length in 1..128 }?.let { put("queuedDelivery", it) }
+                (delivery["position"] as? JsonPrimitive)?.intOrNull?.let { put("queuePosition", it) }
+            }
+        }
         putJsonArray("reactions") {
             val reactions = message.objects("reactions")
             val seen = HashSet<String>()
@@ -374,3 +382,8 @@ internal fun ServerState.home(canApprove: Boolean = false, live: MutableMap<Stri
     }
     return Home(entries(SyncNames.AGENTS, TargetKind.AGENT), entries(SyncNames.CHANNELS, TargetKind.CHANNEL), invalidRows)
 }
+
+internal fun queuedDeliveries(messages: List<bot.openbot.nativeapp.protocol.Message>, turn: String?) =
+    messages.filter { it.isUser && it.raw["queuedDelivery"] != null }
+        .sortedBy { (it.raw["queuePosition"] as? JsonPrimitive)?.intOrNull ?: Int.MAX_VALUE }
+        .map { bot.openbot.nativeapp.protocol.QueuedItem(it.raw.string("queuedDelivery"), it.text, null, turn) }

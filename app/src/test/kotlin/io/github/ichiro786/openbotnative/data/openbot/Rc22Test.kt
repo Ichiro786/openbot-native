@@ -72,6 +72,45 @@ class Rc22Test {
         assertTrue(replies.snapshot().isEmpty())
     }
 
+    @Test fun leadingMentionOnlyRoutesToAnUnambiguousMember() = runTest {
+        val members = mapOf("agent-1" to "Nova", "agent-2" to "Nova Lee")
+        assertEquals("agent-2", channelRecipient("@Nova Lee hello", members))
+        assertNull(channelRecipient("Help @Nova", members))
+        assertNull(channelRecipient("@Nova", members + ("agent-3" to "Nova")))
+        assertNull(channelRecipient("@everyone", members))
+        val expected = fixture.record("channel")
+        val rpc = OpenBotRpc { _, payload, _ ->
+            assertEquals(expected, payload.jsonObject.record("body"))
+            Json.parseToJsonElement("""{"status":200,"body":{"id":"room"}}""")
+        }
+        val text = expected.string("text")
+        Sends().send(rpc, ChatKey(TargetKind.CHANNEL, "room"), text, "send-1", null,
+            recipient = channelRecipient(text, members))
+    }
+
+    @Test fun queuedDeliveryIsShownOnceAndActionsMatchHostCodecs() = runTest {
+        val queued = fixture.record("queued")
+        val agent = Upsert(chat.id, "1", buildJsonObject { put("id", chat.id); put("name", "Agent") })
+        val state = ServerState(
+            collections = mapOf(SyncNames.AGENTS to mapOf(chat.id to agent)),
+            chats = mapOf(chat to LogState(mapOf("steer" to LogRow("steer", "1", queued))))
+        )
+        val rows = state.home().bots.single().rows("messages").map {
+            checkNotNull(bot.openbot.nativeapp.protocol.Message.from(it))
+        }
+        assertTrue(bot.openbot.nativeapp.ui.chat.timeline(rows).isEmpty())
+        val waiting = queuedDeliveries(rows, "turn-1").single()
+        val rpc = OpenBotRpc { _, payload, _ ->
+            val path = payload.jsonObject.string("path")
+            assertTrue(path.startsWith("/v1/agents/agent-1/queue/"))
+            assertEquals(fixture.record(path.substringAfterLast('/')), payload.jsonObject.record("body"))
+            Json.parseToJsonElement("""{"status":204,"body":{}}""")
+        }
+        rpc.queueCommand(chat.id, waiting.queueId, true, waiting.expectedTurn)
+        rpc.queueCommand(chat.id, waiting.queueId, false, null)
+        assertTrue(runCatching { rpc.queueCommand(chat.id, waiting.queueId, true, null) }.isFailure)
+    }
+
     @Test fun realCalendarGapsRouteOnlyToTheOwner() {
         val body = fixture.record("calendar")
         val window = routineWindow(body, java.time.Instant.parse("2026-12-24T10:00:00Z").toEpochMilli())

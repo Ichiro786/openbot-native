@@ -38,8 +38,17 @@ const calendar = encodeRoutineCalendarWire({
   routines:[{id:'daily',name:'Daily',owner:{kind:'agent',agentId:'agent-1'},active:true,timezone:'UTC',schedule:{kind:'daily',time:'09:00'}}],
   runs:['failed','scheduled','scheduled'].map((status,i) => ({id:'run-'+i,routineId:'daily',status,at:'2026-12-'+(23+i)+'T09:00:00Z'}))
 })
+const { parseChannelCommand } = await import(root + '/ipc-chat-channels.ts')
+const { encodeTeamProtocolV8WebRtcHttpRequest: request } = await contract('v8-webrtc-adapter')
+const channel = parseChannelCommand({type:'send',operationId:'send-1',channelId:'room',recipientAgentId:'agent-1',
+  text:'@Nova check',replyToMessageId:null,attachmentDraftIds:[]})
+// openbot-database.test.ts, "pages a conversation in the order the live conversation shows it"
+const queued = AGENT_MESSAGES_SYNC_LOG.decode({id:'steer',text:'steer',author:'user',turnId:'steered',
+  createdAt:new Date(Date.UTC(2026,0,1,0,0,2000)).toISOString(),status:'completed',delivery:{id:'steer',status:'queued',position:1}})
+const cancel = request('POST','/v1/agents/agent-1/queue/cancel',{deliveryId:queued.delivery.id})
+const steer = request('POST','/v1/agents/agent-1/queue/steer',{deliveryId:queued.delivery.id, expectedTurnId:'turn-1'})
 const text = JSON.stringify(compatibility)
 const frames = encodeTeamWebRtcPayload(text, 16384, 42, {deflate:true})
 console.log('Compatibility body bytes',Buffer.byteLength(text),'framed compressed',frames.map(f=>f.byteLength))
 writeFileSync('protocol/src/test/resources/rc22-deflate.bin',Buffer.from(frames[0]))
-writeFileSync('app/src/test/resources/rc22-team.json',JSON.stringify({delta,partial,meta,memory,calendar,compatibility},null,2)+'\n')
+writeFileSync('app/src/test/resources/rc22-team.json',JSON.stringify({delta,partial,meta,memory,calendar,queued,cancel,steer,channel,compatibility},null,2)+'\n')

@@ -7,7 +7,7 @@ import kotlinx.serialization.json.put
 import java.net.URLEncoder
 
 /** A message waiting for the bot's running turn (shared/wire.ts BotQueuedMessages): steer it in now, or take it back. */
-data class QueuedItem(val queueId: String, val text: String, val why: String?) {
+data class QueuedItem(val queueId: String, val text: String, val why: String?, val expectedTurn: String? = null) {
     companion object {
         /** threadId → its queue, as the snapshot's `botQueuedMessages` and the `bot.queued` frame carry it. */
         fun parse(o: JsonObject?): Map<String, List<QueuedItem>> = o?.entries?.associate { (threadId, list) ->

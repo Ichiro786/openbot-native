@@ -176,7 +176,8 @@ internal class Sends {
     private val pending = mutableSetOf<String>()
     private val accepted = linkedSetOf<String>()
 
-    suspend fun send(rpc: OpenBotRpc, chat: ChatKey, text: String, id: String, reply: String?, attachments: List<String> = emptyList()): Boolean {
+    suspend fun send(rpc: OpenBotRpc, chat: ChatKey, text: String, id: String, reply: String?, attachments: List<String> = emptyList(),
+        recipient: String? = null): Boolean {
         if (id in accepted || !pending.add(id)) return false
         try {
             val channel = chat.kind == TargetKind.CHANNEL
@@ -188,7 +189,7 @@ internal class Sends {
                     put("type", "send")
                     put("channelId", chat.id)
                     put("operationId", id)
-                    put("recipientAgentId", JsonNull)
+                    put("recipientAgentId", recipient)
                 } else put("clientMessageId", id)
             }
             val receipt = rpc.http(if (channel) channelCommand else Routes.send(chat.id), body, capabilities).jsonObject
@@ -202,4 +203,26 @@ internal class Sends {
             pending.remove(id)
         }
     }
+}
+
+/** Match Native's plain @name picker to Android's leading channelRecipient rule.
+ * Only a current, unambiguous member can be the recipient. */
+internal fun channelRecipient(text: String, members: Map<String, String>): String? {
+    val start = text.trimStart()
+    if (!start.startsWith('@') || start.startsWith("@everyone", ignoreCase = true)) return null
+    val matches = members.filter { (_, name) ->
+        name.isNotBlank() && start.startsWith("@$name", ignoreCase = true) &&
+            start.getOrNull(name.length + 1).let { it == null || it.isWhitespace() || it in ".,!?;:" }
+    }
+    val longest = matches.values.maxOfOrNull { it.length } ?: return null
+    return matches.entries.singleOrNull { it.value.length == longest }?.key
+}
+
+internal suspend fun OpenBotRpc.queueCommand(agent: String, delivery: String, steer: Boolean, turn: String?) {
+    val action = if (steer) "steer" else "cancel"
+    val body = buildJsonObject {
+        put("deliveryId", delivery)
+        if (steer) put("expectedTurnId", requireNotNull(turn))
+    }
+    http(Route("POST", "/v1/agents/${segment(agent)}/queue/$action"), body, capabilities)
 }
