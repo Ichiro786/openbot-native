@@ -93,28 +93,38 @@ class TeamPeer(private val callback: Callback) : ConnectionPeer {
         worker.execute { callback.onError(error) }
     }
 
+    private fun configuration(ready: SignalMessage.Ready) = PeerConnection.RTCConfiguration(ready.iceServersForPeer()).apply {
+        bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+    }
+
     fun createOffer(context: Context, ready: SignalMessage.Ready) = post(PeerError.SETUP) {
         check(!::peer.isInitialized)
-        val config = PeerConnection.RTCConfiguration(ready.iceServersForPeer()).apply {
-            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-        }
-        peer = checkNotNull(factory(context).createPeerConnection(config, observer))
+        peer = checkNotNull(factory(context).createPeerConnection(configuration(ready), observer))
         for (channel in Channel.entries) {
             val data = checkNotNull(peer.createDataChannel(channel.label, channel.init()))
             channels[channel] = data
             data.registerObserver(channelObserver(channel, data))
         }
-        post(PeerError.OFFER) {
-            peer.createOffer(object : DescriptionObserver(PeerError.OFFER) {
-                override fun onCreateSuccess(description: SessionDescription) = post(PeerError.OFFER) {
-                    val sdp = description.description
-                    val fingerprint = TeamAuth.fingerprint(sdp)
-                    peer.setLocalDescription(DescriptionObserver(PeerError.OFFER) {
-                        callback.onLocalOffer(sdp, fingerprint)
-                    }, description)
-                }
-            }, MediaConstraints())
+        post(PeerError.OFFER) { offer() }
+    }
+
+    private fun offer() = peer.createOffer(object : DescriptionObserver(PeerError.OFFER) {
+        override fun onCreateSuccess(description: SessionDescription) = post(PeerError.OFFER) {
+            val sdp = description.description
+            val fingerprint = TeamAuth.fingerprint(sdp)
+            peer.setLocalDescription(DescriptionObserver(PeerError.OFFER) {
+                callback.onLocalOffer(sdp, fingerprint)
+            }, description)
         }
+    }, MediaConstraints())
+
+    override fun refreshServers(ready: SignalMessage.Ready) = post(PeerError.ICE) {
+        check(peer.setConfiguration(configuration(ready)))
+    }
+
+    override fun restartIce() = post(PeerError.OFFER) {
+        peer.restartIce()
+        offer()
     }
 
     override fun applyAnswer(sdp: String) = post(PeerError.ANSWER) {

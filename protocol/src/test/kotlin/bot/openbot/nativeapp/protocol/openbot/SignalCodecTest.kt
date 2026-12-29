@@ -83,6 +83,10 @@ class SignalCodecTest {
         assertEquals(Unknown("future"), decode("future", ",\"extra\":[true]"))
     }
 
+    @Test fun keepsAnErrorNameFromANewerSignal() {
+        assertEquals("relay_draining", (SignalCodec.decode(wire("error", ""","code":"relay_draining","message":"x" """)) as SignalMessage.SignalError).code)
+    }
+
     @Test fun rejectsMalformed() {
         val bad = listOf("[]", "{", "{}", """{"version":1,"type":3}""",
             wire("future", ",\"extra\":unquoted"),
@@ -95,7 +99,7 @@ class SignalCodecTest {
             wire("host-waiting", ""","resumeToken":"s","capabilities":[false]"""),
             wire("ready", ""","resumeToken":"s","connectionId":null,"iceServers":[{"urls":[1]}]"""),
             wire("ready", ""","resumeToken":"s","connectionId":null,"iceServers":[{"urls":"x","credential":null}]"""),
-            wire("error", ""","code":"other","message":"x" """),
+            wire("error", ""","code":" ","message":"x" """),
             wire("team-relay-grant", ""","connectionId":"c","grant":"r_short" """))
         for (text in bad) assertThrows(text, ProtocolError.InvalidSignal::class.java) { SignalCodec.decode(text) }
         for (number in listOf("-1", "1.2", "01", "\"1\"", "null", "true"))

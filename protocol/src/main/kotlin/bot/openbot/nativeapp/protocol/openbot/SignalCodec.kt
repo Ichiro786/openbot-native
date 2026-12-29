@@ -166,7 +166,8 @@ object SignalCodec {
                 }
                 "error" -> {
                     only("code", "message", "connectionId")
-                    SignalError(text("code").takeIf { it in ERROR_CODES } ?: malformed(),
+                    // A newer Signal may name trouble that we don't know. That is still only trouble.
+                    SignalError(nonblank(text("code")).take(64),
                         text("message"), optional("connectionId")?.let(::nonblank))
                 }
                 "team-relay-grant" -> {

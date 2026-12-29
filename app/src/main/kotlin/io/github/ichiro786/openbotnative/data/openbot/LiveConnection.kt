@@ -6,10 +6,13 @@ import bot.openbot.nativeapp.protocol.openbot.TeamFileChunk
 import io.github.ichiro786.openbotnative.protocol.openbot.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Parsed OpenBot `conversation-delta` streaming chunk (Team protocol `provider-aware-codec.ts`). */
 internal data class ConversationDelta(
@@ -52,6 +55,17 @@ internal class LiveConnection(
     val sends = Sends()
     var rpc: OpenBotRpc? = null
         private set
+    @Volatile private var link: OpenBotConnection? = null
+
+    /** See [OpenBotConnection.resumed]. */
+    fun resumed(awayMs: Long) { link?.resumed(awayMs) }
+
+    /** False when no link is up yet, so there is nothing to repair. */
+    fun networkChanged(): Boolean {
+        if (rpc == null) return false
+        link?.networkChanged()
+        return true
+    }
 
     suspend fun run(
         context: Context,
@@ -76,14 +90,20 @@ internal class LiveConnection(
         onStreamReset: () -> Unit,
         publish: suspend (ServerState) -> Unit,
     ): Unit = coroutineScope {
-        val events = Channel<JsonObject>(256)
+        // Bounded by size: the host may send its whole backlog at once after a stall.
+        val events = Channel<Pair<JsonObject, Int>>(Channel.UNLIMITED)
+        val waiting = AtomicInteger()
+        val hostWaiting = MutableStateFlow(false)
         val authenticated = CompletableDeferred<JsonObject?>()
         val callback = object : OpenBotConnection.Callback {
             override fun onStage(stage: ConnectionStage) { launch { progress(stage.label) } }
             override fun onAuthenticated(compatibility: JsonObject?) { authenticated.complete(compatibility) }
-            override fun onEvent(frame: JsonObject) {
-                if (!events.trySend(frame).isSuccess) events.close(Gap())
+            override fun onEvent(frame: JsonObject) = onEvent(frame, 0)
+            override fun onEvent(frame: JsonObject, characters: Int) {
+                if (waiting.addAndGet(characters) > EVENT_BACKLOG) events.close(Gap())
+                else events.trySend(frame to characters)
             }
+            override fun onHostWaiting(waiting: Boolean) { hostWaiting.value = waiting }
             override fun onError(error: ConnectionError) {
                 val failure = ConnectionFailure(error)
                 authenticated.completeExceptionally(failure)
@@ -95,7 +115,17 @@ internal class LiveConnection(
         val peer = connect(callback)
         try {
             peer.connect()
-            withTimeoutOrNull(60_000) { authenticated.join() } ?: throw ConnectionFailure(peer.timeoutReason)
+            link = peer
+            while (!authenticated.isCompleted) {
+                val parked = hostWaiting.value
+                // Signal holds our place while the server is away. Everything else has a minute to finish.
+                val step: suspend () -> Unit = {
+                    val change = async { hostWaiting.first { it != parked } }
+                    try { select<Unit> { authenticated.onJoin {}; change.onJoin {} } } finally { change.cancel() }
+                }
+                if (parked) step()
+                else withTimeoutOrNull(60_000) { step(); true } ?: throw ConnectionFailure(peer.timeoutReason)
+            }
             val compatibility = authenticated.await()
             progress("Checking Team compatibility")
             val remote = OpenBotRpc(peer)
@@ -108,11 +138,12 @@ internal class LiveConnection(
             // Consume colour responses on the event loop without blocking ACKs or overwriting newer events.
             var colors: Deferred<Map<String, String>?>? = null
             var colorsLoaded = false
+            var published = System.nanoTime()
             while (true) {
                 val remaining = deadline.remaining(sync.state.awaitingHome, System.nanoTime() / 1_000_000)
-                val raw = if (remaining != null) {
+                val next = if (remaining != null) {
                     withTimeoutOrNull(remaining) { events.receive() } ?: throw HomeTimeout()
-                } else select<JsonObject?> {
+                } else select<Pair<JsonObject, Int>?> {
                     events.onReceive { it }
                     colors?.onAwait { result ->
                         colors = null
@@ -120,10 +151,17 @@ internal class LiveConnection(
                         null
                     }
                 }
-                val frame = raw?.let { withContext(decoder) { SyncCodec.decode(it) } }
+                next?.let { waiting.addAndGet(-it.second) }
+                val frame = next?.let { withContext(decoder) { SyncCodec.decode(it.first) } }
                 val replay = frame is Event && frame.sequence <= sync.state.ack.throughSequence
                 if (frame != null) sync.event(frame)
-                if (replay) continue // Re-ACK, but never repeat side effects outside SyncStore.
+                if (replay) { // Re-ACK, but never repeat side effects outside SyncStore.
+                    if (previous !== sync.state && events.isEmpty) {
+                        publish(sync.state)
+                        previous = sync.state
+                    }
+                    continue
+                }
                 val message = (frame as? Event)?.message
                 val event = (message as? Other)?.payload as? JsonObject
                 val change = event?.text("type")
@@ -144,13 +182,19 @@ internal class LiveConnection(
                     colors = null
                     colorsLoaded = frame !is Reset
                 }
-                val next = sync.state
+                val current = sync.state
                 // ACK-only changes and partial batches must not rebuild every transcript.
-                if (previous.colors !== next.colors || previous.collections !== next.collections || previous.chats !== next.chats ||
-                    previous.lastBarrier != next.lastBarrier || previous.runtime !== next.runtime || previous.needsResync != next.needsResync ||
-                    previous.unavailable !== next.unavailable) publish(next)
-                previous = next
-                if (!colorsLoaded && !next.awaitingHome && SyncNames.AGENTS in next.collections &&
+                val changed = previous.colors !== current.colors || previous.collections !== current.collections || previous.chats !== current.chats ||
+                    previous.lastBarrier != current.lastBarrier || previous.runtime !== current.runtime || previous.needsResync != current.needsResync ||
+                    previous.unavailable !== current.unavailable
+                // A burst draws once, when it has been read, or every quarter second while it lasts.
+                if (changed && (events.isEmpty || previous.awaitingHome != current.awaitingHome || frame is Reset ||
+                    System.nanoTime() - published > 250_000_000L)) {
+                    publish(current)
+                    previous = current
+                    published = System.nanoTime()
+                }
+                if (!colorsLoaded && !current.awaitingHome && SyncNames.AGENTS in current.collections &&
                     AGENT_COLORS !in sync.absentCapabilities) {
                     colorsLoaded = true
                     colors = async {
@@ -166,6 +210,7 @@ internal class LiveConnection(
             onStreamReset()
             hub.detach()
             rpc = null
+            link = null
             sync.disconnected()
             peer.close()
             events.cancel()
@@ -181,12 +226,13 @@ internal fun connectionProblem(error: Exception): String = when (error) {
     is RpcFailure.Http -> "Server compatibility check failed (HTTP ${error.status}). Check server access."
     is RpcFailure.Malformed -> "Invalid server capability response. Check the OpenBot version."
     is ConnectionFailure -> when (error.error) {
-        ConnectionError.AUTH -> "Server identity could not be verified. Check the host key before pairing again."
+        ConnectionError.AUTH -> "Server identity could not be verified. If its key was changed on purpose, pair again."
         ConnectionError.BOOTSTRAP -> "Could not obtain a remote session ticket. Check sign-in and server access."
         ConnectionError.AUTHENTICATION_REQUIRED -> "Signal rejected the session ticket. Check the device clock and retry."
         ConnectionError.SIGNAL_TIMEOUT, ConnectionError.NETWORK -> "Cannot reach OpenBot Signal. Check your network."
         ConnectionError.HOST_UNAVAILABLE -> "Host unavailable. Start OpenBot on the server and check remote access."
-        ConnectionError.PERMISSION_DENIED -> "Server access denied. Check your membership."
+        ConnectionError.ACCESS_REMOVED -> "You no longer have access to this server. Ask its owner to add you again."
+        ConnectionError.PERMISSION_DENIED -> "The server refused this phone. Check your membership with its owner."
         ConnectionError.RATE_LIMITED, ConnectionError.HOST_BUSY -> "Server busy. Wait before retrying."
         ConnectionError.ICE_TIMEOUT, ConnectionError.PEER -> "WebRTC connection failed. Check TURN and relay connectivity."
         ConnectionError.AUTH_TIMEOUT -> "Team authentication timed out. Check the remote host."
