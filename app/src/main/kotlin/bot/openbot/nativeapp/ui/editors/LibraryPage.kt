@@ -10,6 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.unit.dp
+import bot.openbot.nativeapp.protocol.Attachment
+import bot.openbot.nativeapp.ui.chat.MediaViewer
+import bot.openbot.nativeapp.ui.chat.sizeText
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
 import io.github.ichiro786.openbotnative.data.openbot.*
@@ -19,6 +22,8 @@ import kotlinx.serialization.json.JsonObject
 internal fun Panel.libraryPage() = load({ library() }) { library ->
     var bot by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
+    var viewing by remember { mutableStateOf<Attachment?>(null) }
+    viewing?.let { MediaViewer(listOf(it), it) { viewing = null } }
     val foldersEnabled = api.has("library-folders-v1")
     val names = library.agents.associate { it.string("id") to it.string("name") }
     val files = library.files.filter { bot == null || it.text("agentId") == bot }
@@ -74,7 +79,7 @@ internal fun Panel.libraryPage() = load({ library() }) { library ->
             }
         }
     }
-    SectionLabel("Files · ${files.sumOf { it.count("size") }} bytes listed")
+    SectionLabel("Files · ${sizeText(files.sumOf { it.count("size") })} listed")
     if (library.truncated) Text("The server returned a partial file list.")
     records(files.filter { it.string("name").contains(query.trim(), true) }) { file ->
         val id = file.string("id")
@@ -83,9 +88,10 @@ internal fun Panel.libraryPage() = load({ library() }) { library ->
         key(id) {
             var expanded by remember { mutableStateOf(false) }
             SettingRow(file.string("name"), listOfNotNull(names[owner], label(parent).ifEmpty { null },
-                "${file.count("size")} bytes", file.string("status")).joinToString(" · "), Icons.Rounded.Description, onClick = { expanded = !expanded })
+                sizeText(file.count("size")), file.string("status")).joinToString(" · "), Icons.Rounded.Description, onClick = { expanded = !expanded })
             if (expanded) {
                 file.text("mimeType")?.let { Text(it) }
+                TextButton({ viewing = Attachment("openbot", id, file.text("mimeType").orEmpty(), file.string("name"), file.count("size")) }) { Text("Open") }
                 if (foldersEnabled && owner != null) destinations(folders.filter { it.string("agentId") == owner },
                     parent, ::label) { placeLibraryFile(id, it) }
                 if (file.flag("deletable")) action("Delete file", warning = "Permanently delete ${file.string("name")}?") {

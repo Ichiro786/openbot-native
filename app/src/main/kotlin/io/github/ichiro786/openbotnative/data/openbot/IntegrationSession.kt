@@ -65,7 +65,28 @@ internal class IntegrationSession(
             require(avatarVersion.length in 1..256)
             "/v1/agents/${segment(id)}/avatar?v=" + java.net.URLEncoder.encode(avatarVersion, "UTF-8")
         }
-        return rpc.download(path, if (avatarVersion != null) 524288 else 10 * 1024 * 1024).also { checkActive() }
+        return rpc.download(path, if (avatarVersion != null) 524288 else INLINE_BYTES).also { checkActive() }
+    }
+
+    /** A small picture of an image or of a video's first frame, made by the host. */
+    internal suspend fun preview(id: String, video: Boolean): ByteArray {
+        checkActive()
+        return rpc.download("/v1/attachments/${segment(id)}/preview" + if (video) "?poster=1" else "", 4 * 1024 * 1024).also { checkActive() }
+    }
+
+    /**
+     * Brings an attachment to [into], in pieces where the host can, so a dropped link continues where it stopped.
+     * What has arrived so far waits beside it under another name.
+     */
+    internal suspend fun fetch(id: String, size: Long?, into: java.io.File, progress: (Float) -> Unit = {}): java.io.File {
+        checkActive()
+        if (into.length() > 0 && (size == null || into.length() == size)) return into
+        val limit = bot.openbot.nativeapp.data.openbot.OPENBOT_ATTACHMENT_BYTES
+        if (size != null && size > limit) throw RpcFailure.Http(413)
+        val ranges = size != null && size > RANGE_BYTES && "attachment-ranges-v1" in offered
+        return pullFile("/v1/attachments/${segment(id)}", size, ranges, into, progress) { path, out, received ->
+            rpc.download(path, limit, out, received).also { checkActive() }
+        }
     }
 
     suspend fun editors() = Editors.open(rpc, offered, absent, changed) { active }
@@ -123,6 +144,10 @@ internal class IntegrationSession(
     }
 
 }
+
+/** What may be read into memory at once. Anything larger goes through [IntegrationSession.fetch]. */
+private const val INLINE_BYTES = 10 * 1024 * 1024
+internal const val RANGE_BYTES = 4L * 1024 * 1024
 
 internal class IntegrationHub {
     private val current = MutableStateFlow<IntegrationSession?>(null)
@@ -230,4 +255,33 @@ internal fun IntegrationSession.diagnostics(admin: Boolean?, firebase: Boolean, 
             add("$label · " + if (available) "Available" else "Not advertised")
         }
     }.joinToString("\n")
+}
+
+/** Fills [into] from [read], a piece at a time when [ranges] is set. An earlier attempt's checked pieces are kept. */
+internal suspend fun pullFile(path: String, size: Long?, ranges: Boolean, into: java.io.File, progress: (Float) -> Unit,
+    read: suspend (String, java.io.OutputStream, (Int) -> Unit) -> Int): java.io.File {
+    val io = kotlinx.coroutines.Dispatchers.IO
+    val part = java.io.File(into.path + ".part")
+    kotlinx.coroutines.withContext(io) {
+        into.parentFile?.mkdirs()
+        if (!ranges || part.length() > checkNotNull(size)) part.delete()
+    }
+    while (!ranges || part.length() < checkNotNull(size)) {
+        val start = part.length()
+        val query = if (ranges) "?offset=$start&length=${minOf(RANGE_BYTES, checkNotNull(size) - start)}" else ""
+        var whole = false
+        val done = try {
+            java.io.FileOutputStream(part, true).use { out ->
+                read(path + query, out) { received -> if (size != null && size > 0) progress((start + received).toFloat() / size) }
+            }.also { whole = true }
+        } finally {
+            // Keep only what was checked against its own sum.
+            if (!whole) java.io.RandomAccessFile(part, "rw").use { it.setLength(start) }
+        }
+        if (!ranges) break
+        // A short piece means that the file changed on the server.
+        if (done == 0 || part.length() != start + done) { part.delete(); malformed() }
+    }
+    kotlinx.coroutines.withContext(io) { if (!part.renameTo(into)) throw java.io.IOException("Could not keep the file") }
+    return into
 }

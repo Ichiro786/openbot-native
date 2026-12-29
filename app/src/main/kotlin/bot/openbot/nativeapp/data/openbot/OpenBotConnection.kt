@@ -1,6 +1,7 @@
 package bot.openbot.nativeapp.data.openbot
 
 import android.content.Context
+import io.github.ichiro786.openbotnative.data.openbot.RpcFailure
 import io.github.ichiro786.openbotnative.data.openbot.capabilities
 import io.github.ichiro786.openbotnative.protocol.openbot.SyncCodec
 import io.github.ichiro786.openbotnative.protocol.openbot.SyncFrame
@@ -9,6 +10,8 @@ import bot.openbot.nativeapp.protocol.openbot.*
 import bot.openbot.nativeapp.protocol.openbot.SignalMessage.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel as Mailbox
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
@@ -238,12 +241,15 @@ class OpenBotConnection internal constructor(
 
     private val downloading = Mutex()
 
-    internal suspend fun download(path: String, limit: Int): ByteArray = downloading.withLock {
+    internal suspend fun download(path: String, limit: Int): ByteArray = download(path, limit, null).second
+
+    /** The size and, unless it went [into] a stream, the bytes. A slow link may take as long as it likes, a silent one may not. */
+    internal suspend fun download(path: String, limit: Int, into: java.io.OutputStream?, progress: (Int) -> Unit = {}): Pair<Int, ByteArray> = downloading.withLock {
         withContext(dispatcher) {
             val attempt = active?.takeIf { it.authenticated && !closed.get() }
                 ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
             val id = TeamAuth.randomNonce(16)
-            val receiver = TeamDownload(id, limit)
+            val receiver = TeamDownload(id, limit, into)
             val reply = CompletableDeferred<JsonElement>()
             attempt.pending[id] = reply
             attempt.download = receiver
@@ -259,14 +265,28 @@ class OpenBotConnection internal constructor(
                         put("capabilities", JsonArray(capabilities.map(::JsonPrimitive)))
                     }
                 }
-                withTimeoutOrNull(90_000) {
+                val finished = async {
                     val result = reply.await().jsonObject
-                    require(result["status"] == JsonPrimitive(200))
+                    val status = (result["status"] as? JsonPrimitive)?.intOrNull
+                    if (status != 200 && status != 206) throw RpcFailure.Http(status ?: 500)
                     val file = result.getValue("file").jsonObject
                     val bytes = receiver.complete.await()
-                    require(file["transferId"] == JsonPrimitive(receiver.transfer) && file["size"] == JsonPrimitive(bytes.size))
-                    bytes
-                } ?: throw ConnectionFailure(ConnectionError.TIMEOUT)
+                    require(file["transferId"] == JsonPrimitive(receiver.transfer) && file["size"] == JsonPrimitive(receiver.size))
+                    receiver.size to bytes
+                }
+                try {
+                    while (true) {
+                        val before = receiver.received.value
+                        val moved = withTimeoutOrNull(TRANSFER_SILENCE) {
+                            val more = launch { receiver.received.first { it != before } }
+                            try { select { finished.onJoin { true }; more.onJoin { true } } } finally { more.cancel() }
+                        }
+                        if (finished.isCompleted) break
+                        if (moved == null) throw ConnectionFailure(ConnectionError.TIMEOUT)
+                        progress(receiver.received.value)
+                    }
+                    finished.await()
+                } finally { finished.cancel() }
             } finally {
                 attempt.pending.remove(id)
                 attempt.download = null
@@ -278,16 +298,30 @@ class OpenBotConnection internal constructor(
     private val uploading = Mutex()
 
     internal suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): String =
+        upload(name, mime, UploadSource(bytes), progress)
+
+    internal suspend fun upload(name: String, mime: String, source: UploadSource, progress: (Float) -> Unit): String =
         uploading.withLock {
-            require(bytes.size in 1..OPENBOT_ATTACHMENT_BYTES)
+            require(source.size in 1..OPENBOT_ATTACHMENT_BYTES)
             require(name.isNotBlank() && name.length <= 255 && mime.length in 1..255)
-            val digest = withContext(Dispatchers.Default) {
-                MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            val digest = withContext(io) {
+                val hash = MessageDigest.getInstance("SHA-256")
+                source.open().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        hash.update(buffer, 0, read)
+                    }
+                }
+                hash.digest().joinToString("") { "%02x".format(it) }
             }
-            withContext(dispatcher) {
-                val attempt = active?.takeIf { it.authenticated && !closed.get() }
-                    ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
-                attempt.upload(name, mime, bytes, digest, progress)
+            withContext(io) { source.open() }.use { input ->
+                withContext(dispatcher) {
+                    val attempt = active?.takeIf { it.authenticated && !closed.get() }
+                        ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
+                    attempt.upload(name, mime, source.size, input, digest, progress)
+                }
             }
         }
 
@@ -426,7 +460,7 @@ class OpenBotConnection internal constructor(
 
         private val uploads = mutableMapOf<String, Mailbox<Long>>()
 
-        suspend fun upload(name: String, mime: String, bytes: ByteArray, digest: String, progress: (Float) -> Unit): String {
+        suspend fun upload(name: String, mime: String, size: Int, input: java.io.InputStream, digest: String, progress: (Float) -> Unit): String {
             val transfer = TeamAuth.randomNonce(16)
             val replies = Mailbox<Long>(Mailbox.CONFLATED)
             uploads[transfer] = replies
@@ -440,7 +474,7 @@ class OpenBotConnection internal constructor(
             suspend fun awaitOffset(minimum: Int) = withTimeout(60_000) {
                 while (true) {
                     val received = replies.receive()
-                    if (received < 0 || received > bytes.size) throw IOException("The host rejected the attachment")
+                    if (received < 0 || received > size) throw IOException("The host rejected the attachment")
                     if (received >= minimum) break
                 }
             }
@@ -449,16 +483,19 @@ class OpenBotConnection internal constructor(
                 control("file-open") {
                     put("name", name)
                     put("mimeType", mime)
-                    put("size", bytes.size)
+                    put("size", size)
                     put("sha256", digest)
                 }
                 awaitOffset(0)
                 var offset = 0
-                for (boundary in uploadBoundaries(bytes.size)) {
+                for (boundary in uploadBoundaries(size)) {
+                    // One window at a time, off the connection's own thread.
+                    val start = offset
+                    val window = withContext(io) { ByteArray(boundary - start).also { java.io.DataInputStream(input).readFully(it) } }
                     while (offset < boundary) {
                         currentCoroutineContext().ensureActive()
                         val end = minOf(offset + UPLOAD_CHUNK_BYTES, boundary)
-                        val chunk = TeamFraming.encodeChunk(TeamFileChunk(transfer, offset.toLong(), bytes.copyOfRange(offset, end)))
+                        val chunk = TeamFraming.encodeChunk(TeamFileChunk(transfer, offset.toLong(), window.copyOfRange(offset - start, end - start)))
                         val limit = if (relayed) SignalCodec.MAX_TEAM_RELAY_FRAME_BYTES - 17 else TeamFraming.MAX_BINARY_FRAME_BYTES
                         webRtcFragments(chunk, limit, kotlin.random.Random.nextInt(), binary = true).forEach { frame ->
                             if (relayed) checkNotNull(relay).sendBinary(Channel.FILES, frame)
@@ -467,7 +504,7 @@ class OpenBotConnection internal constructor(
                         offset = end
                     }
                     awaitOffset(boundary)
-                    progress(boundary.toFloat() / bytes.size)
+                    progress(boundary.toFloat() / size)
                 }
                 control("file-complete")
                 complete = true
@@ -1155,7 +1192,9 @@ private const val EARLY_EVENTS = 1_024
 /** The host sends at most 8 million waiting characters in one go. */
 internal const val EVENT_BACKLOG = 16 * 1024 * 1024
 
-internal const val OPENBOT_ATTACHMENT_BYTES = 10 * 1024 * 1024
+/** The host's own limit for one file (packages/contracts/src/input-limits.ts). */
+internal const val OPENBOT_ATTACHMENT_BYTES = 100 * 1024 * 1024
+private const val TRANSFER_SILENCE = 60_000L
 private const val UPLOAD_CHUNK_BYTES = 30 * 1024
 
 // v0.92 acknowledges each MiB and the final byte. Keep batches below the Team channel's buffer limit.

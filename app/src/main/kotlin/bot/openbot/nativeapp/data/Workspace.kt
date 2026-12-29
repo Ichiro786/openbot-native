@@ -1170,7 +1170,11 @@ class Workspace(
      * and goes once however many times the connection drops on the way.
      */
     internal suspend fun uploadAttachment(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit) =
-        if (isOpenBot) checkNotNull(mobile).upload(name, mime, bytes, progress) else need().upload(name, mime, bytes)
+        if (isOpenBot) checkNotNull(mobile).upload(name, mime, bot.openbot.nativeapp.data.openbot.UploadSource(bytes), progress) else need().upload(name, mime, bytes)
+
+    /** A file too large to hold in memory. Only OpenBot hosts take these. */
+    internal suspend fun uploadAttachment(name: String, mime: String, file: java.io.File, progress: (Float) -> Unit) =
+        checkNotNull(mobile).upload(name, mime, bot.openbot.nativeapp.data.openbot.UploadSource(file), progress)
 
     internal fun discardAttachment(id: String) { mobile?.discardAttachment(id) }
 

@@ -161,7 +161,7 @@ internal fun NotificationSettings(workspace: Workspace, peer: IntegrationSession
         records(bots.map { Triple("agent", it.id, it.name) } + state.rooms.map { Triple("channel", it.id, it.name) }) { (kind, id, name) ->
             val bot = bots.find { it.id == id }
             SettingRow(name, noticeSummary(rules, kind, id), if (bot == null) Icons.Rounded.Groups else null,
-                leading = bot?.let { { BotAvatar(it.name, it.body, it.tint, 40.dp) } },
+                leading = bot?.let { { BotAvatar(it.name, it.body, it.color, 40.dp) } },
                 onClick = { editing = kind to id })
         }
     }

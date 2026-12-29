@@ -497,7 +497,7 @@ internal class OpenBotWorkspace(
 
     private fun remote() = live.rpc?.takeIf { state.value.link is Link.Online } ?: throw RpcFailure.Unsupported()
 
-    suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): bot.openbot.nativeapp.protocol.Uploaded {
+    suspend fun upload(name: String, mime: String, bytes: bot.openbot.nativeapp.data.openbot.UploadSource, progress: (Float) -> Unit): bot.openbot.nativeapp.protocol.Uploaded {
         val peer = remote()
         val draft = peer.upload(name, mime, bytes, progress)
         if (live.rpc !== peer) throw RpcFailure.Unsupported()

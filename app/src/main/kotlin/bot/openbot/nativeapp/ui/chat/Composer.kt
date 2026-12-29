@@ -177,6 +177,9 @@ import bot.openbot.nativeapp.ui.theme.motion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
@@ -893,6 +896,10 @@ internal fun uploadErrorMessage(e: Throwable): String = when (e) {
     else -> e.message?.takeIf { it.isNotBlank() && it.length <= 120 } ?: "Upload failed"
 }
 
+/** Hosts before message-attachments-v1 take ten files in a message. */
+internal fun maxUploads(workspace: Workspace) =
+    if (workspace.integrations.value?.offered?.contains(io.github.ichiro786.openbotnative.data.openbot.MANY_ATTACHMENTS) == true) 50 else 10
+
 /** Reads a picked document/photo, normalizes MIME/HEIC/size, and uploads it to the workspace, surfacing errors cleanly. */
 private val uploadLock = Mutex()
 
@@ -904,8 +911,9 @@ internal fun CoroutineScope.attach(
     snackbar: SnackbarHostState?,
     replaceId: String? = null,
 ) {
-    if (replaceId == null && state.uploads.size >= 10) {
-        launch { snackbar?.showSnackbar("Attach up to 10 files per message.") }
+    val most = maxUploads(workspace)
+    if (replaceId == null && state.uploads.size >= most) {
+        launch { snackbar?.showSnackbar("Attach up to $most files per message.") }
         return
     }
     val limit = if (workspace.isOpenBot) bot.openbot.nativeapp.data.openbot.OPENBOT_ATTACHMENT_BYTES.toLong() else MAX_UPLOAD_BYTES.toLong()
@@ -934,11 +942,12 @@ internal fun CoroutineScope.attach(
                 val size = metadata.second
                 update { it.copy(name = rawName, size = size) }
                 require(size <= limit) { tooLarge }
-                // Transport accepts a ByteArray. Stage one bounded file at a time, avoiding a growing
-                // in-memory stream and its second full-size copy, including for unknown-length URIs.
+                // Stage one bounded file at a time, avoiding a growing in-memory stream and its second
+                // full-size copy, including for unknown-length URIs. A large one is sent from the file itself.
+                val staged = withContext(Dispatchers.IO) { File.createTempFile("upload-", ".tmp", context.cacheDir) }
+                try {
                 val rawBytes = withContext(Dispatchers.IO) {
-                    val file = File.createTempFile("upload-", ".tmp", context.cacheDir)
-                    try {
+                    val file = staged
                         val input = context.contentResolver.openInputStream(uri) ?: error("Could not open attachment")
                         input.use {
                             file.outputStream().use { out ->
@@ -954,16 +963,18 @@ internal fun CoroutineScope.attach(
                                 require(total > 0) { "The file is empty" }
                             }
                         }
-                        file.readBytes()
-                    } finally { file.delete() }
+                        // Pictures may be turned and shrunk first, so they need their bytes. The rest only needs a look.
+                        if (file.length() <= MAX_UPLOAD_BYTES || declaredMime?.startsWith("image/") == true && file.length() <= 60L * 1024 * 1024) file.readBytes()
+                        else file.inputStream().use { input -> ByteArray(4096).let { head -> head.copyOf(input.read(head).coerceAtLeast(0)) } }
                 }
+                val large = rawBytes.size.toLong() != staged.length()
                 val detectedMime = UploadMedia.normalizeMime(declaredMime, rawName, rawBytes)
                 val (uploadBytes, uploadMime, uploadName) = withContext(Dispatchers.IO) {
-                    prepareImageBytesForUpload(rawBytes, detectedMime, rawName)
+                    if (large) Triple(rawBytes, detectedMime, rawName) else prepareImageBytesForUpload(rawBytes, detectedMime, rawName)
                 }
                 val isImage = uploadMime.startsWith("image/") && uploadMime != "image/svg+xml"
                 val thumbnail = when {
-                    isImage -> runCatching { Images.decode(uploadBytes, 128) }.getOrNull()
+                    isImage && !large -> runCatching { Images.decode(uploadBytes, 128) }.getOrNull()
                     uploadMime.startsWith("video/") && android.os.Build.VERSION.SDK_INT >= 29 -> withContext(Dispatchers.IO) {
                         runCatching {
                             context.contentResolver.loadThumbnail(uri, android.util.Size(512, 512), null).asImageBitmap()
@@ -972,18 +983,25 @@ internal fun CoroutineScope.attach(
                     else -> null
                 }
                 if (!state.hasUpload(id)) return@withLock
-                update { it.copy(name = uploadName, mime = uploadMime, size = uploadBytes.size.toLong(), image = isImage, preview = thumbnail) }
+                update { it.copy(name = uploadName, mime = uploadMime, size = if (large) staged.length() else uploadBytes.size.toLong(), image = isImage, preview = thumbnail) }
                 require(uploadBytes.size <= limit) { tooLarge }
-                val saved = workspace.uploadAttachment(uploadName, uploadMime, uploadBytes) { progress ->
-                    launch { update { it.copy(progress = progress) } }
+                val saved = coroutineScope {
+                    val send = async {
+                        if (large) workspace.uploadAttachment(uploadName, uploadMime, staged) { progress -> launch { update { it.copy(progress = progress) } } }
+                        else workspace.uploadAttachment(uploadName, uploadMime, uploadBytes) { progress -> launch { update { it.copy(progress = progress) } } }
+                    }
+                    // Taking the file off the message also stops sending it.
+                    val removed = launch { snapshotFlow { state.hasUpload(id) }.first { !it }; send.cancel() }
+                    try { send.await() } finally { removed.cancel() }
                 }
                 if (!state.hasUpload(id)) workspace.discardAttachment(saved.path)
                 else update { it.copy(path = saved.path, name = saved.name, mime = saved.mime ?: uploadMime, image = saved.image, size = saved.bytes, failed = null) }
+                } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { staged.delete() } }
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             fail("Upload timed out")
         } catch (e: CancellationException) {
-            throw e
+            if (state.hasUpload(id)) throw e
         } catch (e: Exception) {
             fail(uploadErrorMessage(e))
         }
@@ -1046,12 +1064,12 @@ fun Composer(
 
     fun refocus() { runCatching { focus.requestFocus() } }
 
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         uris.forEach { draftScope.attach(context.applicationContext, workspace, state, it, snackbar) }
         refocus()
     }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        uris.take(10).forEach { draftScope.attach(context.applicationContext, workspace, state, it, snackbar) }
+        uris.take(50).forEach { draftScope.attach(context.applicationContext, workspace, state, it, snackbar) }
         refocus()
     }
     var shot by androidx.compose.runtime.saveable.rememberSaveable(key) { mutableStateOf<Uri?>(null) }

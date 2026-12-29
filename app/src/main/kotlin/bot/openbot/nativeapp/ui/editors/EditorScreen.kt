@@ -168,7 +168,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                 if (message == null) SettingsSkeleton(3)
             } else {
                 if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                CompositionLocalProvider(bot.openbot.nativeapp.ui.common.LocalTeam provides peer) { Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     with(ui) {
                         when (page) {
@@ -188,7 +188,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             else -> Empty("Nothing here","This page is not part of this workspace.",action = { FilledTonalButton(onClick = back) { Text("Go back") } })
                         }
                     }
-                }
+                } }
                 ui.confirm?.let { (message, submit) ->
                     GlassDialog("Confirm change",message,{ ui.confirm = null },
                         DialogAction("Continue") { ui.confirm = null; submit() },

@@ -575,7 +575,10 @@ private fun Conversation(
         }
     }
 
-    CompositionLocalProvider(LocalHaze provides haze, LocalTeam provides peer) {
+    val gallery = remember(messages) {
+        messages.orEmpty().flatMap { it.attachments }.filter { it.kind == "openbot" && mediaKind(it.name, it.mime) in setOf(MediaKind.IMAGE, MediaKind.VIDEO) }.distinctBy { it.path }
+    }
+    CompositionLocalProvider(LocalHaze provides haze, LocalTeam provides peer, LocalGallery provides gallery) {
     Box(Modifier.fillMaxSize().chatBounds(chatBoundsKey(bot?.id, roomId), screen = true).background(MaterialTheme.colorScheme.background).imePadding().testTag("chat")) {
     Box(Modifier.fillMaxSize().behindDetail(viewing != null || selecting != null || openDoc != null)) {
         when {

@@ -189,7 +189,7 @@ private fun LogRow.message(chat: ChatKey): JsonObject? {
         put("role", if (message.text("author") == "user") "user" else "bot")
         put("text", text)
         putJsonArray("attachments") {
-            for (file in message.objects("attachments")) {
+            for (file in message.objects("attachments") + message.objects("moreAttachments")) {
                 val id = file.text("id")?.takeIf(identifier::matches) ?: continue
                 val name = file.text("name")?.take(255) ?: continue
                 addJsonObject {

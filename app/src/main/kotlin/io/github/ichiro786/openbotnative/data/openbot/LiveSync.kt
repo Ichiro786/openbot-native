@@ -27,7 +27,9 @@ internal val capabilities = required + setOf("large-agent-lists-v1", "long-capab
     "plugin-catalog-v1", "connectors-v1", "github-accounts-v1", "whatsapp-connector-v1",
     "onepassword-connector-v1", "bitwarden-connector-v1", "agent-install-v1", "agent-update-v1",
     "ui-block-vault-v1", "ui-block-location-v1", "ui-block-health-v1",
-    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1", NOTIFICATION_RULES)
+    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1", NOTIFICATION_RULES, MANY_ATTACHMENTS, "attachment-ranges-v1", "attachment-preview-v1")
+
+internal const val MANY_ATTACHMENTS = "message-attachments-v1"
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 internal class Gap : IOException("Event sequence gap")
@@ -198,7 +200,9 @@ internal class Sends {
             val body = buildJsonObject {
                 put("text", text)
                 put("replyToMessageId", reply)
-                put("attachmentDraftIds", JsonArray(attachments.map(::JsonPrimitive)))
+                // Hosts before message-attachments-v1 take ten. The composer allows more only where the host does.
+                put("attachmentDraftIds", JsonArray(attachments.take(10).map(::JsonPrimitive)))
+                if (attachments.size > 10) put("moreAttachmentDraftIds", JsonArray(attachments.drop(10).map(::JsonPrimitive)))
                 if (channel) {
                     put("type", "send")
                     put("channelId", chat.id)
