@@ -279,6 +279,7 @@ fun ChatBar(
     members: List<Bot>,
     onBack: () -> Unit,
     openProfile: () -> Unit,
+    room: bot.openbot.nativeapp.protocol.Room? = null,
     openTasks: () -> Unit,
     newTask: () -> Unit,
     openComputer: (() -> Unit)? = null,
@@ -307,7 +308,7 @@ fun ChatBar(
             Modifier.clip(if (openBot) RoundedCornerShape(12.dp) else CircleShape).clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile).testTag("chat.header"),
         ) { RoundFace(bot, state, listening, openBot) }
         else Box(Modifier.clip(RoundedCornerShape(15.dp)).clickable(role = Role.Button, onClickLabel = "Room settings", onClick = openProfile).testTag("chat.header")) {
-            RoomAvatar(members, 44.dp)
+            RoomAvatar(members, 44.dp, room = room)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

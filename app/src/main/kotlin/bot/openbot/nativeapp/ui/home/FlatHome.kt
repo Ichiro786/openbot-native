@@ -338,7 +338,7 @@ private fun PixelRoomTile(room: Room, state: WorkspaceState, modifier: Modifier,
             .combinedClickable(press, LocalIndication.current, role = Role.Button, onLongClickLabel = "More options", onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menuPoint = point; menu = true })
             .padding(horizontal = 20.dp, vertical = 18.dp).testTag("tile.room.${room.name}"),
     ) {
-        RoomAvatar(members, PinnedCardFace, avatarModifier.align(Alignment.TopStart), working = room.working)
+        RoomAvatar(members, PinnedCardFace, avatarModifier.align(Alignment.TopStart), working = room.working, room = room)
         if (working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = scheme.onSurface, strokeWidth = 2.dp)
         Column(textModifier.align(Alignment.BottomStart).fillMaxWidth()) {
             Text(room.title(members), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -369,7 +369,7 @@ private fun BareRoomTile(room: Room, state: WorkspaceState, onClick: () -> Unit)
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(PinnedBotFace + 8.dp), contentAlignment = Alignment.Center) {
-            RoomAvatar(members, PinnedBotFace, working = room.working)
+            RoomAvatar(members, PinnedBotFace, working = room.working, room = room)
             if (room.unread) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(11.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape))
         }
         Spacer(Modifier.height(8.dp))
@@ -517,7 +517,7 @@ private fun RowScope.BotLine(bot: Bot, state: WorkspaceState, style: FlatStyle) 
 private fun RowScope.RoomLine(room: Room, state: WorkspaceState, style: FlatStyle) {
     val scheme = MaterialTheme.colorScheme
     val members = room.memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
-    RoomAvatar(members, RowBotFace, working = room.working)
+    RoomAvatar(members, RowBotFace, working = room.working, room = room)
     Spacer(Modifier.width(16.dp))
     Column(Modifier.weight(1f)) {
         val at = room.messages?.lastOrNull { !it.hidden }?.at ?: room.createdAt

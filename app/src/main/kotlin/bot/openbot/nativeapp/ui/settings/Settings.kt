@@ -97,6 +97,7 @@ import bot.openbot.nativeapp.ui.common.DialogAction
 import bot.openbot.nativeapp.ui.common.GlassDialog
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Feedback

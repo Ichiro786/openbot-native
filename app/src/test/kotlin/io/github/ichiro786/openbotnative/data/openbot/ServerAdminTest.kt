@@ -105,3 +105,25 @@ class ServerAdminTest {
         assertEquals(0, ActivityYear(listOf(day(2, 5)), last).current)
     }
 }
+
+class AgentExtrasTest {
+    private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
+
+    @Test fun aSpreadsheetNeverRunsACell() {
+        assertEquals("a,\"b,\"\"c\"\"\"\r\n'=SUM(A1),-5", csv(listOf(listOf("a", "b,\"c\""), listOf("=SUM(A1)", "-5"))))
+        assertEquals("'-1+cmd", csv(listOf(listOf("-1+cmd"))))
+    }
+
+    @Test fun tableCellsBecomeText() {
+        val page = json("""{"columns":["n","t","b"],"rows":[[1.5,null,{"bytes":12}]],"total":1,"next":null}""").tablePage()
+        assertEquals(listOf("1.5", "", "12 bytes"), page.rows.single())
+        assertNull(page.next)
+    }
+
+    @Test fun aFolderChangeSaysWhatStoodInTheWay() {
+        assertNull(json("""{"outcome":"added","path":"/a","replaced":[]}""").folderOutcome())
+        assertEquals("The server protects this folder.", json("""{"outcome":"refused","path":"/a","refusal":"protected"}""").folderOutcome())
+        assertTrue(json("""{"outcome":"covered","path":"/a","coverage":{"reason":"in-workspace","folder":"/w"}}""").folderOutcome()!!.contains("workspace"))
+        assertNotNull(json("""{"outcome":"covered","path":"/a","folder":"/w"}""").folderOutcome())
+    }
+}

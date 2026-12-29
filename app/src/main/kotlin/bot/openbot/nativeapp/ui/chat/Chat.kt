@@ -797,7 +797,7 @@ private fun Conversation(
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).onSizeChanged { headerHeight = it.height }) {
             androidx.compose.runtime.CompositionLocalProvider(LocalTeam provides peer) {
                 ChatBar(
-                    LocalOpenBot.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
+                    LocalOpenBot.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null || ws.isOpenBot) openProfile else { { roomOpen = true } }, room = room,
                     openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = if (ws.isOpenBot && bot != null) ({ openBrowser(threadId, null, false) }) else openComputer,
                     openBot = ws.isOpenBot,
                     shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },

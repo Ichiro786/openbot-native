@@ -34,12 +34,14 @@ import bot.openbot.nativeapp.ui.theme.mix
  * when there are more.
  */
 @Composable
-fun RoomAvatar(members: List<Bot>, size: Dp, modifier: Modifier = Modifier, name: String = members.joinToString { it.name }, working: Boolean = false) {
+fun RoomAvatar(members: List<Bot>, size: Dp, modifier: Modifier = Modifier, name: String = members.joinToString { it.name }, working: Boolean = false, room: bot.openbot.nativeapp.protocol.Room? = null) {
     if (working) {
         val lead = members.firstOrNull()?.let { BotColors.of(it.tint) } ?: MaterialTheme.colorScheme.primary
-        bot.openbot.nativeapp.ui.rooms.WorkingHalo(true, lead, size) { RoomAvatar(members, size, modifier, name, working = false) }
+        bot.openbot.nativeapp.ui.rooms.WorkingHalo(true, lead, size) { RoomAvatar(members, size, modifier, name, working = false, room = room) }
         return
     }
+    if (room != null && (room.raw["imageUrl"] != null || room.raw["icon"] != null))
+        return ChannelFace(room, modifier.size(size).semantics { contentDescription = name }, size) { RoomAvatar(members, size, modifier, name) }
     val theme = LocalOpenBot.current
     val gap = (size.value / 28f).coerceAtLeast(1f).dp
     val divider = if (theme.dark) Color(0xFF0B0B0C) else Color.White

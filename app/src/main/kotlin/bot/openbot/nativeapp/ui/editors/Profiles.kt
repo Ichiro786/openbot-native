@@ -37,7 +37,7 @@ internal fun Panel.directory() {
     SettingRow("Server settings", "Members, roles, updates, storage and more", Icons.Rounded.Settings, onClick = { open("server") })
     for ((page, icon) in listOf("usage" to Icons.Rounded.BarChart, "dashboard" to Icons.Rounded.Dashboard,
         "library" to Icons.Rounded.Folder, "tables" to Icons.Rounded.TableChart, "calendar" to Icons.Rounded.CalendarMonth,
-        "workflows" to Icons.Rounded.AccountTree, "local-servers" to Icons.Rounded.Dns)) {
+        "workflows" to Icons.Rounded.AccountTree, "local-servers" to Icons.Rounded.Dns, "deleted-chats" to Icons.Rounded.RestoreFromTrash)) {
         SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() }, icon = icon, onClick = { open(page) })
     }
     if (api.has("email-v1")) {
@@ -305,7 +305,8 @@ internal fun Panel.channel(id: String, preselect: String) {
                 SettingRow("Memory",onClick = { open("memories",id) })
                 SettingRow("Folders",onClick = { open("channel-folders",id) })
                 SettingRow("Routines",onClick = { open("channel-routines",id) })
-                action("Archive",warning="Archive ${initial.name}?",close=true) { archive(id,true) }
+                action("Delete",warning="Delete ${initial.name}? You can bring it back from Deleted channels.",close=true) { archive(id,true) }
+                channelExtras(channel)
             }
             SectionLabel("Members")
             records(agents) { agent ->
@@ -361,6 +362,7 @@ internal fun Panel.agentMemory(id: String) {
             }, write = true)
         }
     }
+    if (api.has("agent-memory-archive-v1")) SettingRow("Archived memories", "What it no longer uses", Icons.Rounded.Archive, onClick = { open("archived-memories", id) })
     var policy by remember { mutableStateOf<Map<String, JsonObject>>(emptyMap()) }
     if (api.has("agent-memories-v1")) load({ selections(id) }) { rows -> SideEffect { policy = rows } }
     load({ agentMemories(id) }) { rows ->
@@ -514,9 +516,8 @@ internal fun Panel.agentPermissions(id: String, peer: IntegrationSession) {
                 }
             }
         }
-        SettingRow("Messages during a turn", value.text("busyMessageMode") ?: value.string("defaultBusyMessageMode"),
-            Icons.AutoMirrored.Rounded.Chat)
     }
+    SettingRow("Advanced", "Long work, limits and its own program", Icons.Rounded.Tune, onClick = { open("agent-advanced", id) })
     if (!api.has("agent-admin-v1") && !api.has("agent-host-settings-v1"))
         SettingRow("Permissions unavailable", "This server does not expose per-bot permissions.", Icons.Rounded.Lock)
     if (api.has("mcp-access-v1") && "mcp-servers-v1" !in peer.absent) load({

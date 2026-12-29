@@ -127,12 +127,13 @@ internal suspend fun Editors.machineAlerts(next: MachineAlerts? = null): Machine
     }, true)).obj().let { MachineAlerts(it.count("diskPercent"), it.count("memoryPercent"), it.count("cpuPercent"), it.text("responsibleMemberId")) }
 
 /** A setting page with one read and one write that both answer the same record. */
+internal suspend fun Editors.settingOf(feature: String, read: String, agent: String): JsonObject = post(feature, read, ref("agentId", agent)).obj()
 internal suspend fun Editors.setting(feature: String, read: String, write: String? = null, body: JsonObject? = null): JsonObject =
     if (body == null) post(feature, read).obj() else post(feature, checkNotNull(write), body, true).obj()
 
 internal data class StoredFile(val id: String, val name: String, val size: Long, val mime: String, val at: Long, val deletable: Boolean, val chat: String?)
 internal data class StorageUse(val free: Long?, val parts: List<Triple<String, Long, Boolean>>, val agents: List<Pair<String, Long>>, val files: List<StoredFile>, val more: Boolean)
-internal suspend fun Editors.storageUse(refresh: Boolean): StorageUse = post("storage-v1", "storage/usage", buildJsonObject { put("scope", "host"); if (refresh) put("force", true) }, wait = 120_000).obj().let { row ->
+internal suspend fun Editors.storageUse(refresh: Boolean, agent: String? = null): StorageUse = post("storage-v1", "storage/usage", buildJsonObject { if (agent == null) put("scope", "host") else { put("scope", "agent"); put("agentId", segment(agent)) }; if (refresh) put("force", true) }, wait = 120_000).obj().let { row ->
     StorageUse((row["freeBytes"] as? JsonPrimitive)?.longOrNull, row.rows("breakdown").map { Triple(it.string("category"), it.count("bytes"), it.flag("removable")) }.sortedByDescending { it.second },
         row.rows("agents").map { it.string("agentId") to it.count("bytes") }.sortedByDescending { it.second },
         row.rows("files").filter { it.text("status") == "available" }.map { StoredFile(it.string("id"), it.string("name"), it.count("size"), it.text("mimeType").orEmpty(), it.text("createdAt").millis(), it.flag("deletable"), (it["conversation"] as? JsonObject)?.text("title")) }

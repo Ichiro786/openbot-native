@@ -255,7 +255,7 @@ private fun DragRow(
         Spacer(Modifier.width(if (organizing) 28.dp else 12.dp))
         when (entry) {
             is ChatEntry.OfBot -> BotAvatar(entry.bot.name, entry.bot.body, entry.bot.tint, 44.dp)
-            is ChatEntry.OfRoom -> RoomAvatar(entry.room.memberIds.mapNotNull { id -> state?.bots?.firstOrNull { it.id == id } }, 44.dp)
+            is ChatEntry.OfRoom -> RoomAvatar(entry.room.memberIds.mapNotNull { id -> state?.bots?.firstOrNull { it.id == id } }, 44.dp, room = entry.room)
             null -> Box(Modifier.size(44.dp).background(scheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Folder, null, tint = scheme.onSecondaryContainer)
             }

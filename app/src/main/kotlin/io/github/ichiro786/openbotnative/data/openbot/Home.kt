@@ -378,6 +378,7 @@ internal fun ServerState.home(canApprove: Boolean = false, live: MutableMap<Stri
             val read = if (agent) collections[SyncNames.READS]?.get(id)?.value as? JsonObject else null
             put("unread", (((read ?: item)["unreadCount"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
             put("working", ((item["activeTasks"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
+            if (!agent) for (key in listOf("icon", "imageUrl")) item[key]?.takeIf { it != JsonNull }?.let { put(key, it) }
             putJsonArray("memberIds") {
                 item.objects("members").forEach { member -> (member.text("agentId") ?: member.text("botId"))?.let { add(it) } }
             }

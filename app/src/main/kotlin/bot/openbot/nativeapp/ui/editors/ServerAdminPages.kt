@@ -96,11 +96,11 @@ private fun Panel.safeMode() {
 @Composable
 private fun Panel.identityPage() {
     val ws by bot.openbot.nativeapp.ui.LocalModel.current.workspace.collectAsState()
-    var name by remember { mutableStateOf(ws?.saved?.place?.name.orEmpty()) }
+    var name by remember { mutableStateOf(ws?.saved?.place?.label.orEmpty()) }
     var pick by remember { mutableStateOf(false) }
     Hint("Everyone on this server sees these.")
     field("Server name", name, 32) { name = it }
-    action("Save name", name.isNotBlank() && name.trim().length <= 32 && name.trim() != ws?.saved?.place?.name) { setIdentity(name = name) }
+    action("Save name", name.isNotBlank() && name.trim().length <= 32 && name.trim() != ws?.saved?.place?.label) { setIdentity(name = name) }
     press("Choose a logo") { pick = true }
     action("Remove the logo", warning = "Remove this server’s logo for everyone?") { setIdentity(clearLogo = true) }
     if (pick) CropPhoto("Server logo", round = false, dismiss = { pick = false }) { jpeg -> pick = false; change { setIdentity(logo = jpeg) } }

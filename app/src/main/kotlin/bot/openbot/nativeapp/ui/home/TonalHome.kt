@@ -256,7 +256,7 @@ private fun PinnedRoomCookie(room: Room, state: WorkspaceState, onClick: () -> U
     ) {
         Box(Modifier.size(78.dp)) {
             Box(Modifier.size(78.dp).clip(Cookie9).background(scheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
-                RoomAvatar(members, PinnedBotFace, working = room.working)
+                RoomAvatar(members, PinnedBotFace, working = room.working, room = room)
             }
             val ring = scheme.surfaceContainer
             when {
@@ -400,7 +400,7 @@ private fun androidx.compose.foundation.layout.RowScope.BotRowBody(bot: Bot, sta
 private fun androidx.compose.foundation.layout.RowScope.RoomRowBody(room: Room, state: WorkspaceState) {
     val scheme = MaterialTheme.colorScheme
     val members = room.memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
-    RoomAvatar(members, RowBotFace, working = room.working)
+    RoomAvatar(members, RowBotFace, working = room.working, room = room)
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {
         val at = room.messages?.lastOrNull { !it.hidden }?.at ?: room.createdAt

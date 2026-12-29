@@ -113,6 +113,11 @@ internal class Editors private constructor(
         if (write) changed()
         return value
     }
+    /** A file of an agent's workspace. */
+    internal suspend fun workspaceFile(agent: String, path: String): ByteArray {
+        if (!active()) throw RpcFailure.Unsupported()
+        return rpc.download("/v1/workspace-files?botId=${segment(agent)}&path=${URLEncoder.encode(path, "UTF-8").replace("+", "%20")}", 100 shl 20)
+    }
     /** A file answered to a POST, read in one go. */
     internal suspend fun fetch(feature: String, path: String, body: JsonObject, limit: Int): ByteArray {
         need(feature)
@@ -321,6 +326,26 @@ internal class Editors private constructor(
                 put("leadAgentId",lead)
             }
         },true).obj().checked(id)
+    }
+    /** Sets the channel's picture, or removes it. */
+    internal suspend fun picture(channel: String, jpeg: ByteArray?) {
+        need("channel-picture-v1")
+        authorize()
+        if (!active()) throw RpcFailure.Unsupported()
+        val route = Route(if (jpeg == null) "DELETE" else "PUT", "/v1/channels/image?channelId=${segment(channel)}")
+        rpc.http(route, JsonNull, naming(listOf("channel-picture-v1")), transfer = jpeg?.let { rpc.avatarTransfer(it) to "image/jpeg" })
+        changed()
+    }
+    /** Changes only what a normal save leaves alone: the icon, and whether the channel's work stays apart. */
+    internal suspend fun channelDraft(channel: JsonObject, change: JsonObjectBuilder.() -> Unit) {
+        post("channel-picture-v1", "channels/commands", buildJsonObject {
+            put("channelId", segment(channel.string("id"))); put("type", "save"); put("operationId", operationId()); put("update", true)
+            putJsonObject("draft") {
+                put("name", channel.string("name")); put("title", channel.text("title").orEmpty()); put("instructions", channel.text("instructions").orEmpty())
+                put("members", JsonArray(channel.rows("members").map { ref("agentId", it.string("agentId")) })); put("leadAgentId", channel.text("leadAgentId"))
+                change()
+            }
+        }, true)
     }
     suspend fun archive(id: String, archive: Boolean) {
         val type = if (archive) "archive" else "restore"

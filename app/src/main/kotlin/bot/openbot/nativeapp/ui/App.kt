@@ -699,7 +699,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
             val roomId = entry.arguments?.getString("roomId") ?: return@screen
             CompositionLocalProvider(LocalScreenScope provides this) {
                 ChatScreen(
-                    model, botId = null, roomId = roomId, thread = entry.arguments?.getString("thread"), focusMessage = entry.arguments?.getString("message"), onBack = { nav.popBackStack() }, openProfile = {},
+                    model, botId = null, roomId = roomId, thread = entry.arguments?.getString("thread"), focusMessage = entry.arguments?.getString("message"), onBack = { nav.popBackStack() }, openProfile = { nav.navigate(Routes.editors("channel", roomId)) },
                     openPlugin = { appId -> nav.navigate(Routes.pluginDetail(appId)) },
                     openMcp = { nav.navigate(Routes.MCP_SERVERS) },
                     openBotChat = { id -> nav.navigate(Routes.chat(id)) },

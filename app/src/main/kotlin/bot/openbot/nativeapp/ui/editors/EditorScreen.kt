@@ -125,6 +125,10 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "agent-voice" -> "Voice"
             "agent-memory" -> "Memory"
             "agent-skills" -> "Skills"
+            "agent-advanced" -> "Advanced"
+            "agent-folders" -> "Folders"
+            "agent-files" -> "Files"
+            "deleted-chats" -> "Deleted channels"
             "agent-permissions" -> "Tools & permissions"
             "instructions" -> "Instructions"
             "editors" -> "Editors"
@@ -179,7 +183,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             // Keep the original expected content/revision for forms with conflict checks.
             if (ui != null && page in setOf("library", "calendar", "workflows", "agent-routines", "channel-routines",
                     "editors", "dashboard", "usage", "vault", "models", "backups", "runs", "run", "tables", "memories", "channel-folders",
-                    "updates", "programs", "machine", "server"))
+                    "updates", "programs", "machine", "server", "agent-folders", "deleted-chats"))
                 SideEffect { ui.updates = updates ?: 0L }
             val message = failure ?: ui?.error
             if (message != null) SettingRow(message, if (page == "new-agent") "Retry connection" else "Reload and discard local edits",
@@ -208,7 +212,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "agent-permissions" -> agentPermissions(id, peer)
                             "template" -> template(id)
                             "memories","channel-folders" -> channelRecords(id,page)
-                            "usage","dashboard","library","tables","local-servers" -> serverPage(page,id)
+                            "usage","dashboard","library","local-servers" -> serverPage(page,id)
                             "agent-routines","channel-routines","calendar" -> routinePage(page,id)
                             "vault" -> vaultPage(id)
                             "roles" -> rolesPage()
@@ -217,6 +221,13 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "server", "identity", "updates", "audit", "programs", "sites", "machine", "storage", "behavior", "voice-models" -> serverAdminPage(page)
                             "new-agents", "agent-programs", "provider-environment", "google-apps", "openbot-mcp", "github-repositories", "account-sharing" -> providerAdminPage(page, id)
                             "activity" -> activityPage()
+                            "agent-advanced" -> agentAdvancedPage(id)
+                            "agent-folders" -> agentFoldersPage(id)
+                            "agent-files" -> agentFilesPage(id)
+                            "archived-memories" -> archivedMemoriesPage(id)
+                            "tables" -> tablesPage(id)
+                            "table" -> tablePage(child)
+                            "deleted-chats" -> deletedChatsPage()
                             "transfer-server" -> serverCopyPage()
                             "import-hermes" -> hermesPage()
                             "workflows","workflow","versions","version","runs","run","github-events" -> workflowPage(page,id,child)

@@ -16,7 +16,7 @@ internal val capabilities = required + setOf("large-agent-lists-v1", "long-capab
     "agent-memories-v1", "agent-builtin-memory-v1", "context-reset-v1",
     "vault-v1", "vault-v2", "agent-fast-mode-v1", "openbot-credits-events-v1", "usage-limit-event-v1",
     "message-pins-v1", "message-delete-v1", "agent-tasks-v1", "channel-chats-v1",
-    "sidebar-pins-v1", "agent-hidden-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",
+    "sidebar-pins-v1", "agent-hidden-v1", "channel-picture-v1", "channel-parallel-limit-v1", "channel-assignment-limit-v1", "channel-isolation-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",
     "provider-account-code-v1", "antigravity-account-code-sign-in-v1", "provider-account-pool-v1",
     "provider-account-keys-v1", "provider-account-api-keys-v1", "provider-many-accounts-v1", "provider-many-accounts-v2",
     "browser-view", "browser-user-control", "browser-navigation", "installed-skills", "github-skills-v1", "password-managers-v1",

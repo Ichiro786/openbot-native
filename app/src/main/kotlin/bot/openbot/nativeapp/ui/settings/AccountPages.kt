@@ -84,7 +84,8 @@ internal class AccountDesk(private val model: AppModel, val ws: Workspace, priva
             catch (e: Exception) { problem = accountError(e) }
         }
         problem?.let { SettingRow(it, "Tap to try again", Icons.Rounded.Refresh, onClick = { again++ }) }
-        value?.let { show(it) } ?: if (problem == null) SettingsSkeleton(2)
+        val now = value
+        if (now != null) show(now) else if (problem == null) SettingsSkeleton(2)
     }
 }
 

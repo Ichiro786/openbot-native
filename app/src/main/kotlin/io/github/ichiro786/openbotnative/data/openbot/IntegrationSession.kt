@@ -69,6 +69,11 @@ internal class IntegrationSession(
         return rpc.download(path, if (avatarVersion != null) 524288 else INLINE_BYTES).also { checkActive() }
     }
 
+    internal suspend fun channelImage(id: String): ByteArray {
+        checkActive()
+        return rpc.download("/v1/channels/image?channelId=${segment(id)}", 524288).also { checkActive() }
+    }
+
     /** A small picture of an image or of a video's first frame, made by the host. */
     internal suspend fun preview(id: String, video: Boolean): ByteArray {
         checkActive()

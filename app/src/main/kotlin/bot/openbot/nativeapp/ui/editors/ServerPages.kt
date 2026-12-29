@@ -23,14 +23,6 @@ internal fun Panel.serverPage(page: String, id: String) {
             }
         }
         "library" -> libraryPage()
-        "tables" -> load({ tables() }) { rows ->
-            records(rows) { table ->
-                val name = table.text("name").orEmpty()
-                SettingRow(name, table.number("rowCount")?.let { "$it rows" })
-                if (name.isNotEmpty()) action("Delete table",
-                    warning = "Permanently delete shared table $name and its rows?") { deleteTable(name) }
-            }
-        }
         "local-servers" -> load({ localServers() }) { snapshot ->
             Text("Local servers run on this selected online owner computer.",
                 style = MaterialTheme.typography.bodyMedium)
