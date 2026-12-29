@@ -1,11 +1,8 @@
 package io.github.ichiro786.openbotnative.data.openbot
 
 import kotlinx.serialization.json.*
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import org.junit.Assert.*
+import org.junit.Test
 
 class NotificationRulesTest {
     // Shaped by packages/contracts/src/team-protocol/notification-rules-v1.ts at v0.97.0.
@@ -61,15 +58,15 @@ class NotificationRulesTest {
         val alerts = UnreadAlerts(0)
         fun row(id: String, time: Long) = UnreadRow("AGENT:$id", id, time, "Done")
         // What was unread before the first look is old news.
-        assertEquals(emptyList(), alerts.next(listOf(row("a", 10)), emptySet(), away = true))
+        assertEquals(emptyList<Any>(), alerts.next(listOf(row("a", 10)), emptySet(), away = true))
         assertEquals(listOf("b"), alerts.next(listOf(row("a", 10), row("b", 20)), emptySet(), away = true).map { it.name })
-        assertEquals(emptyList(), alerts.next(listOf(row("a", 10), row("b", 20)), emptySet(), away = true))
+        assertEquals(emptyList<Any>(), alerts.next(listOf(row("a", 10), row("b", 20)), emptySet(), away = true))
         // One still being written is not lost behind a newer one.
-        assertEquals(emptyList(), alerts.next(listOf(row("c", 30), row("d", 40)), setOf("AGENT:c"), away = true))
+        assertEquals(emptyList<Any>(), alerts.next(listOf(row("c", 30), row("d", 40)), setOf("AGENT:c"), away = true))
         assertEquals(listOf("c", "d"), alerts.next(listOf(row("c", 31), row("d", 40)), emptySet(), away = true).map { it.name })
         // On screen the person sees it, so it is never announced later.
-        assertEquals(emptyList(), alerts.next(listOf(row("e", 50)), emptySet(), away = false))
-        assertEquals(emptyList(), alerts.next(listOf(row("e", 50)), emptySet(), away = true))
+        assertEquals(emptyList<Any>(), alerts.next(listOf(row("e", 50)), emptySet(), away = false))
+        assertEquals(emptyList<Any>(), alerts.next(listOf(row("e", 50)), emptySet(), away = true))
     }
 
     @Test fun registersAgainWhenAChoiceChanges() {

@@ -3,9 +3,8 @@ package bot.openbot.nativeapp.data
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import org.junit.Assert.*
+import org.junit.Test
 
 class OfficeTextTest {
     private fun archive(vararg parts: Pair<String, String>) = File.createTempFile("office", ".zip").apply {
@@ -41,7 +40,12 @@ class OfficeTextTest {
 
     @Test fun refusesAnArchiveThatUnpacksTooFar() {
         val file = archive("word/document.xml" to "<d>" + " ".repeat(17 * 1024 * 1024) + "</d>")
-        assertFailsWith<java.io.IOException> { OfficeText.read(file, "docx") }
-        assertFailsWith<java.io.IOException> { OfficeText.read(archive("other.txt" to "x"), "docx") }
+        failsWith<java.io.IOException> { OfficeText.read(file, "docx") }
+        failsWith<java.io.IOException> { OfficeText.read(archive("other.txt" to "x"), "docx") }
     }
+}
+
+private inline fun <reified E : Throwable> failsWith(block: () -> Unit) {
+    try { block() } catch (e: Throwable) { if (e is E) return else throw e }
+    throw AssertionError("Expected ${E::class.java.simpleName}")
 }

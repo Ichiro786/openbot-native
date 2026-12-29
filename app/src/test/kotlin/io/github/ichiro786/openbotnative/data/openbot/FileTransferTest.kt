@@ -4,14 +4,16 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import kotlin.test.*
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
 
 class FileTransferTest {
     private val folder: File = Files.createTempDirectory("transfer").toFile()
     private val size = RANGE_BYTES * 2 + 5
     private val source = ByteArray(size.toInt()) { (it % 251).toByte() }
 
-    @AfterTest fun clean() { folder.deleteRecursively() }
+    @After fun clean() { folder.deleteRecursively() }
 
     @Test fun aBrokenLinkContinuesAtTheLastCheckedPiece() = runBlocking {
         val target = File(folder, "a/movie.mp4")
@@ -25,11 +27,11 @@ class FileTransferTest {
             out.write(source, offset, length)
             length
         }
-        assertFailsWith<IOException> { pull() }
+        failsWith<IOException> { pull() }
         assertFalse(target.exists())
         assertEquals(RANGE_BYTES, File(target.path + ".part").length())
         pull()
-        assertContentEquals(source, target.readBytes())
+        assertArrayEquals(source, target.readBytes())
         assertEquals(listOf(0L, RANGE_BYTES, RANGE_BYTES, RANGE_BYTES * 2), asked.map { it.substringAfter("offset=").substringBefore('&').toLong() })
         assertFalse(File(target.path + ".part").exists())
     }
@@ -43,7 +45,12 @@ class FileTransferTest {
 
     @Test fun aFileThatChangedIsNotKept() = runBlocking {
         val target = File(folder, "c.bin")
-        assertFailsWith<RpcFailure.Malformed> { pullFile("/v1/attachments/f", size, true, target, {}) { _, _, _ -> 0 } }
+        failsWith<RpcFailure.Malformed> { pullFile("/v1/attachments/f", size, true, target, {}) { _, _, _ -> 0 } }
         assertFalse(target.exists() || File(target.path + ".part").exists())
     }
+}
+
+private inline fun <reified E : Throwable> failsWith(block: () -> Unit) {
+    try { block() } catch (e: Throwable) { if (e is E) return else throw e }
+    throw AssertionError("Expected ${E::class.java.simpleName}")
 }

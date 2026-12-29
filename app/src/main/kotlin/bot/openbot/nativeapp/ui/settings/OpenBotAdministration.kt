@@ -189,26 +189,6 @@ internal fun OpenBotInbox(ws: Workspace, back: () -> Unit, open: (String?, Strin
 }
 
 @Composable
-internal fun OpenBotVault(ws: Workspace, back: () -> Unit) {
-    IntegrationPage(ws, "Vault", back) { session, revision ->
-        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-            GlassTopBar("Vault", back, subtitle = ws.saved.shown)
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                AccountRows("Saved item counts", revision, { session.summary(AdminPage.Vault) }) { rows ->
-                    if (rows.isEmpty()) SettingRow("No saved items", "Use a form below to add your first item.", Icons.Rounded.Lock)
-                    rows.forEach { SettingRow(it.title, it.detail, Icons.Rounded.Lock) }
-                }
-                SectionLabel("Add to the server vault")
-                key(ws, session) {
-                    for (form in listOf(VaultForm.LOGIN, VaultForm.CARD)) key(form) { PrivateForm(ws, form) }
-                }
-                SettingRow("Existing items", "View or edit individual credentials on the host.", Icons.Rounded.Info)
-            }
-        }
-    }
-}
-
-@Composable
 internal fun ServerCapabilities(ws: Workspace) {
     val peer by ws.integrations.collectAsStateWithLifecycle()
     val session = peer

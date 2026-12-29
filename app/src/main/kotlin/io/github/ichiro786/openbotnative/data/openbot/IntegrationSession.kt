@@ -117,10 +117,10 @@ internal class IntegrationSession(
     }
 
     /** For the few calls that wait for a model to answer. */
-    internal suspend fun callFor(route: Route, body: JsonElement, timeoutMillis: Long): JsonElement {
+    internal suspend fun callFor(route: Route, body: JsonElement, timeoutMillis: Long, feature: String? = null): JsonElement {
         if (offline) throw RpcFailure.Unsupported("offline")
         checkActive()
-        return rpc.http(route, body, capabilities, timeoutMillis).also { checkActive() }
+        return rpc.http(route, body, naming(listOfNotNull(feature)), timeoutMillis).also { checkActive() }
     }
 
     suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false, admin: Boolean = false): JsonElement {

@@ -11,8 +11,10 @@ internal enum class VaultForm(val fields: List<String>, val secret: String) {
     APIKEY(listOf("name", "key"), "key"),
     CARD(listOf("label", "nameOnCard", "number", "expiry"), "number");
 
-    fun error(values: Map<String, String>): String? {
-        if (values.any { it.key !in fields || it.value.length > (if (it.key == secret && this == APIKEY) 8192 else if (it.key == secret) 1024 else 512) || it.value.any(Char::isISOControl) })
+    /** With [asked], [values] answer an agent's request, where the host already knows the name of the key. */
+    fun error(values: Map<String, String>, asked: Boolean = false): String? {
+        val known = fields + (if (this == CARD) listOf("securityCode") else emptyList()) + (if (asked && this == APIKEY) listOf("scope") else emptyList())
+        if (values.any { it.key !in known || it.value.length > (if (it.key == secret && this == APIKEY) 8192 else if (it.key == secret) 1024 else 512) || it.value.any(Char::isISOControl) })
             return "Check the fields and their lengths."
         if (this == CONTACT) {
             if (listOf("fullName", "address", "phone", "email").all { values[it].isNullOrBlank() })
@@ -22,12 +24,12 @@ internal enum class VaultForm(val fields: List<String>, val secret: String) {
             if (!values["email"].isNullOrBlank() && !values.getValue("email").matches(Regex("[^ @]+@[^ @]+")))
                 return "Check the email address."
         } else if (this == APIKEY) {
-            if (!values["name"].orEmpty().matches(Regex("[A-Z][A-Z0-9_]{0,63}"))) return "Use an uppercase key name, such as SERVICE_KEY."
+            if (!asked && !values["name"].orEmpty().matches(Regex("[A-Z][A-Z0-9_]{0,63}"))) return "Use an uppercase key name, such as SERVICE_KEY."
             if (values["key"].isNullOrBlank()) return "Enter the API key."
         } else if (this == LOGIN) {
-            val url = values["website"]?.toHttpUrlOrNull()
+            val url = values["website"]?.trim()?.let { if ("://" in it) it else "https://$it" }?.toHttpUrlOrNull()
             if (url == null || !url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
-                url.query != null || url.fragment != null || url.encodedPath != "/") return "Use an HTTPS site without a path."
+                url.query != null || url.fragment != null || url.encodedPath != "/") return "Enter the website, such as example.com."
             if (values[secret].isNullOrBlank()) return "Enter a password."
         } else {
             val number = values[secret].orEmpty()
@@ -39,6 +41,7 @@ internal enum class VaultForm(val fields: List<String>, val secret: String) {
             if (!date.matches(Regex("(0[1-9]|1[0-2])/[0-9]{2}"))) return "Use MM/YY."
             if (YearMonth.of(2000 + date.takeLast(2).toInt(), date.take(2).toInt()) < YearMonth.now())
                 return "This card has expired."
+            if (!values["securityCode"].isNullOrEmpty() && !values.getValue("securityCode").matches(Regex("[0-9]{3,4}"))) return "Check the security code."
         }
         return null
     }
@@ -79,7 +82,7 @@ internal suspend fun IntegrationSession.savePrivateItem(form: VaultForm, values:
     val body = buildJsonObject {
         put("id", JsonNull)
         put("kind", if (apiKey) "apiKey" else form.name.lowercase())
-        for ((key, value) in values) if (key != "expiry") put(key, value)
+        for ((key, value) in values) if (key != "expiry" && key != "securityCode") put(key, value)
         if (form == VaultForm.CONTACT) {
             for (key in form.fields) put(key, values[key].orEmpty().trim())
         } else if (apiKey) {
@@ -94,7 +97,7 @@ internal suspend fun IntegrationSession.savePrivateItem(form: VaultForm, values:
             put("expMonth", date.take(2).toInt())
             put("expYear", 2000 + date.takeLast(2).toInt())
             put("billingContactId", JsonNull)
-            put("securityCode", JsonNull)
+            put("securityCode", values["securityCode"]?.ifEmpty { null })
             putJsonArray("fillSites") {}
         }
     }

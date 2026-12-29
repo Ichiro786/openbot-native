@@ -557,22 +557,8 @@ fun CompactionLine(message: Message) {
 @Composable
 fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: String, openPlugin: (String) -> Unit) {
     val original = message.card ?: return
-    var reviewed by remember(workspace, botId, message.raw) { mutableStateOf<JsonObject?>(null) }
-    val card = reviewed ?: original
-    if (workspace.isOpenBot && botId != null && card.bool("partial") == true) {
-        val scope = rememberCoroutineScope()
-        var loading by remember { mutableStateOf(false) }
-        var failed by remember { mutableStateOf(false) }
-        TextButton(enabled = !loading, onClick = {
-            loading = true
-            scope.launch {
-                try { reviewed = workspace.fullApproval(botId, message) }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { failed = true }
-                finally { loading = false }
-            }
-        }) { Text(if (failed) "Couldn’t load full request · Retry" else "Review full request") }
-    }
+    if (workspace.isOpenBot && botId != null && original["approval"] is JsonObject) return ApprovalCard(message, original, workspace, botId, threadId)
+    val card = original
     if (workspace.isOpenBot) {
         if (botId != null && card.str("kind") in setOf("mcp-sign-in", "marketplace-suggestion")) {
             return bot.openbot.nativeapp.ui.settings.ChatConnectionCard(workspace, card, openPlugin)
@@ -611,10 +597,7 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
             pending = false
             if (accepted) sent = label
         }
-        val full = reviewed
-        if (full != null && botId != null && choice is CardReply.Choose && choice.option != "Deny")
-            workspace.answerReviewed(botId, message, choice, full, done)
-        else workspace.answer(botId, threadId, message, choice, done)
+        workspace.answer(botId, threadId, message, choice, done)
     }
     val scheme = MaterialTheme.colorScheme
     val warn = facts.kind == CardKind.Purchase

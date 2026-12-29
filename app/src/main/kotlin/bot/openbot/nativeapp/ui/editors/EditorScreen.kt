@@ -120,6 +120,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "notifications" -> "Notifications"
             "calendar" -> "Calendar"
             "library" -> "Library"
+            "vault" -> "Vault"
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
         }
         GlassTopBar(title, back, subtitle = workspace?.saved?.shown)
@@ -156,7 +157,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             val ui = panel
             // Keep the original expected content/revision for forms with conflict checks.
             if (ui != null && page in setOf("library", "calendar", "workflows", "agent-routines", "channel-routines",
-                    "editors", "dashboard", "usage", "models", "backups", "runs", "run", "tables", "memories", "channel-folders"))
+                    "editors", "dashboard", "usage", "vault", "models", "backups", "runs", "run", "tables", "memories", "channel-folders"))
                 SideEffect { ui.updates = updates ?: 0L }
             val message = failure ?: ui?.error
             if (message != null) SettingRow(message, if (page == "new-agent") "Retry connection" else "Reload and discard local edits",
@@ -187,6 +188,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "memories","channel-folders" -> channelRecords(id,page)
                             "usage","dashboard","library","tables","local-servers" -> serverPage(page,id)
                             "agent-routines","channel-routines","calendar" -> routinePage(page,id)
+                            "vault" -> vaultPage(id)
                             "workflows","workflow","versions","version","runs","run","github-events" -> workflowPage(page,id,child)
                             else -> Empty("Nothing here","This page is not part of this workspace.",action = { FilledTonalButton(onClick = back) { Text("Go back") } })
                         }

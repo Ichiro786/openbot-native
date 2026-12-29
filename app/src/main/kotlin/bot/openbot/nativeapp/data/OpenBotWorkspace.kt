@@ -722,16 +722,17 @@ internal class OpenBotWorkspace(
         }
     }
 
-    fun answerPrompt(bot: String, message: Message, input: Map<String, List<String>>, done: (Boolean) -> Unit, skipVault: Boolean = false) {
+    /** Answers with what [body] makes of the prompt as it stands now. Null means that it no longer fits. */
+    fun answerPrompt(bot: String, message: Message, done: (Boolean) -> Unit, body: (TeamPrompt) -> JsonObject?) {
         scope.launch {
             val accepted = try {
                 val peer = remote()
-                val current = live.sync.state.home().bots.single { it.text("id") == bot }
+                // A prompt inside a thread is not part of the main chat's copy. The host still refuses one that is no longer open.
+                val current = if (message.raw["taskId"] != null) message.raw else live.sync.state.home().bots.single { it.text("id") == bot }
                     .objects("messages").single { it.text("id") == message.id }
                 check(current == message.raw)
                 val prompt = checkNotNull(TeamPrompt.from(current["card"] as? JsonObject))
-                val body = if (skipVault) prompt.skipVault() else prompt.answer(input)
-                peer.http(Routes.PROMPT, checkNotNull(body), capabilities)
+                peer.http(Routes.PROMPT, checkNotNull(body(prompt)), capabilities)
                 live.sync.reconcileTurns()
                 true
             } catch (e: CancellationException) {

@@ -82,20 +82,20 @@ internal data class Backups(val automatic: Boolean, val order: List<ModelChoice>
 internal data class Usage(val tokens: Long, val sessions: Long, val turns: Long)
 
 internal class Editors private constructor(
-    private val rpc: OpenBotRpc, private val supported: Set<String>, private val active: () -> Boolean,
+    private val rpc: OpenBotRpc, private val supported: Set<String>, private val offered: Set<String>, private val absent: Set<String>, private val active: () -> Boolean,
     private val changed: () -> Unit,
 ) {
     companion object {
         // ipc-team-host.ts canAdministerServer and provider-aware-codec.ts GET me.
         suspend fun open(rpc: OpenBotRpc, offered: Set<String>, absent: Set<String>,
             changed: () -> Unit = {}, active: () -> Boolean = { true }): Editors {
-            val api = Editors(rpc, (baseline + offered.intersect(extensions)) - absent, active, changed)
+            val api = Editors(rpc, (baseline + offered.intersect(extensions)) - absent, offered, absent, active, changed)
             api.authorize()
             return api
         }
     }
 
-    fun has(feature: String) = feature in supported
+    fun has(feature: String) = feature in supported || hostHas(feature, offered, absent)
     internal fun need(feature: String) {
         if (!has(feature)) throw RpcFailure.Unsupported()
     }
@@ -105,17 +105,17 @@ internal class Editors private constructor(
         if (me.text("role") !in setOf("owner", "admin") || me["disabled"] != JsonPrimitive(false))
             throw RpcFailure.Unsupported()
     }
-    internal suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false): JsonElement {
+    internal suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false, feature: String? = null, wait: Long = 30_000): JsonElement {
         if (write) authorize()
         if (!active()) throw RpcFailure.Unsupported()
-        val value = rpc.http(route, body, capabilities + supported.intersect(extensions + setOf("agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1")))
+        val value = rpc.http(route, body, capabilities + supported.intersect(extensions + setOf("agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1")) + naming(listOfNotNull(feature)), wait)
         if (!active()) throw RpcFailure.Unsupported()
         if (write) changed()
         return value
     }
-    internal suspend fun post(feature: String, path: String, body: JsonObject = emptyBody, write: Boolean = false): JsonElement {
+    internal suspend fun post(feature: String, path: String, body: JsonObject = emptyBody, write: Boolean = false, wait: Long = 30_000): JsonElement {
         need(feature)
-        return call(Route("POST", "/v1/$path"), body, write)
+        return call(Route("POST", "/v1/$path"), body, write, feature, wait)
     }
 
     // apps/mobile/src/features/workspace/context/mobile-workspace-context.tsx and model/workspace-records.ts.

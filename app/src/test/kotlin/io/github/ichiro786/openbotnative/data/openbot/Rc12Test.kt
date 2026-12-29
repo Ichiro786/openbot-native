@@ -18,7 +18,7 @@ class Rc12Test {
         assertNull(obj("""{"agentId":"a","tabId":"t"}""").takeoverTab("a", 1))
     }
 
-    @Test fun contactNeverUsesAgentAnswers() {
+    @Test fun contactGoesToTheVaultAndNotToTheChat() {
         val fields = VaultForm.CONTACT.fields.joinToString(",", "[", "]") { """{"id":"$it","kind":"text","isSecret":false}""" }
         val prompt = obj("""{"requestId":"p","resolution":null,"questions":$fields}""")
         val block = obj("""{"version":1,"blockId":"b","vault":{"kind":"contact"},
@@ -27,9 +27,12 @@ class Rc12Test {
         val stripped = TeamPrompt.from(TeamPrompt.project(prompt, null, true))!!
         assertFalse(stripped.canAnswer)
         assertTrue(card.canAnswer)
-        assertEquals(emptyBody, card.skipVault()?.get("answers"))
+        assertEquals(emptyBody, card.skip()?.get("answers"))
         assertEquals("contact", card.vaultKind)
         assertNull(card.answer(mapOf("label" to listOf("private"))))
+        assertEquals(obj("""{"requestId":"p","answers":{"fullName":["Example"],"country":["IN"]}}"""),
+            card.vaultAnswer(mapOf("fullName" to " Example ", "country" to "in", "phone" to "")))
+        assertNull(card.vaultAnswer(mapOf("email" to "bad")))
         assertNotNull(VaultForm.CONTACT.error(emptyMap()))
         assertNotNull(VaultForm.CONTACT.error(mapOf("email" to "bad")))
         assertNull(VaultForm.CONTACT.error(mapOf("fullName" to "Example")))
@@ -54,6 +57,7 @@ class Rc12Test {
         val card = TeamPrompt.from(TeamPrompt.project(prompt, block, true))!!
         assertEquals("apikey", card.vaultKind)
         assertNull(card.answer(mapOf("key" to listOf("test"))))
+        assertEquals(obj("""{"requestId":"p","answers":{"key":["test"]}}"""), card.vaultAnswer(mapOf("key" to "test")))
         peer.savePrivateItem(VaultForm.APIKEY, mapOf("name" to "SERVICE_KEY", "key" to "test"))
         assertEquals(listOf("/v1/me", "/v1/admin/vault/v2/save"), calls)
     }

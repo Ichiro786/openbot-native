@@ -248,10 +248,11 @@ internal fun approvalDetails(request: JsonObject): String? {
         "command" -> if (request.text("command").isNullOrBlank()) return null
         "file-change" -> if (request["grantRoot"] == JsonNull) details += "Files · Agent workspace"
             else if (request.text("grantRoot").isNullOrBlank()) return null
-        "permissions" -> if (permissions !is JsonObject && !request.toolRequest()) return null
+        // A request for one app, tool, payment, report or skill has no folders or network to list. Its reason and text say it all.
+        "permissions" -> if (permissions !is JsonObject && request.text("reason").isNullOrBlank()) return null
         else -> return null
     }
-    if (permissions != JsonNull) {
+    if (permissions != null && permissions != JsonNull) {
         if (permissions !is JsonObject || permissions.keys != setOf("fileSystem", "network")) return null
         val fs = permissions["fileSystem"] as? JsonObject ?: return null
         if (fs.keys != setOf("read", "write")) return null
@@ -304,6 +305,15 @@ internal fun approvalCard(request: JsonObject, canApprove: Boolean): JsonObject?
             request.text("turnId")?.let { put("turnId", it) }
             request.text("threadId")?.let { put("threadId", it) }
             put("title", "Approval requested · $kind")
+            putJsonObject("approval") {
+                put("kind", kind)
+                for (key in listOf("command", "cwd", "reason", "grantRoot")) request.text(key)?.take(100_000)?.let { put(key, it) }
+                (request["permissions"] as? JsonObject)?.let { asked ->
+                    put("network", asked["network"] == JsonPrimitive(true))
+                    for (mode in listOf("read", "write")) put(mode, JsonArray(((asked["fileSystem"] as? JsonObject)?.get(mode) as? JsonArray).orEmpty()
+                        .mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString) }))
+                }
+            }
             put("subtitle", if (complete) review else listOfNotNull(request.text("command"), request.text("cwd"), request.text("reason"),
                 "Open on the host to review and allow.").joinToString("\n"))
             putJsonArray("options") {

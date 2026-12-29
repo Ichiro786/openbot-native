@@ -4,13 +4,15 @@ import kotlinx.serialization.json.*
 
 // Turn, queue and context controls: team-api-routes.ts, queue-edit-v1.ts, agent-queue-task-v1.ts, context-compact-v1.ts,
 // chat-history-v1.ts, side-question-v1.ts and agent-thread-branches-v1.ts.
-internal fun IntegrationSession.can(feature: String) = !offline && (feature in offered || feature !in absent && feature in baselineControls)
-
-private val baselineControls = setOf("queue-edit-v1", "agent-queue-task-v1", "context-compact-v1", "context-reset-v1", "chat-history-v1", "side-question-v1",
-    "agent-thread-branches-v1", "agent-threads-v1", "agent-thread-pages-v1", "agent-thread-queue-v1", "agent-thread-files-v1", "agent-thread-replies-v1",
-    "agent-thread-reads-v1", "context-usage-v1", "agent-tasks-v1")
+internal fun IntegrationSession.can(feature: String) = !offline && hostHas(feature, offered, absent)
 
 internal fun IntegrationSession.needs(feature: String) { if (!can(feature)) throw RpcFailure.Unsupported() }
+
+/** One request of a feature. The feature is named in it, so the host answers in full. */
+internal suspend fun IntegrationSession.ask(feature: String, path: String, body: JsonObject = emptyBody, write: Boolean = false, wait: Long = 30_000): JsonElement {
+    needs(feature)
+    return callFor(Route("POST", "/v1/$path"), body, wait, feature).also { if (write) notifyChanged() }
+}
 
 internal suspend fun IntegrationSession.retryTurn(agent: String, turn: String, model: ModelChoice?) {
     needs("agent-turn-retry-v1")

@@ -80,13 +80,15 @@ class Rc7SafetyTest {
         assertNull(vaultForm(block, questions.map { JsonObject(it - "isSecret") }))
         val data = mapOf("website" to "https://example.com", "password" to "fake")
         assertNull(VaultForm.LOGIN.error(data))
+        assertNull(VaultForm.LOGIN.error(data + ("website" to "example.com")))
         assertNotNull(VaultForm.LOGIN.error(data + ("website" to "http://untrusted")))
         assertNotNull(VaultForm.LOGIN.error(data + ("extra" to "field")))
         val card = mapOf("number" to "4242424242424242", "expiry" to "12/99")
         assertNull(VaultForm.CARD.error(card))
         assertNotNull(VaultForm.CARD.error(card + ("number" to "4242424242424241")))
         assertNotNull(VaultForm.CARD.error(card + ("expiry" to "13/00")))
-        assertNotNull(VaultForm.CARD.error(card + ("securityCode" to "123")))
+        assertNull(VaultForm.CARD.error(card + ("securityCode" to "123")))
+        assertNotNull(VaultForm.CARD.error(card + ("securityCode" to "12")))
     }
 
     @Test fun oneTimeApprovalNeverExpandsScope() {
