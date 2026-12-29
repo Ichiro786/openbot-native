@@ -34,7 +34,9 @@ private fun problem(e: Exception) = when {
 }
 
 internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit, val navigate: (String) -> Unit,
-    val reload: () -> Unit, private val scope: CoroutineScope, private val haptic: (Int) -> Unit) {
+    val reload: () -> Unit, private val scope: CoroutineScope, private val haptic: (Int) -> Unit,
+    /** Survives the reload after a save, for what the host shows only once. */
+    val once: MutableState<WebhookSecret?>) {
     var updates by mutableLongStateOf(0L)
     var busy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -103,6 +105,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
     val peer = workspace?.integrations?.collectAsStateWithLifecycle()?.value
     val updates = workspace?.integrationRevision?.collectAsStateWithLifecycle()?.value
     var revision by remember { mutableIntStateOf(0) }
+    val once = remember(original, page, id) { mutableStateOf<WebhookSecret?>(null) }
     val form = remember(original, page, id, if (page == "new-agent") 0 else revision) { AgentForm() }
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         val title = when (page) {
@@ -143,7 +146,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             LaunchedEffect(peer) {
                 if (peer == null) return@LaunchedEffect
                 try {
-                    panel = Panel(peer.editors(),form,back,navigate,{ revision++ },scope,haptic)
+                    panel = Panel(peer.editors(),form,back,navigate,{ revision++ },scope,haptic,once)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

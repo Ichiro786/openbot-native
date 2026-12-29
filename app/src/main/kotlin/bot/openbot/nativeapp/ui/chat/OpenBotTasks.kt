@@ -1,5 +1,6 @@
 package bot.openbot.nativeapp.ui.chat
 
+import bot.openbot.nativeapp.ui.theme.tint
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*

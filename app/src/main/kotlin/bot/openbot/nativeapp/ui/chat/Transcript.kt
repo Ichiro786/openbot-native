@@ -526,7 +526,8 @@ fun ToolLine(message: Message) {
         else Text(listOfNotNull(name, status, tool?.str("elapsed"), reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }    if (open && !thought && detail != null) androidx.compose.foundation.text.selection.SelectionContainer {
+    }
+    if (open && !thought && detail != null) androidx.compose.foundation.text.selection.SelectionContainer {
         Text(detail, Modifier.padding(start = 42.dp, end = 20.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), maxLines = 20, overflow = TextOverflow.Ellipsis)
     }

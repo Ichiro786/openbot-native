@@ -1,5 +1,7 @@
 package bot.openbot.nativeapp.ui.chat
 
+import bot.openbot.nativeapp.data.Option
+import bot.openbot.nativeapp.ui.theme.LocalCustom
 import bot.openbot.nativeapp.shareId
 import bot.openbot.nativeapp.data.Phase3Prefs
 import bot.openbot.nativeapp.protocol.ScrollAnchor
@@ -624,7 +626,7 @@ private fun Conversation(
                 }
                 if (bot != null && working) item(key = "thinking/$threadId", contentType = "thinking") {
                     val thought by remember(ws, threadId) { ws.thinking.map { it[threadId] }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember(ws, threadId) { ws.thinking.value[threadId] })
-                    thought?.takeIf { it.isNotBlank() && !hiddenWork.thinking }?.let { ThinkingBlock(it, Modifier.listMotion(this, still, slide), bot.openbot.nativeapp.ui.theme.LocalCustom.current[bot.openbot.nativeapp.data.Option.Thinking] == "Show") }
+                    thought?.takeIf { it.isNotBlank() && !hiddenWork.thinking }?.let { ThinkingBlock(it, Modifier.listMotion(this, still, slide), LocalCustom.current[Option.Thinking] == "Show") }
                 }
                 val session = peer?.takeIf { bot != null && !it.offline }
                 if (session != null && bot != null) item(key = "notices/$threadId", contentType = "notices") {

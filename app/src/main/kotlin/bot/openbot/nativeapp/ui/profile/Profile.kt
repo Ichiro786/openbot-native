@@ -1,9 +1,11 @@
 package bot.openbot.nativeapp.ui.profile
 
+import io.github.ichiro786.openbotnative.data.openbot.AgentTask
+import io.github.ichiro786.openbotnative.data.openbot.targetId
 import bot.openbot.nativeapp.ui.theme.tint
 import bot.openbot.nativeapp.data.AgentAvatar
 import bot.openbot.nativeapp.data.Link
-import bot.openbot.nativeapp.ui.chat.OpenBotTasks
+import bot.openbot.nativeapp.ui.chat.ThreadsSheet
 import bot.openbot.nativeapp.ui.editors.AgentLook
 import io.github.ichiro786.openbotnative.data.openbot.AGENT_COLORS
 import io.github.ichiro786.openbotnative.data.openbot.Identity
@@ -225,7 +227,10 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
         }
 
         if (ws.isOpenBot) {
-            OpenBotProfile(ws, bot, state.link is Link.Online, openAgent, openRoutines, openBrowser, onDeleted, onDuplicated)
+            OpenBotProfile(ws, bot, state.link is Link.Online, openAgent, openRoutines, openBrowser, onDeleted, onDuplicated) { task ->
+                model.openTask.value = bot.threadId to targetId(ws.saved.place.id, task.thread)
+                openChat(bot.threadId)
+            }
             return@Column
         }
 
@@ -464,6 +469,7 @@ private fun OpenBotProfile(
     browser: (String?) -> Unit,
     deleted: () -> Unit,
     duplicated: (String) -> Unit,
+    thread: (AgentTask) -> Unit,
 ) {
     val peer by ws.integrations.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -550,7 +556,7 @@ private fun OpenBotProfile(
     AgentRow("Approval settings", "Review the server’s policy for this bot", Icons.Rounded.Check, "profile.approvals") { open("agent-permissions") }
     SectionLabel("Conversations")
     AgentRow("Conversations", "Open and manage this bot’s tasks", Icons.AutoMirrored.Rounded.Chat, "profile.conversations") { tasks = true }
-    if (tasks) OpenBotTasks(peer, bot.id) { tasks = false }
+    if (tasks) ThreadsSheet(peer, bot.id, bot.name, { tasks = false }) { task -> tasks = false; thread(task) }
 
     SectionLabel("Actions")
     val prefs = LocalContext.current.widgets()

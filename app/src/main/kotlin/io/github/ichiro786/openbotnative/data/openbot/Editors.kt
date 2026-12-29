@@ -18,9 +18,11 @@ private val baseline = setOf(AGENT_COLORS, CUSTOM_HARNESS,
     "agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1",
     "agent-analytics", "host-analytics", "storage-v1", "library-folders-v1", "shared-tables-v1",
     "routines-once-v1", "workflows-v1", "workflows-github-v1", "local-servers-v1",
+    "events-v1", "routine-recovery-v1", "routine-run-place-v1", "routine-results-v1", "routine-pause-reasons-v1", "webhook-sender-secret-v1", "webhook-tests-v1",
 )
 private val extensions = setOf("email-v1", KEPT, CUSTOM_MODELS, "dashboard-v1", "channel-folders-v1", "agent-backup-model-effort-v1",
-    "workflows-pause-v1", "routine-calendar-v1")
+    "workflows-pause-v1", "routine-calendar-v1",
+    "routine-models-v1", "routine-end-times-v1", "routine-check-scripts-v1", "routine-failure-holds-v1", "routine-linked-failures-v1", "routine-quiet-runs-v1")
 
 internal fun malformed(): Nothing = throw RpcFailure.Malformed()
 internal fun JsonElement.obj() = this as? JsonObject ?: malformed()
