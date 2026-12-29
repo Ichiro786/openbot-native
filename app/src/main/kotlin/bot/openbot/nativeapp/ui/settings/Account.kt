@@ -76,7 +76,7 @@ import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
 
 @Composable
-fun AccountScreen(model: AppModel, onBack: () -> Unit) {
+fun AccountScreen(model: AppModel, onBack: () -> Unit, navigate: (String) -> Unit = {}) {
     val account by model.account.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { model.refreshAccount() }
     val reduced = LocalOpenBot.current.reducedMotion
@@ -92,7 +92,7 @@ fun AccountScreen(model: AppModel, onBack: () -> Unit) {
             },
             label = "account",
         ) { signedIn ->
-            if (signedIn) SignedIn(model, account)
+            if (signedIn) SignedIn(model, account, navigate)
             else if (model.openBotActive) SettingsSkeleton(3)
             else SignIn(model, account)
         }
@@ -100,7 +100,7 @@ fun AccountScreen(model: AppModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SignedIn(model: AppModel, account: AccountState) {
+private fun SignedIn(model: AppModel, account: AccountState, navigate: (String) -> Unit) {
     val profile = account.profile ?: return
     var leaving by remember { mutableStateOf(false) }
     Column {
@@ -138,7 +138,7 @@ private fun SignedIn(model: AppModel, account: AccountState) {
         }
         if (model.openBotActive) {
             val workspace by model.workspace.collectAsStateWithLifecycle()
-            workspace?.takeIf { it.isOpenBot }?.let { OpenBotAccount(model, it, profile.name.orEmpty()) }
+            workspace?.takeIf { it.isOpenBot }?.let { OpenBotAccount(model, it, profile.name.orEmpty(), navigate) }
             SectionLabel("This phone")
             SettingRow("Sign out", "Remove this OpenBot server session from this phone", Icons.AutoMirrored.Rounded.Logout, onClick = { leaving = true })
         } else {

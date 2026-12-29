@@ -285,6 +285,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
             add(Entry("Bots & AI", "Providers", "API keys, accounts and models", Icons.Rounded.Hub, Routes.PROVIDERS))
             add(Entry("Bots & AI", "Bot templates", if (workspace?.isOpenBot == true) "Explore agents, skills and template links" else "Create bots or import a team backup", Icons.Rounded.Groups, Routes.TEMPLATES))
             add(Entry("Bots & AI", "Routines", "Schedules and run history", Icons.Rounded.Schedule, Routes.routines()))
+            if (workspace?.isOpenBot == true) add(Entry("Account & places", "Server settings", "Members, roles, updates, storage and defaults", Icons.Rounded.Dns, Routes.editors("server"), "invite people audit restart backup export import limit mcp github google logo"))
             if (workspace?.isOpenBot == true) add(Entry("Bots & AI", "Workspace editors", "Agents, channels, routines, workflows, usage and library", Icons.Rounded.Tune, Routes.editors(), "create edit agent channel dashboard tables marketplace publish backup models"))
             add(Entry("Bots & AI", if (workspace?.isOpenBot == true) "Library" else "Artifacts", "Files and folders on the server", Icons.Rounded.AutoAwesome, Routes.ARTIFACTS, "library docs apps pages", tag = "settings.artifacts"))
         }

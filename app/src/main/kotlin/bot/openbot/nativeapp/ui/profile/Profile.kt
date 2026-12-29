@@ -78,16 +78,12 @@ import bot.openbot.nativeapp.protocol.voiceId
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.ui.platform.LocalContext
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.PickVisualMediaRequest
-import android.graphics.ImageDecoder
-import bot.openbot.nativeapp.ui.chat.decodePhoto
 import bot.openbot.nativeapp.protocol.connectorGrants
 import bot.openbot.nativeapp.protocol.exportBotPreset
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import bot.openbot.nativeapp.ui.common.CropPhoto
 import bot.openbot.nativeapp.ui.common.DialogAction
 import bot.openbot.nativeapp.ui.common.GlassDialog
 import androidx.compose.material3.Button
@@ -490,29 +486,14 @@ private fun OpenBotProfile(
     }
 
     SectionLabel("Profile")
-    if (android.os.Build.VERSION.SDK_INT >= 28) {
-        val context = LocalContext.current
-        var selected by remember(bot.id, peer) { mutableStateOf<android.net.Uri?>(null) }
-        val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { selected = it }
-        FilledTonalButton(enabled = online && !busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(52.dp), onClick = {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }) { Text("Choose bot photo") }
-        selected?.let { uri ->
-            GlassDialog("Upload photo", "Replace ${bot.name}’s photo on this server?", { selected = null },
-                DialogAction("Upload") {
-                    selected = null
-                    save {
-                        val api = checkNotNull(peer).editors()
-                        val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            val bitmap = decodePhoto(ImageDecoder.createSource(context.contentResolver, uri), 512)
-                            val output = java.io.ByteArrayOutputStream()
-                            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, output))
-                            output.toByteArray()
-                        }
-                        api.uploadPhoto(bot.id, jpeg)
-                        snackbar.showSnackbar("Photo saved on server")
-                    }
-                }, DialogAction("Cancel") { selected = null })
+    var photo by remember(bot.id, peer) { mutableStateOf(false) }
+    FilledTonalButton(enabled = online && !busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(52.dp),
+        onClick = { photo = true }) { Text("Choose bot photo") }
+    if (photo) CropPhoto("Bot photo", dismiss = { photo = false }) { jpeg ->
+        photo = false
+        save {
+            checkNotNull(peer).editors().uploadPhoto(bot.id, jpeg)
+            snackbar.showSnackbar("Photo saved on server")
         }
     }
     ProfileFields(bot, openBot = true, enabled = online && !busy) { name, title, about ->

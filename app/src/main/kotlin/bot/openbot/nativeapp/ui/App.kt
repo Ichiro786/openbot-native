@@ -318,6 +318,8 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
             PairReview(model, review, places?.places.orEmpty())
         }
     }
+    val invite by model.invite.collectAsStateWithLifecycle()
+    invite?.let { link -> bot.openbot.nativeapp.ui.pair.EmailSheet(model, link) { model.invite.value = null } }
     prompt?.let { pending ->
         val dismiss = { model.linkPrompt.value = null }
         val online = if (pending.slack) workspace?.state?.collectAsStateWithLifecycle()?.value?.link is bot.openbot.nativeapp.data.Link.Online else true
@@ -847,7 +849,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
             bot.openbot.nativeapp.ui.settings.ChatAppsScreen(model, entry.arguments?.getString("botId").orEmpty(), onBack = { nav.popBackStack() })
         }
         screen(Routes.ABOUT) { nav, _ -> AboutScreen(allowUpdates = true, onBack = { nav.popBackStack() }) }
-        screen(Routes.ACCOUNT) { nav, _ -> AccountScreen(model, onBack = { nav.popBackStack() }) }
+        screen(Routes.ACCOUNT) { nav, _ -> AccountScreen(model, onBack = { nav.popBackStack() }, navigate = { nav.navigate(it) }) }
         screen(
             Routes.BROWSER,
             arguments = listOf(

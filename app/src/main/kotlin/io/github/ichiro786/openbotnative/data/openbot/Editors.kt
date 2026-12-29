@@ -113,6 +113,18 @@ internal class Editors private constructor(
         if (write) changed()
         return value
     }
+    /** A file answered to a POST, read in one go. */
+    internal suspend fun fetch(feature: String, path: String, body: JsonObject, limit: Int): ByteArray {
+        need(feature)
+        if (!active()) throw RpcFailure.Unsupported()
+        return rpc.fetch("/v1/$path", body, limit, naming(listOf(feature)))
+    }
+    internal suspend fun part(feature: String, path: String, name: String, mime: String, bytes: ByteArray): JsonElement {
+        need(feature)
+        authorize()
+        if (!active()) throw RpcFailure.Unsupported()
+        return rpc.part("/v1/$path", name, mime, bytes, naming(listOf(feature)))
+    }
     internal suspend fun post(feature: String, path: String, body: JsonObject = emptyBody, write: Boolean = false, wait: Long = 30_000): JsonElement {
         need(feature)
         return call(Route("POST", "/v1/$path"), body, write, feature, wait)
@@ -392,6 +404,11 @@ internal class Editors private constructor(
     }
 
     suspend fun dashboard() = post("dashboard-v1","dashboard").obj().rows("cards")
+    suspend fun deleteLocal(id: String) {
+        authorize(ownerOnly = true)
+        post("local-servers-v1", "admin/host/local-servers/delete", buildJsonObject { put("serverId", id) }, true)
+    }
+
     suspend fun tables() = post("shared-tables-v1","admin/shared-tables/list").rows()
     suspend fun deleteTable(name: String) {
         require(name.length in 1..256)

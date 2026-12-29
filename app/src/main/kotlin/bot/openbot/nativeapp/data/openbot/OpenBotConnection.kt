@@ -244,7 +244,7 @@ class OpenBotConnection internal constructor(
     internal suspend fun download(path: String, limit: Int): ByteArray = download(path, limit, null).second
 
     /** The size and, unless it went [into] a stream, the bytes. A slow link may take as long as it likes, a silent one may not. */
-    internal suspend fun download(path: String, limit: Int, into: java.io.OutputStream?, progress: (Int) -> Unit = {}): Pair<Int, ByteArray> = downloading.withLock {
+    internal suspend fun download(path: String, limit: Int, into: java.io.OutputStream?, progress: (Int) -> Unit = {}, body: JsonObject? = null, named: Set<String> = emptySet()): Pair<Int, ByteArray> = downloading.withLock {
         withContext(dispatcher) {
             val attempt = active?.takeIf { it.authenticated && !closed.get() }
                 ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
@@ -258,11 +258,11 @@ class OpenBotConnection internal constructor(
                     put("requestId", id)
                     put("operation", "http.request")
                     putJsonObject("payload") {
-                        put("method", "GET")
+                        put("method", if (body == null) "GET" else "POST")
                         put("client", "phone")
                         put("path", path)
-                        put("body", JsonNull)
-                        put("capabilities", JsonArray(capabilities.map(::JsonPrimitive)))
+                        put("body", body ?: JsonNull)
+                        put("capabilities", JsonArray((capabilities + named).map(::JsonPrimitive)))
                     }
                 }
                 val finished = async {

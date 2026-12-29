@@ -18,7 +18,9 @@ class EmailSession internal constructor(api: String, token: String, user: Accoun
 
 // apps/mobile/src/features/auth/api/mobile-auth.ts and packages/contracts/src/validation.ts
 class EmailAuth(client: OkHttpClient = OkHttpClient()) {
-    private val api = "https://api.openbot.run"
+    companion object { const val API = "https://api.openbot.run" }
+
+    private val api = API
 
     private val http = client.forTransport(10_000)
     private val sender = http.newBuilder().callTimeout(35, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS).build()

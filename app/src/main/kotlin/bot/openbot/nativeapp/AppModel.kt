@@ -604,7 +604,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
+    /** An invitation that was opened, scanned or pasted, until the person joins or closes it. */
+    val invite = MutableStateFlow<bot.openbot.nativeapp.protocol.openbot.InviteLink?>(null)
+
     fun handleLink(text: String, external: Boolean = false): Boolean {
+        bot.openbot.nativeapp.protocol.openbot.InviteLink.parse(text)?.let {
+            invite.value = it
+            return true
+        }
         if (io.github.ichiro786.openbotnative.data.openbot.templateLink(text) != null) {
             _open.tryEmit(OpenTarget(installUrl = text))
             return true

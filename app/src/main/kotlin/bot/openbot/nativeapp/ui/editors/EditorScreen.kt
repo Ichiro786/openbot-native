@@ -15,7 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.ui.Routes
+import bot.openbot.nativeapp.ui.settings.AccountPage
 import bot.openbot.nativeapp.ui.settings.SkillManager
+import bot.openbot.nativeapp.ui.settings.accountPages
 import bot.openbot.nativeapp.ui.common.*
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.coroutines.*
@@ -29,6 +31,8 @@ private fun problem(e: Exception) = when {
     e is RpcFailure.Unsupported || e is RpcFailure.Http && e.status in listOf(401,403,404) ->
         "Unavailable for this account or host. Check administrator access and host support."
     e is RpcFailure.Http && e.status == 409 -> "Changed on the host. Reload before saving again."
+    // The host says in words what is wrong with a request.
+    e is RpcFailure.Http && e.status in 400..499 && e.detail != null -> e.detail
     e is IllegalArgumentException -> "Check the entered values and selection."
     else -> "Could not confirm the result. Check the host before retrying."
 }
@@ -81,6 +85,13 @@ internal class Panel(val api: Editors, val form: AgentForm, val back: () -> Unit
         }
     }
 
+    /** A button that only changes the page. */
+    @Composable
+    fun press(label: String, enabled: Boolean = true, run: () -> Unit) {
+        FilledTonalButton(onClick = run, enabled = enabled && !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(28.dp)) { Text(label) }
+    }
+
     @Composable
     fun <T : Any> load(read: suspend Editors.() -> T, show: @Composable (T) -> Unit) {
         var value by remember { mutableStateOf<T?>(null) }
@@ -121,6 +132,14 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "calendar" -> "Calendar"
             "library" -> "Library"
             "vault" -> "Vault"
+            "server" -> "Server settings"
+            "member-roles" -> "Roles of this member"
+            "openbot-mcp" -> "OpenBot for other apps"
+            "google-apps" -> "Google apps"
+            "github-repositories" -> "GitHub repositories"
+            "transfer-server" -> "Copy or import"
+            "import-hermes" -> "Import from Hermes"
+            in accountPages -> accountPages.getValue(page)
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
         }
         GlassTopBar(title, back, subtitle = workspace?.saved?.shown)
@@ -128,6 +147,8 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             Empty("Workspace changed","Reopen this editor from the active OpenBot workspace.")
         } else if (page == "notifications") {
             NotificationSettings(original, peer)
+        } else if (page in accountPages) {
+            AccountPage(original, page, id, navigate)
         } else if (peer == null && page != "new-agent") {
             Empty("Reconnecting…","This page will open when the server connects.",action = {
                 FilledTonalButton(onClick = { original.retry() }) { Text("Reconnect now") }
@@ -157,7 +178,8 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             val ui = panel
             // Keep the original expected content/revision for forms with conflict checks.
             if (ui != null && page in setOf("library", "calendar", "workflows", "agent-routines", "channel-routines",
-                    "editors", "dashboard", "usage", "vault", "models", "backups", "runs", "run", "tables", "memories", "channel-folders"))
+                    "editors", "dashboard", "usage", "vault", "models", "backups", "runs", "run", "tables", "memories", "channel-folders",
+                    "updates", "programs", "machine", "server"))
                 SideEffect { ui.updates = updates ?: 0L }
             val message = failure ?: ui?.error
             if (message != null) SettingRow(message, if (page == "new-agent") "Retry connection" else "Reload and discard local edits",
@@ -189,6 +211,14 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "usage","dashboard","library","tables","local-servers" -> serverPage(page,id)
                             "agent-routines","channel-routines","calendar" -> routinePage(page,id)
                             "vault" -> vaultPage(id)
+                            "roles" -> rolesPage()
+                            "role" -> rolePage(id)
+                            "member-roles" -> memberRoles(id)
+                            "server", "identity", "updates", "audit", "programs", "sites", "machine", "storage", "behavior", "voice-models" -> serverAdminPage(page)
+                            "new-agents", "agent-programs", "provider-environment", "google-apps", "openbot-mcp", "github-repositories", "account-sharing" -> providerAdminPage(page, id)
+                            "activity" -> activityPage()
+                            "transfer-server" -> serverCopyPage()
+                            "import-hermes" -> hermesPage()
                             "workflows","workflow","versions","version","runs","run","github-events" -> workflowPage(page,id,child)
                             else -> Empty("Nothing here","This page is not part of this workspace.",action = { FilledTonalButton(onClick = back) { Text("Go back") } })
                         }

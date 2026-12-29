@@ -16,7 +16,6 @@ import bot.openbot.nativeapp.platform.panels
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.protocol.openbot.AccountClient
 import bot.openbot.nativeapp.protocol.openbot.MobileDevice
-import bot.openbot.nativeapp.protocol.openbot.RemoteDirectory
 import bot.openbot.nativeapp.ui.common.*
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.coroutines.CancellationException
@@ -45,11 +44,7 @@ private fun <T : Any> AccountRows(title: String, version: Any?, read: suspend ()
 }
 
 @Composable
-internal fun OpenBotAccount(model: AppModel, ws: Workspace, current: String) = key(ws) {
-    val client = remember { AccountClient() }
-    val peer by ws.integrations.collectAsStateWithLifecycle()
-    val revision by ws.integrationRevision.collectAsStateWithLifecycle()
-    var version by remember { mutableIntStateOf(0) }
+internal fun OpenBotAccount(model: AppModel, ws: Workspace, current: String, navigate: (String) -> Unit) = key(ws) {
     var editing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
@@ -66,7 +61,7 @@ internal fun OpenBotAccount(model: AppModel, ws: Workspace, current: String) = k
         }
     }
     SettingRow("Edit profile name", current, Icons.Rounded.Edit, onClick = { if (!busy) editing = true })
-    SettingRow("Refresh account", ws.saved.shown, Icons.Rounded.Refresh, onClick = { if (!busy) { version++; profile(null) } })
+    SettingRow("Refresh account", ws.saved.shown, Icons.Rounded.Refresh, onClick = { if (!busy) profile(null) })
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     issue?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
     if (editing) {
@@ -78,34 +73,18 @@ internal fun OpenBotAccount(model: AppModel, ws: Workspace, current: String) = k
             DialogField(name, { name = it.take(120) }, "Name (3–20 characters)")
         }
     }
-    AccountRows("Billing", version, { model.mobileRequest(ws, client::billing) }) {
-        SettingRow(if (!it.available) "Billing unavailable" else if (it.customer) "Billing account" else "No billing account",
-            if (it.available) "${it.servers} servers · Read only" else null, Icons.AutoMirrored.Rounded.ReceiptLong)
-    }
-    val creditRevision = peer?.creditRevision?.collectAsStateWithLifecycle()?.value
-    AccountRows("Credits", version to creditRevision, { model.mobileRequest(ws, client::credits)?.toString() ?: "Unavailable" }) {
-        SettingRow("Balance", it, Icons.Rounded.Paid)
-    }
-    val connected = peer
-    if (connected != null) key(connected) {
-        AccountRows("Server roles", version.toLong() + revision, { connected.summary(AdminPage.Roles) }) { rows ->
-            if (rows.isEmpty()) SettingRow("No roles", icon = Icons.Rounded.Badge)
-            rows.forEach { SettingRow(it.title, it.detail, Icons.Rounded.Badge) }
-        }
-    } else SettingRow("Server roles", "Waiting for the server connection")
-    AccountRows("Invitations", version, { model.mobileRequest(ws) { RemoteDirectory(it).invitations() } }) { invites ->
-        if (invites.isEmpty()) SettingRow("No invitations", icon = Icons.Rounded.Mail)
-        invites.forEach { invite ->
-            SettingRow(invite.role, when {
-                invite.revoked -> "Revoked"
-                invite.used -> "Used"
-                invite.permanent -> "Permanent"
-                else -> "Expiry · ${Date(invite.expires)}"
-            }, Icons.Rounded.Mail)
-        }
-    }
-    AccountRows("Ownership", version, { model.mobileRequest(ws) { RemoteDirectory(it).transferExpiry() }
-        ?.let { "Transfer expiry · ${Date(it)}" } ?: "No pending transfer" }) { SettingRow(it, icon = Icons.Rounded.AdminPanelSettings) }
+    AccountPhoto(ws)
+    SectionLabel("Server")
+    fun row(page: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector): @Composable () -> Unit =
+        { SettingRow(accountPages.getValue(page), detail, icon, onClick = { navigate(bot.openbot.nativeapp.ui.Routes.editors(page)) }) }
+    row("members", "People, invitations and roles", Icons.Rounded.Groups)()
+    row("transfer", "Hand this server over, or take one over", Icons.Rounded.AdminPanelSettings)()
+    SectionLabel("Account")
+    row("credits", "Balance, activity and moving credits", Icons.Rounded.Paid)()
+    row("plans", "What this account pays for", Icons.AutoMirrored.Rounded.ReceiptLong)()
+    row("hosted", "Servers that OpenBot runs for you", Icons.Rounded.Cloud)()
+    row("referrals", "Your link and what it earned", Icons.Rounded.CardGiftcard)()
+    SettingRow("Activity", "Your year with agents, as a picture to share", Icons.Rounded.GridView, onClick = { navigate(bot.openbot.nativeapp.ui.Routes.editors("activity")) })
 }
 
 @Composable

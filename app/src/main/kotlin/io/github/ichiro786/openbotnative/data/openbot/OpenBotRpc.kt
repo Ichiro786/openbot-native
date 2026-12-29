@@ -76,6 +76,16 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
     internal suspend fun download(path: String, limit: Int, into: java.io.OutputStream, progress: (Int) -> Unit) =
         connection?.download(path, limit, into, progress)?.first ?: throw RpcFailure.Unsupported()
 
+    /** A file that the host answers to a POST. */
+    internal suspend fun fetch(path: String, body: JsonObject, limit: Int, named: Set<String>) =
+        connection?.download(path, limit, null, body = body, named = named)?.second ?: throw RpcFailure.Unsupported()
+
+    /** Sends [bytes] as the body of a POST. */
+    internal suspend fun part(path: String, name: String, mime: String, bytes: ByteArray, named: Set<String>, wait: Long = 60_000): JsonElement {
+        val peer = connection ?: throw RpcFailure.Unsupported()
+        return http(Route("POST", path), JsonNull, named, wait, peer.upload(name, mime, bytes) {} to mime)
+    }
+
     internal suspend fun avatarTransfer(bytes: ByteArray): String {
         require(bytes.size in 1..524288)
         val peer = connection ?: throw RpcFailure.Unsupported()

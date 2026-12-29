@@ -14,11 +14,12 @@ import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.protocol.openbot.*
 import bot.openbot.nativeapp.ui.common.GlassSheet
+import bot.openbot.nativeapp.ui.settings.accountError
 import kotlinx.coroutines.*
 import java.util.UUID
 
 @Composable
-internal fun EmailSheet(model: AppModel, dismiss: () -> Unit) {
+internal fun EmailSheet(model: AppModel, invite: InviteLink? = null, dismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val auth = remember { EmailAuth() }
     var email by remember { mutableStateOf("") }
@@ -39,6 +40,17 @@ internal fun EmailSheet(model: AppModel, dismiss: () -> Unit) {
             delay((it.resendAt - System.currentTimeMillis()).coerceAtLeast(0))
             resend = true
         }
+    }
+
+    var preview by remember { mutableStateOf<InvitePreview?>(null) }
+    // Reading an invitation needs no account, so the server's name shows before anyone signs in.
+    LaunchedEffect(invite) {
+        if (invite == null) return@LaunchedEffect
+        try { preview = withContext(Dispatchers.IO) { InviteReader().preview(invite) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: TransportError.IdentityMismatch) { error = "This invitation doesn’t match its server. Ask for a new one." }
+        catch (e: TransportError.Http) { error = if (e.status == 429) "Too many requests. Please wait before trying again." else "This invitation no longer works. Ask for a new one." }
+        catch (_: Exception) { error = "Couldn’t read the invitation. Check your connection and open it again." }
     }
 
     fun request(block: suspend () -> Unit) {
@@ -63,6 +75,7 @@ internal fun EmailSheet(model: AppModel, dismiss: () -> Unit) {
                     e.code == "company_sign_in_required" -> "Company sign-in is unavailable here. Try mobile pairing."
                     e.code == "too_many_code_attempts" -> "Too many incorrect codes. Request a new code."
                     e.status == 429 -> "Too many requests. Please wait before trying again."
+                    invite != null && login != null -> accountError(e)
                     else -> "OpenBot couldn’t complete this request. Please try again."
                 }
             } catch (_: IllegalArgumentException) {
@@ -81,8 +94,21 @@ internal fun EmailSheet(model: AppModel, dismiss: () -> Unit) {
         code = ""
     }
 
+    fun connect(session: EmailSession, host: RemoteHost) {
+        if (model.selectServer(session, host)) {
+            login = null // The connection now owns cleanup, including cancellation.
+            dismiss()
+        }
+    }
+
     suspend fun refresh(session: EmailSession) {
         hosts = withContext(Dispatchers.IO) { auth.hosts(session) }
+    }
+
+    suspend fun join(session: EmailSession, link: InviteLink) {
+        withContext(Dispatchers.IO) { AccountApi(session).accept(link) }
+        refresh(session)
+        hosts?.find { it.hostId == link.server }?.let { connect(session, it) }
     }
 
     GlassSheet(dismiss, tag = "openbot.login") { sheet ->
@@ -91,17 +117,23 @@ internal fun EmailSheet(model: AppModel, dismiss: () -> Unit) {
             val current = login
             val sent = challenge
             val full = Modifier.fillMaxWidth()
-            Text(if (current == null) "Sign in to OpenBot" else "Choose a server", style = MaterialTheme.typography.headlineSmall)
+            Text(when {
+                invite != null -> preview?.let { "Join ${it.server}" } ?: "Join a server"
+                current == null -> "Sign in to OpenBot"
+                else -> "Choose a server"
+            }, style = MaterialTheme.typography.headlineSmall)
+            if (invite != null && current == null) preview?.let {
+                Text("You were invited as ${if (it.role == "admin") "an admin" else "a member"}. " +
+                    if (it.emailBound) "Sign in with the address that the invitation was sent to." else "Sign in with your OpenBot account, or make one with your email.")
+            }
             when {
                 current != null -> {
                     Text(current.user.email)
-                    if (hosts?.isEmpty() == true) Text("No servers with a device key yet. Add a server to this account and refresh.")
-                    hosts.orEmpty().forEach { host ->
+                    if (invite == null) { if (hosts?.isEmpty() == true) Text("No servers with a device key yet. Add a server to this account and refresh.")
+                    }
+                    if (invite == null) hosts.orEmpty().forEach { host ->
                         FilledTonalButton({
-                            if (model.selectServer(current, host)) {
-                                login = null // The connection now owns cleanup, including cancellation.
-                                dismiss()
-                            }
+                            connect(current, host)
                         }, full.heightIn(min = 56.dp), enabled = !busy) {
                             Column(full) {
                                 Text(host.name, style = MaterialTheme.typography.titleMedium)
@@ -109,7 +141,8 @@ internal fun EmailSheet(model: AppModel, dismiss: () -> Unit) {
                             }
                         }
                     }
-                    TextButton({ request { refresh(current) } }, enabled = !busy) { Text("Refresh servers") }
+                    if (invite == null) TextButton({ request { refresh(current) } }, enabled = !busy) { Text("Refresh servers") }
+                    else Button({ request { join(current, invite) } }, full, enabled = !busy) { Text("Join and connect") }
                 }
                 sent != null -> {
                     Text("Enter the eight-character code sent to ${sent.email}.")
@@ -122,9 +155,9 @@ internal fun EmailSheet(model: AppModel, dismiss: () -> Unit) {
                             val verified = model.verifyEmail(auth, sent, code)
                             login = verified
                             code = ""
-                            refresh(verified)
+                            if (invite == null) refresh(verified) else join(verified, invite)
                         }
-                    }, full, enabled = !busy && code.isNotBlank()) { Text("Verify and show servers") }
+                    }, full, enabled = !busy && code.isNotBlank()) { Text(if (invite == null) "Verify and show servers" else "Verify and join") }
                     TextButton(::send, enabled = !busy && resend) { Text("Resend code") }
                     TextButton({ code = ""; challenge = null; error = null }, enabled = !busy) { Text("Change email") }
                 }
@@ -132,7 +165,7 @@ internal fun EmailSheet(model: AppModel, dismiss: () -> Unit) {
                     OutlinedTextField(email, { email = it }, full.testTag("openbot.email"),
                         enabled = !busy, singleLine = true, label = { Text("Email address") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-                    Button(::send, full, enabled = !busy && email.isNotBlank()) { Text("Send code") }
+                    Button(::send, full, enabled = !busy && email.isNotBlank() && (invite == null || preview != null)) { Text("Send code") }
                 }
             }
             if (busy) LinearProgressIndicator(full)

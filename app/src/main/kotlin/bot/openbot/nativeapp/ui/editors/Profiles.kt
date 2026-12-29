@@ -34,6 +34,7 @@ internal fun Panel.directory() {
     SettingRow("New bot",icon = Icons.Rounded.PersonAdd, onClick = { open("new-agent") })
     SettingRow("New channel",icon = Icons.Rounded.GroupAdd, onClick = { open("new-channel") })
     SectionLabel("Server")
+    SettingRow("Server settings", "Members, roles, updates, storage and more", Icons.Rounded.Settings, onClick = { open("server") })
     for ((page, icon) in listOf("usage" to Icons.Rounded.BarChart, "dashboard" to Icons.Rounded.Dashboard,
         "library" to Icons.Rounded.Folder, "tables" to Icons.Rounded.TableChart, "calendar" to Icons.Rounded.CalendarMonth,
         "workflows" to Icons.Rounded.AccountTree, "local-servers" to Icons.Rounded.Dns)) {
