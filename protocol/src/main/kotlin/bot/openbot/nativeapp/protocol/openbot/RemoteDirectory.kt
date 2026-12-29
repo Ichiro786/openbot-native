@@ -51,7 +51,7 @@ private fun JsonObject.bootstrap(sessionId: String) = Bootstrap(
     required("signalUrl").takeIf(::validSignalUrl) ?: invalid(),
 )
 
-/** Blocking directory calls. The paired host key is checked against the pairing fingerprint; handovers are deferred. */
+/** Blocking directory calls. The paired host key is checked against the pairing fingerprint, or a signed chain that starts there. */
 class RemoteDirectory(
     private val session: AccountSession,
     client: OkHttpClient = OkHttpClient(),
@@ -158,7 +158,9 @@ internal fun OkHttpClient.listHosts(session: MobileCredential): List<RemoteHost>
         val key = host.nullable("devicePublicKey")
         if (key.isNullOrEmpty()) return@mapNotNull null
         val hostId = host.required("hostId")
-        if (session is AccountSession && hostId == session.binding.hostId && remoteHostFingerprint(key) != session.binding.fingerprint) {
+        if (session is AccountSession && hostId == session.binding.hostId && remoteHostFingerprint(key) != session.binding.fingerprint &&
+            // A server may change its key. The old key has to have signed for the new one.
+            !HostKeyHandover.follow(hostId, session.binding.fingerprint, key, HostKeyHandover.list(host["keyHandovers"]))) {
             throw TransportError.IdentityMismatch()
         }
         RemoteHost(

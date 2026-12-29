@@ -56,6 +56,8 @@ internal class LiveConnection(
     var rpc: OpenBotRpc? = null
         private set
     @Volatile private var link: OpenBotConnection? = null
+    /** The server is offline, and Signal will connect us when it is back. */
+    val hostWaiting = MutableStateFlow(false)
 
     /** See [OpenBotConnection.resumed]. */
     fun resumed(awayMs: Long) { link?.resumed(awayMs) }
@@ -93,7 +95,7 @@ internal class LiveConnection(
         // Bounded by size: the host may send its whole backlog at once after a stall.
         val events = Channel<Pair<JsonObject, Int>>(Channel.UNLIMITED)
         val waiting = AtomicInteger()
-        val hostWaiting = MutableStateFlow(false)
+        hostWaiting.value = false
         val authenticated = CompletableDeferred<JsonObject?>()
         val callback = object : OpenBotConnection.Callback {
             override fun onStage(stage: ConnectionStage) { launch { progress(stage.label) } }
@@ -211,6 +213,7 @@ internal class LiveConnection(
             hub.detach()
             rpc = null
             link = null
+            hostWaiting.value = false
             sync.disconnected()
             peer.close()
             events.cancel()

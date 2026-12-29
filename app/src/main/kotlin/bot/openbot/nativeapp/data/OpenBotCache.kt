@@ -2,10 +2,6 @@ package bot.openbot.nativeapp.data
 
 import bot.openbot.nativeapp.protocol.Outgoing
 import bot.openbot.nativeapp.protocol.Snapshot
-import kotlin.random.Random
-
-internal fun reconnectDelay(base: Long) =
-    Random.nextLong(base * 8 / 10, base * 12 / 10 + 1).coerceAtMost(30_000L)
 
 internal fun Outgoing.deliverable(home: WorkspaceState) = !failed && when {
     botId != null && roomId == null -> home.bots.any { it.id == botId && it.threadId == threadId }

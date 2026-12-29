@@ -171,6 +171,9 @@ internal class LiveSync(private val key: ServerKey) {
 
 internal val channelCommand = Route("POST", "/v1/channels/commands")
 
+/** A busy host can take a while to accept a message. The link is checked separately, so waiting costs nothing. */
+private const val SEND_WAIT = 120_000L
+
 /** Keep a bounded receipt history. A failed call can be retried with the original idempotency key. */
 internal class Sends {
     private val pending = mutableSetOf<String>()
@@ -192,7 +195,7 @@ internal class Sends {
                     put("recipientAgentId", recipient)
                 } else put("clientMessageId", id)
             }
-            val receipt = rpc.http(if (channel) channelCommand else Routes.send(chat.id), body, capabilities).jsonObject
+            val receipt = rpc.http(if (channel) channelCommand else Routes.send(chat.id), body, capabilities, SEND_WAIT).jsonObject
             val valid = if (channel) receipt.text("id") == chat.id
                 else !receipt.text("messageId").isNullOrBlank() && receipt["deliveries"] is JsonArray
             if (!valid) throw RpcFailure.Malformed()

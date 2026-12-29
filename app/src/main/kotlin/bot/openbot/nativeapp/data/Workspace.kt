@@ -111,12 +111,17 @@ sealed interface Link {
     data class Limited(val until: Long) : Link
     data class Offline(val reason: String, val retryAt: Long) : Link
     data object Removed : Link
+    /** The account session ended. The place and the [waiting] messages stay on this phone until the person signs in again. */
+    data class SignedOut(val waiting: List<String> = emptyList()) : Link
     /** The Cloud was deleted. */
     data object Gone : Link
 }
 
 /** A message written now still reaches the workspace: everywhere but a removed phone or a deleted Cloud. */
-val Link.takesMessages: Boolean get() = this !is Link.Removed && this !is Link.Gone
+val Link.takesMessages: Boolean get() = this !is Link.Removed && this !is Link.Gone && this !is Link.SignedOut
+
+/** [Link.Offline.retryAt] when nothing is timed: the server's own return connects us. */
+const val HOST_RETURNS = Long.MAX_VALUE
 
 data class Upload(
     val id: String,
@@ -383,9 +388,10 @@ class Workspace(
     internal fun unreadable() { _state.value = WorkspaceState(link = Link.Removed) }
 
     internal fun startOpenBot(context: android.content.Context,
-        record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit) {
+        record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit,
+        rekeyed: (io.github.ichiro786.openbotnative.data.openbot.StoredSession) -> Unit = {}) {
         check(isOpenBot && saved.place.id == record.id)
-        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked, _streaming)
+        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked, rekeyed, _streaming)
         mobile?.connect()
     }
 
@@ -483,9 +489,12 @@ class Workspace(
                 restart.trySend(Unit)
             }
             Link.Connecting -> if (foreground() && wakeOnOpen()) wantWake = true
-            is Link.Waking, Link.Removed, Link.Gone -> Unit
+            is Link.Waking, Link.Removed, Link.Gone, is Link.SignedOut -> Unit
         }
     }
+
+    internal fun background(selected: Boolean) = mobile?.background(selected)
+    internal fun foreground(awayMs: Long) = mobile?.foreground(awayMs)
 
     fun stop() {
         mobile?.close()

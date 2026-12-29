@@ -19,6 +19,7 @@ import bot.openbot.nativeapp.protocol.openbot.EmailSession
 import bot.openbot.nativeapp.protocol.openbot.MobileCredential
 import bot.openbot.nativeapp.protocol.openbot.RemoteHost
 import bot.openbot.nativeapp.protocol.openbot.decodeStoredSession
+import bot.openbot.nativeapp.protocol.openbot.follow
 import kotlinx.coroutines.NonCancellable
 import bot.openbot.nativeapp.protocol.openbot.AccountClient as MobileAccount
 import bot.openbot.nativeapp.protocol.openbot.RemoteDirectory
@@ -197,17 +198,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
     @Volatile private var inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    private var leftAt = 0L
     private val foreground = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             inFront = true
             DevicePush.away.value = false
+            val away = if (leftAt == 0L) 0L else android.os.SystemClock.elapsedRealtime() - leftAt
+            joined.values.forEach { it.foreground(away) }
             nudgeAll(false)
             _workspace.value?.resumePresence()
         }
 
         override fun onStop(owner: LifecycleOwner) {
             inFront = false
+            leftAt = android.os.SystemClock.elapsedRealtime()
             DevicePush.away.value = true
+            joined.values.forEach { it.background(it === _workspace.value) }
             _workspace.value?.away()
         }
     }
@@ -324,7 +330,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     if (next?.sessions?.get(id) == updated) record = upgraded
                 }
                 if (joined[id] === ws) {
-                    ws.startOpenBot(getApplication(), record) { if (joined[id] === ws) forget(id) }
+                    ws.startOpenBot(getApplication(), record, revoked = {
+                        if (joined[id] === ws) _problems.tryEmit("You were signed out of ${saved.shown}. Sign in again to keep using it.")
+                    }) { next -> if (joined[id] === ws) rekey(saved, encoded, next) }
+                    if (!inFront) ws.background(_workspace.value === ws)
                     ws.selectMobile(_workspace.value === ws)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -336,6 +345,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return ws
+    }
+
+    /** The server's old key signed for its new one. Keep the pairing, and connect again with the new key. */
+    private fun rekey(saved: SavedPlace, previous: String?, next: io.github.ichiro786.openbotnative.data.openbot.StoredSession) {
+        val id = saved.place.id
+        viewModelScope.launch {
+            val encoded = withContext(Dispatchers.Default) { next.encode() }
+            val kept = save { v -> if (v.sessions[id] == previous) v.copy(sessions = v.sessions + (id to encoded)) else v }
+            if (kept?.sessions?.get(id) != encoded) return@launch
+            val old = joined.remove(id)
+            old?.stop()
+            if (_workspace.value === old) activate(saved) else join(saved)
+        }
     }
 
     private fun activate(saved: SavedPlace) {
@@ -781,11 +803,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val record = withContext(Dispatchers.IO) {
-                    pairOpenBot({ accountForHost().also { uncommitted = it } }) { account ->
-                        val host = selected ?: RemoteDirectory(account).listHosts().singleOrNull { it.hostId == account.binding.hostId }
+                    var found: RemoteHost? = selected
+                    pairOpenBot({
+                        val account = accountForHost().also { uncommitted = it }
+                        val host = found ?: RemoteDirectory(account).listHosts().singleOrNull { it.hostId == account.binding.hostId }
                             ?: throw TransportError.IdentityMismatch()
-                        HostKey(host.hostId,host.name,host.devicePublicKey)
-                    }
+                        found = host
+                        // An older code can carry the key from before a signed change.
+                        account.follow(host)
+                    }) { checkNotNull(found).let { HostKey(it.hostId, it.name, it.devicePublicKey) } }
                 }
                 val id = record.id
                 val saved = SavedPlace(Place(id, id, record.host.name, "OpenBot", "openbot",
