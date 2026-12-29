@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.protocol.TurnDigest
 import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.Motion
@@ -61,7 +62,7 @@ private fun Chevron(open: Boolean) {
  * stream so far, following the end as it grows.
  */
 @Composable
-fun ThinkingBlock(text: String, modifier: Modifier = Modifier) {
+fun ThinkingBlock(text: String, modifier: Modifier = Modifier, preview: Boolean = true) {
     val scheme = MaterialTheme.colorScheme
     var open by rememberSaveable { mutableStateOf(false) }
     val latest = remember(text) { text.trimEnd().lineSequence().lastOrNull { it.isNotBlank() }?.trim().orEmpty() }
@@ -80,7 +81,7 @@ fun ThinkingBlock(text: String, modifier: Modifier = Modifier) {
             Text("Thinking", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Chevron(open)
         }
-        if (!open && latest.isNotEmpty()) {
+        if (!open && preview && latest.isNotEmpty()) {
             Text(latest, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         AnimatedVisibility(open, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -154,3 +155,20 @@ fun DigestLine(digest: TurnDigest, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** What of an agent's work the person chose not to see. */
+@androidx.compose.runtime.Immutable
+internal data class HiddenWork(val thinking: Boolean, val helpers: Boolean, val memory: Boolean)
+
+@Composable
+internal fun hiddenWork(): HiddenWork {
+    val custom = bot.openbot.nativeapp.ui.theme.LocalCustom.current
+    return HiddenWork(custom[bot.openbot.nativeapp.data.Option.Thinking] == "Hide", custom[bot.openbot.nativeapp.data.Option.Subagents] == "Off",
+        custom[bot.openbot.nativeapp.data.Option.Memory] == "Off")
+}
+
+internal fun List<bot.openbot.nativeapp.protocol.Message>.visible(hidden: HiddenWork) =
+    if (!hidden.thinking && !hidden.helpers && !hidden.memory) this else filterNot { row ->
+        hidden.thinking && row.tool?.str("kind") in setOf("reasoning", "message") || hidden.helpers && row.card?.str("kind") in setOf("plan", "subagents") ||
+            hidden.memory && row.card?.str("kind") == "memory-receipt"
+    }

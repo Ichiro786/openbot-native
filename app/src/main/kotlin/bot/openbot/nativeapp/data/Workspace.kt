@@ -391,7 +391,7 @@ class Workspace(
         record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit,
         rekeyed: (io.github.ichiro786.openbotnative.data.openbot.StoredSession) -> Unit = {}) {
         check(isOpenBot && saved.place.id == record.id)
-        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked, rekeyed, _streaming)
+        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked, rekeyed, _streaming, _thinking)
         mobile?.connect()
     }
 

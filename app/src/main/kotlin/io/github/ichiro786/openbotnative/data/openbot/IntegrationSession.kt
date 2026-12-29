@@ -24,6 +24,7 @@ internal class IntegrationSession(
     val sidebarRevision = MutableStateFlow(0L)
     val taskRevision = MutableStateFlow(0L)
     val noticeRevision = MutableStateFlow(0L)
+    val turns = TurnNotices()
     @Volatile private var active = true
     internal val mcpChecks = McpChecks()
     internal fun retire() { active = false; mcpChecks.clear() }
@@ -113,6 +114,13 @@ internal class IntegrationSession(
 
     internal suspend fun saveConnector(id: String, data: JsonObject) {
         screens?.save("connector:$id", data)
+    }
+
+    /** For the few calls that wait for a model to answer. */
+    internal suspend fun callFor(route: Route, body: JsonElement, timeoutMillis: Long): JsonElement {
+        if (offline) throw RpcFailure.Unsupported("offline")
+        checkActive()
+        return rpc.http(route, body, capabilities, timeoutMillis).also { checkActive() }
     }
 
     suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false, admin: Boolean = false): JsonElement {

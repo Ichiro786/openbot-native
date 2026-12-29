@@ -27,7 +27,11 @@ internal val capabilities = required + setOf("large-agent-lists-v1", "long-capab
     "plugin-catalog-v1", "connectors-v1", "github-accounts-v1", "whatsapp-connector-v1",
     "onepassword-connector-v1", "bitwarden-connector-v1", "agent-install-v1", "agent-update-v1",
     "ui-block-vault-v1", "ui-block-location-v1", "ui-block-health-v1",
-    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1", NOTIFICATION_RULES, MANY_ATTACHMENTS, "attachment-ranges-v1", "attachment-preview-v1")
+    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1", NOTIFICATION_RULES, MANY_ATTACHMENTS, "attachment-ranges-v1", "attachment-preview-v1",
+    "agent-turn-retry-v1", "prompt-suggestion-v1", "model-switch-error-v1", "agent-error-link-v1", "context-estimate-v1", "side-question-threads-v1",
+    "agent-threads-archive-v1", "agent-archived-threads-v1", "thread-models-v1", "agent-thread-unread-v1", "agent-thread-reads-events-v1", "agent-thread-naming-v1",
+    "channel-compact-availability-v1", "channel-threads-v1",
+    "channel-task-waits-v2", "channel-task-waits-v3", "channel-task-waits-v4", "channel-parallel-limit-v1", "channel-assignment-limit-v1", "channel-task-retry-v1")
 
 internal const val MANY_ATTACHMENTS = "message-attachments-v1"
 

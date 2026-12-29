@@ -45,6 +45,14 @@ internal fun parseConversationDelta(payload: JsonObject?): ConversationDelta? {
     )
 }
 
+/** The same event while an agent is still thinking. Kept apart from the answer. */
+internal fun parseThought(payload: JsonObject?): ConversationDelta? {
+    if (payload == null || payload.text("type") != "conversation-delta" || payload.text("itemType") !in setOf("reasoning", "reasoning_text")) return null
+    val agent = payload.text("botId") ?: payload.text("agentId") ?: return null
+    val delta = payload.text("delta")?.takeIf { it.isNotEmpty() } ?: return null
+    return ConversationDelta("AGENT:$agent", payload.text("turnId"), payload.text("messageId"), delta, null, payload.text("threadId"))
+}
+
 /** The callback queue and the peer have exactly the same lifetime. A new peer never drains old events. */
 internal class LiveConnection(
     private val record: StoredSession,
@@ -73,23 +81,25 @@ internal class LiveConnection(
         context: Context,
         progress: (String) -> Unit = {},
         onDelta: (ConversationDelta) -> Unit = {},
+        onThought: (ConversationDelta) -> Unit = {},
         onStreamReset: () -> Unit = {},
         publish: suspend (ServerState) -> Unit,
     ) =
         run({ OpenBotConnection(context, record.account, record.host.id, record.host.pem, record.identity, it) },
-            progress, onDelta, onStreamReset, publish)
+            progress, onDelta, onStreamReset, onThought, publish)
 
     suspend fun run(
         connect: (OpenBotConnection.Callback) -> OpenBotConnection,
         progress: (String) -> Unit,
         publish: suspend (ServerState) -> Unit,
-    ): Unit = run(connect, progress, {}, {}, publish)
+    ): Unit = run(connect, progress, {}, {}, {}, publish)
 
     suspend fun run(
         connect: (OpenBotConnection.Callback) -> OpenBotConnection,
         progress: (String) -> Unit,
         onDelta: (ConversationDelta) -> Unit,
         onStreamReset: () -> Unit,
+        onThought: (ConversationDelta) -> Unit = {},
         publish: suspend (ServerState) -> Unit,
     ): Unit = coroutineScope {
         // Bounded by size: the host may send its whole backlog at once after a stall.
@@ -168,8 +178,10 @@ internal class LiveConnection(
                 val event = (message as? Other)?.payload as? JsonObject
                 val change = event?.text("type")
                 if (frame is Reset) onStreamReset()
-                else parseConversationDelta(event)?.let(onDelta)
+                else parseConversationDelta(event)?.let(onDelta) ?: parseThought(event)?.let(onThought)
                 hub.session.value?.let { session ->
+                    if (message is RuntimeSnapshot) session.turns.runtime(message.snapshot)
+                    else if (event != null) session.turns.event(event)
                     when {
                         frame is Reset -> session.browserRequests.value = emptyList()
                         message is RuntimeSnapshot -> session.browserSnapshot(message.snapshot)

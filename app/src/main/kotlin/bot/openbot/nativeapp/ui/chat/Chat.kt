@@ -155,6 +155,16 @@ import bot.openbot.nativeapp.protocol.str
 import bot.openbot.nativeapp.protocol.long
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.DataUsage
+import androidx.compose.material.icons.rounded.HourglassEmpty
+import androidx.compose.material.icons.rounded.QuestionAnswer
+import bot.openbot.nativeapp.ui.common.MenuAction
+import io.github.ichiro786.openbotnative.data.openbot.AgentTask
+import io.github.ichiro786.openbotnative.data.openbot.ChannelThread
+import io.github.ichiro786.openbotnative.data.openbot.branchFrom
+import io.github.ichiro786.openbotnative.data.openbot.can
+import io.github.ichiro786.openbotnative.data.openbot.targetId
+import io.github.ichiro786.openbotnative.data.openbot.tasks
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -331,7 +341,8 @@ private fun Conversation(
     val clean = LocalOpenBot.current.hideTools
     val hideFooter = LocalOpenBot.current.hideMessageFooter
     // Clean mode drops the tool steps between messages; a running turn still shows its live bubble and thinking.
-    val entries = remember(messages, clean) { (messages?.let(ChatWarmup::timeline) ?: emptyList()).let { all -> if (clean) all.filterNot { it is Entry.Steps } else all }.asReversed() }
+    val hiddenWork = hiddenWork()
+    val entries = remember(messages, clean, hiddenWork) { (messages?.visible(hiddenWork)?.let(ChatWarmup::timeline) ?: emptyList()).let { all -> if (clean) all.filterNot { it is Entry.Steps } else all }.asReversed() }
     // Each turn's digest shows under the last reply of that turn.
     val digestAt = remember(messages) {
         val all = messages.orEmpty()
@@ -442,6 +453,21 @@ private fun Conversation(
     var viewing by remember { mutableStateOf<String?>(null) }
     var openDoc by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var tasksOpen by remember { mutableStateOf(false) }
+    var threadOpen by remember(threadId) { mutableStateOf<AgentTask?>(null) }
+    var channelThread by remember(threadId) { mutableStateOf<ChannelThread?>(null) }
+    /** One of the sheets that only an OpenBot server fills. */
+    var teamSheet by remember(threadId) { mutableStateOf<String?>(null) }
+    val asked by model.openTask.collectAsStateWithLifecycle()
+    LaunchedEffect(asked, peer, bot?.id) {
+        val (thread, target) = asked ?: return@LaunchedEffect
+        val session = peer?.takeIf { !it.offline } ?: return@LaunchedEffect
+        if (thread != threadId || bot == null) return@LaunchedEffect
+        model.openTask.value = null
+        try {
+            session.tasks(bot.id).find { targetId(ws.saved.place.id, it.thread) == target }?.let { threadOpen = it } ?: run { tasksOpen = true }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { tasksOpen = true }
+    }
     var modelOpen by remember { mutableStateOf(false) }
     var roomOpen by remember { mutableStateOf(false) }
     val memberBots = remember(state.bots, members) { members.mapNotNull { id -> state.bots.firstOrNull { it.id == id } } }
@@ -598,7 +624,11 @@ private fun Conversation(
                 }
                 if (bot != null && working) item(key = "thinking/$threadId", contentType = "thinking") {
                     val thought by remember(ws, threadId) { ws.thinking.map { it[threadId] }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember(ws, threadId) { ws.thinking.value[threadId] })
-                    thought?.takeIf { it.isNotBlank() }?.let { ThinkingBlock(it, Modifier.listMotion(this, still, slide)) }
+                    thought?.takeIf { it.isNotBlank() && !hiddenWork.thinking }?.let { ThinkingBlock(it, Modifier.listMotion(this, still, slide), bot.openbot.nativeapp.ui.theme.LocalCustom.current[bot.openbot.nativeapp.data.Option.Thinking] == "Show") }
+                }
+                val session = peer?.takeIf { bot != null && !it.offline }
+                if (session != null && bot != null) item(key = "notices/$threadId", contentType = "notices") {
+                    TurnNoticeCards(session, bot.id, working, pickModel = { modelOpen = true }) { text -> haptic(Haptic.CONFIRM); ws.send(bot.id, null, threadId, text) }
                 }
                 val latestReply = completed
                 // The bot that asked for help on its computer here, and the message its pill sits under.
@@ -773,6 +803,16 @@ private fun Conversation(
                     activeSpeakers = room?.speakers.orEmpty().distinct().mapNotNull { id -> memberBots.find { it.id == id } },
                     roomWorking = room != null && working && !hasLiveText,
                     listening = { composer.text.text.isNotBlank() },
+                    more = peer?.takeIf { !it.offline && (bot != null || roomId != null) }?.let { session ->
+                        if (bot != null) listOfNotNull(
+                            MenuAction("Context", Icons.Rounded.DataUsage, "chat.menu.context") { teamSheet = "context" }.takeIf { session.can("context-usage-v1") },
+                            MenuAction("Ask on the side", Icons.Rounded.QuestionAnswer, "chat.menu.side") { teamSheet = "side" }.takeIf { session.can("side-question-v1") },
+                        ) else listOfNotNull(
+                            MenuAction("Threads", Icons.Rounded.Forum, "chat.menu.threads") { teamSheet = "threads" }.takeIf { session.can("channel-threads-v1") },
+                            MenuAction("Work and waits", Icons.Rounded.HourglassEmpty, "chat.menu.work") { teamSheet = "work" },
+                            MenuAction("Context", Icons.Rounded.DataUsage, "chat.menu.context") { teamSheet = "context" }.takeIf { session.can("chat-history-v1") },
+                        )
+                    }.orEmpty(),
                 )
             }
             if (!ws.isOpenBot || !state.loaded) ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
@@ -861,6 +901,9 @@ private fun Conversation(
                         }
                         "/call" -> if (bot != null) openCall(threadId)
                         "/profile" -> if (bot != null) openProfile()
+                        "/threads" -> if (bot != null) tasksOpen = true else teamSheet = "threads"
+                        "/context" -> teamSheet = "context"
+                        "/side" -> if (bot != null) teamSheet = "side"
                     }
                 },
             )
@@ -891,6 +934,7 @@ private fun Conversation(
                 busy = working, pinnedId = pin, online = online).toMutableList()
             if (ws.isOpenBot) {
                 acts.removeAll(listOf(Act.Edit, Act.Regenerate, Act.Branch, Act.DeleteDown, Act.Report))
+                if (online && !local && bot != null && peer?.can("agent-thread-branches-v1") == true) acts.add(Act.Branch)
                 if (pins == null) acts.remove(Act.Pin)
                 if (online && !local && peer?.absent?.contains("message-delete-v1") == false) acts.add(Act.DeleteDown)
             }
@@ -908,7 +952,14 @@ private fun Conversation(
                     Act.Pin -> if (ws.isOpenBot && bot != null) ws.pinMessage(bot.id, message.id, true)
                         else ws.pin(bot?.id, roomId, threadId, message.id)
                     Act.Unpin -> unpin(message.id)
-                    Act.Branch -> {
+                    Act.Branch -> if (ws.isOpenBot) scope.launch {
+                        try {
+                            val session = checkNotNull(peer)
+                            val id = session.branchFrom(checkNotNull(bot).id, null, message.id)
+                            threadOpen = session.tasks(bot.id).find { it.id == id }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { snackbar.showSnackbar(integrationError(e)) }
+                    } else {
                         val target = bot?.id ?: message.from ?: composer.replyTo?.from
                         if (target != null) scope.launch {
                             val thread = ws.branch(target)
@@ -980,9 +1031,26 @@ private fun Conversation(
         if (computerOpen && bot != null) ComputerSheet(bot, cloudHome, onDismiss = { computerOpen = false }, watchBrowser = { openBrowser(threadId, null, false) }, watchDesktop = openDesktop)
         if (tasksOpen && bot != null) {
             if (ws.isOpenBot) androidx.compose.runtime.key(peer, bot.id) {
-                OpenBotTasks(peer, bot.id) { tasksOpen = false }
+                ThreadsSheet(peer, bot.id, bot.name, { tasksOpen = false }) { tasksOpen = false; threadOpen = it }
             } else TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
         }
+        val teamPeer = peer?.takeIf { !it.offline }
+        if (teamPeer != null) teamSheet?.let { sheet ->
+            GlassSheet({ teamSheet = null }, tag = "chat.$sheet") {
+                if (bot != null) when (sheet) {
+                    "context" -> ContextDetails(teamPeer, bot.id, busy = working)
+                    "side" -> SideQuestions(teamPeer, bot.id, bot.name)
+                } else if (roomId != null) when (sheet) {
+                    "threads" -> ChannelThreads(teamPeer, roomId, revision) { teamSheet = null; channelThread = it }
+                    "work" -> ChannelQueue(teamPeer, roomId, revision, memberBots.associate { it.id to it.name })
+                    "context" -> ChannelContext(teamPeer, roomId)
+                }
+            }
+        }
+        threadOpen?.let { task -> if (bot != null) androidx.compose.runtime.key(task.id) {
+            ThreadPage(ws, model.settings, model.viewModelScope, bot, task, { threadOpen = null }) { threadOpen = it }
+        } }
+        channelThread?.let { thread -> ChannelThreadPage(ws, model.settings, model.viewModelScope, thread, memberBots) { channelThread = null } }
         if (modelOpen && bot != null) ModelSheet(ws, bot, threadId, onDismiss = { modelOpen = false }, settings = model.settings, onManageProviders = openProviders)
         if (showPins) GlassSheet({ showPins = false }, tag = "chat.messagePins") { sheet ->
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
@@ -1029,7 +1097,7 @@ private fun Conversation(
 
 @Composable
 private fun SlashCommandPopup(composer: ComposerState, openBot: Boolean, onCommand: (String) -> Unit) {
-    val slashMatches = remember(composer.text.text, openBot) { SlashCommands.match(composer.text.text).filterNot { openBot && it.name == "/call" } }
+    val slashMatches = remember(composer.text.text, openBot) { SlashCommands.match(composer.text.text).filterNot { it.name == "/call" && openBot || it.name in setOf("/threads", "/context", "/side") && !openBot } }
     if (slashMatches.isEmpty()) return
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)

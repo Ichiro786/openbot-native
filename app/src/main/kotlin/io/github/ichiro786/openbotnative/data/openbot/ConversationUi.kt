@@ -4,16 +4,19 @@ import kotlinx.serialization.json.*
 
 internal const val TEAM_PROMPT = "openbot-prompt"
 private val promptId = Regex("[A-Za-z0-9_.:-]{1,128}")
+/** What an agent did on the way to its answer: thoughts, notes and tools, in order. The screen decides what of it to show. */
 internal fun JsonObject.toolSteps(owner: String, active: Boolean): List<JsonObject> {
     val trace = this["trace"] as? JsonObject ?: return emptyList()
     val steps = trace.objects("steps")
     if (steps.size > 500) return emptyList()
-    val toolIds = HashSet<String>()
+    val ids = HashSet<String>()
     return steps.mapNotNull { step ->
-        if (step.text("kind") != "tool") return@mapNotNull null
+        val kind = step.text("kind")?.takeIf { it in setOf("tool", "reasoning", "message") } ?: return@mapNotNull null
         val id = step.text("id")?.takeIf(promptId::matches) ?: return@mapNotNull null
+        val said = step.text("text")?.trim()?.take(500).orEmpty()
+        if (kind != "tool" && said.isEmpty()) return@mapNotNull null
         val at = step.text("startedAt").millis()
-        if (at == 0L || !toolIds.add(id)) return@mapNotNull null
+        if (at == 0L || !ids.add(id)) return@mapNotNull null
         val status = when {
             step["failed"] == JsonPrimitive(true) -> "failed"
             step.text("endedAt") != null -> "completed"
@@ -27,21 +30,82 @@ internal fun JsonObject.toolSteps(owner: String, active: Boolean): List<JsonObje
             put("at", at)
             put("turnId", text("turnId"))
             putJsonObject("tool") {
-                put("name", when {
-                    step.text("command") != null -> "Shell command"
-                    (step["recipientAgentIds"] as? JsonArray)?.isNotEmpty() == true -> "Agent handoff"
-                    else -> "Tool call"
-                })
+                if (kind != "tool") {
+                    put("kind", kind)
+                    put("name", if (kind == "reasoning") "Thought" else "Note")
+                    put("detail", said)
+                } else {
+                    put("name", when {
+                        step.text("command") != null -> "Shell command"
+                        (step["recipientAgentIds"] as? JsonArray)?.isNotEmpty() == true -> "Agent handoff"
+                        else -> step.text("toolName")?.toolLabel() ?: "Tool call"
+                    })
+                    listOfNotNull(step.text("command"), said.ifEmpty { null }, step.text("error")?.let { "Error: $it" })
+                        .joinToString("\n") { it.take(500) }.takeIf { it.isNotBlank() }?.let { put("detail", it) }
+                }
                 put("status", status)
                 val end = step.text("endedAt").millis()
                 if (end >= at) {
                     val duration = end - at
                     put("endedAt", end)
-                    put("elapsed", if (duration < 1000) "$duration ms" else "${duration / 1000}.${duration % 1000 / 100} s")
+                    if (kind == "tool") put("elapsed", if (duration < 1000) "$duration ms" else "${duration / 1000}.${duration % 1000 / 100} s")
                 }
                 if (status == "completed" || status == "failed") put("ok", status == "completed")
             }
         }
+    }
+}
+
+/** `mcp__github__create_issue` reads as "Create issue · github". */
+internal fun String.toolLabel(): String? {
+    val parts = removePrefix("mcp__").split("__")
+    val words = parts.last().replace(Regex("([a-z])([A-Z])"), "$1 $2").replace(Regex("[_-]+"), " ").trim().take(60)
+    if (words.isEmpty()) return null
+    val name = words.lowercase().replaceFirstChar { it.uppercase() }
+    return if (startsWith("mcp__") && parts.size > 1) "$name · ${parts.first().take(40)}" else name
+}
+
+/** A plan or a group of subagents, drawn as a card where the agent made it. */
+internal fun JsonObject.workCard(): JsonObject? {
+    if (text("author") !in setOf("agent", "assistant", "system")) return null
+    val plan = get("plan") as? JsonObject
+    val helpers = objects("subagents").take(24)
+    return when {
+        text("itemType") == "plan" && plan != null -> {
+            val steps = plan.objects("steps").take(100).mapNotNull { step ->
+                val text = step.text("text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                buildJsonObject {
+                    val state = step.text("status")
+                    put("text", (if (state == "inProgress") step.text("activeText")?.takeIf { it.isNotBlank() } else null) ?: text)
+                    put("status", if (state in setOf("inProgress", "completed")) state else "pending")
+                }
+            }
+            if (steps.isEmpty()) null else buildJsonObject {
+                put("kind", "plan")
+                put("title", "Plan · ${steps.count { it.text("status") == "completed" }} of ${steps.size}")
+                plan.text("explanation")?.takeIf { it.isNotBlank() }?.let { put("subtitle", it) }
+                put("steps", JsonArray(steps))
+            }
+        }
+        text("itemType") == "subagents" && helpers.isNotEmpty() -> buildJsonObject {
+            put("kind", "subagents")
+            val running = helpers.count { it.text("status") == "running" }
+            put("title", (if (helpers.size == 1) "1 subagent" else "${helpers.size} subagents") + if (running > 0) " · $running working" else "")
+            putJsonArray("items") {
+                helpers.forEach { helper ->
+                    addJsonObject {
+                        put("id", helper.text("id"))
+                        put("title", helper.text("title")?.takeIf { it.isNotBlank() } ?: "Subagent")
+                        put("type", helper.text("agentType"))
+                        put("status", helper.text("status"))
+                        put("prompt", helper.text("prompt")?.take(2_000))
+                        put("error", helper.text("error")?.take(500))
+                        putJsonArray("steps") { helper.objects("steps").takeLast(40).forEach { step -> step.text("text")?.takeIf { it.isNotBlank() }?.let { add(it.take(500)) } } }
+                    }
+                }
+            }
+        }
+        else -> null
     }
 }
 
@@ -291,6 +355,7 @@ internal fun JsonObject.memoryReceipt(): JsonObject? {
     val changes = this["memoryChanges"] as? JsonArray ?: return null
     if (changes.size !in 1..50) return null
     val counts = linkedMapOf("saved" to 0, "updated" to 0, "forgotten" to 0)
+    val told = mutableListOf<JsonObject>()
     for (item in changes) {
         val change = item as? JsonObject ?: return null
         if (change.text("memoryId")?.matches(identifier) != true ||
@@ -298,8 +363,13 @@ internal fun JsonObject.memoryReceipt(): JsonObject? {
         val action = change.text("action") ?: return null
         if (action == "notChanged") continue
         counts[action] = (counts[action] ?: return null) + 1
+        told += buildJsonObject {
+            put("action", action)
+            put("text", change.text("text"))
+            change.text("previousText")?.take(500)?.let { put("before", it) }
+        }
     }
     val detail = counts.filterValues { it > 0 }.entries.joinToString(" · ") { (name, count) -> "$count $name" }
     if (detail.isEmpty()) return null
-    return buildJsonObject { put("kind", "memory-receipt"); put("detail", detail) }
+    return buildJsonObject { put("kind", "memory-receipt"); put("detail", detail); put("changes", JsonArray(told)) }
 }

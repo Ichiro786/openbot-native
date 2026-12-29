@@ -59,11 +59,11 @@ class ConversationActionsTest {
     @Test fun tasksStayBoundToAgentAndRetriesKeepClientMessageId() = runTest {
         val task = """{"agentId":"a","id":"t","title":"Research","state":"idle"}"""
         val peer = session(task, """{"agentId":"a","tasks":[$task]}""",
-            """{"agentId":"a","messages":[{"author":"user","text":"Hello"}]}""",
+            """{"agentId":"a","messages":[{"id":"m1","author":"user","text":"Hello","createdAt":"2026-12-21T09:00:00Z"}]}""",
             """{"messageId":"m","deliveries":[]}""", "{}", "{}", "{}")
         assertEquals("t", peer.sendTask("a", null, "Research", "first"))
         assertEquals("Research", peer.tasks("a").single().title)
-        assertEquals("Hello", peer.taskMessages("a", "t").single().text)
+        assertEquals("Hello", peer.readThread("a", "t").messages.single().text)
         peer.sendTask("a", "t", "Continue", "second")
         assertEquals("second", calls.last().record("body").text("clientMessageId"))
         for (action in listOf("stop","close","reopen")) peer.changeTask("a","t",action)

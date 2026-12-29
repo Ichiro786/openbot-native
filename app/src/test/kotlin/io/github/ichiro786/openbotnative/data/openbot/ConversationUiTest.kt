@@ -25,19 +25,21 @@ class ConversationUiTest {
         assertFalse(checkNotNull(TeamPrompt.from(project(listOf(row)).single().card)).canAnswer)
     }
 
-    @Test fun toolStepsUseOnlyPublicMetadataAndFoldIntoTheTranscript() {
+    @Test fun thoughtsAndToolsFoldIntoTheTranscriptInOrder() {
         val log = listOf(
-            row("trace", "1", """"itemType":"commentary","text":"hidden thinking","turnId":"turn","trace":{"endedAt":null,"steps":[
-                {"id":"thought","kind":"reasoning","text":"hidden trace","startedAt":"2026-12-21T09:00:00Z","endedAt":null},
-                {"id":"tool-1","kind":"tool","command":"hidden arguments","startedAt":"2026-12-21T09:00:00Z","endedAt":null},
-                {"id":"tool-2","kind":"tool","error":"hidden result","failed":true,"startedAt":"2026-12-21T09:00:00Z","endedAt":"2026-12-21T09:00:01Z"}]}"""),
+            row("trace", "1", """"itemType":"commentary","text":"hidden narration","turnId":"turn","trace":{"endedAt":null,"steps":[
+                {"id":"thought","kind":"reasoning","text":"Checking the log","startedAt":"2026-12-21T09:00:00Z","endedAt":null},
+                {"id":"tool-1","kind":"tool","command":"ls -la","startedAt":"2026-12-21T09:00:00Z","endedAt":null},
+                {"id":"tool-2","kind":"tool","toolName":"mcp__github__create_issue","error":"not allowed","failed":true,"startedAt":"2026-12-21T09:00:00Z","endedAt":"2026-12-21T09:00:01Z"}]}"""),
             row("response", "2", """"itemType":"final_answer","text":"Public reply","turnId":"turn""""),
         )
         val messages = project(log, active = true)
-        assertEquals(listOf("activity", "activity", "text"), messages.map { it.kind })
-        assertEquals(listOf("running", "failed"), messages.mapNotNull { it.tool?.str("status") })
+        assertEquals(listOf("activity", "activity", "activity", "text"), messages.map { it.kind })
+        assertEquals(listOf("running", "running", "failed"), messages.mapNotNull { it.tool?.str("status") })
         assertNull(messages.first().tool?.str("elapsed"))
-        assertEquals("1.0 s", messages[1].tool?.str("elapsed"))
+        assertEquals(listOf("Checking the log", "ls -la", "Error: not allowed"), messages.mapNotNull { it.tool?.str("detail") })
+        assertEquals(listOf("Thought", "Shell command", "Create issue · github"), messages.mapNotNull { it.tool?.str("name") })
+        assertEquals("1.0 s", messages[2].tool?.str("elapsed"))
         assertTrue(timeline(messages).first() is Entry.Steps)
         assertFalse(messages.toString().contains("hidden"))
         assertEquals("stopped", project(log).first().tool?.str("status"))

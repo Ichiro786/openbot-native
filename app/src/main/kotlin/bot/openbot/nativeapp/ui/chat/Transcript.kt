@@ -98,6 +98,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.keyframes
@@ -499,11 +501,16 @@ fun ToolLine(message: Message) {
     val name = tool?.str("spoken") ?: tool?.str("summary") ?: tool?.str("name") ?: "Used a tool"
     val failed = tool?.bool("ok") == false
     val routine = name.contains("routine", ignoreCase = true) || tool?.str("kind") == "routine"
+    val detail = tool?.str("detail")
+    val thought = tool?.str("kind") in setOf("reasoning", "message")
+    var open by rememberSaveable(message.id) { mutableStateOf(false) }
+    Column {
     Row(Modifier.padding(horizontal = 20.dp, vertical = if (routine) 6.dp else 2.dp)
+        .then(if (detail != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = if (open) "Hide details" else "Show details") { open = !open } else Modifier)
         .then(if (routine) Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 10.dp) else Modifier)
         .testTag(if (routine) "routine.card" else "tool"), verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (failed) Icons.Rounded.ErrorOutline else Icons.Rounded.Build, null, Modifier.size(14.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(if (failed) Icons.Rounded.ErrorOutline else if (tool?.str("kind") == "reasoning") Icons.Rounded.Psychology else if (thought) Icons.Rounded.Notes else Icons.Rounded.Build, null, Modifier.size(14.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         val status = when (tool?.str("status")) {
             "running" -> "Running"
@@ -514,9 +521,15 @@ fun ToolLine(message: Message) {
         }
         val reason = listOf("stopReason", "stoppedReason", "finishReason", "reason").firstNotNullOfOrNull { tool?.str(it) }
             ?: listOf("stopReason", "stoppedReason", "finishReason").firstNotNullOfOrNull { message.raw.str(it) }
-        Text(listOfNotNull(name, status, tool?.str("elapsed"), reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
+        if (thought && detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+        else Text(listOfNotNull(name, status, tool?.str("elapsed"), reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }    if (open && !thought && detail != null) androidx.compose.foundation.text.selection.SelectionContainer {
+        Text(detail, Modifier.padding(start = 42.dp, end = 20.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), maxLines = 20, overflow = TextOverflow.Ellipsis)
+    }
     }
 }
 
@@ -564,13 +577,11 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
             return bot.openbot.nativeapp.ui.settings.ChatConnectionCard(workspace, card, openPlugin)
         }
         if (card.str("kind") == "memory-receipt") {
-            Text("Memory · ${card.str("detail").orEmpty()}",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp).testTag("memory.receipt"),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            MemoryReceipt(card)
             return
         }
+        if (card.str("kind") == "plan") return PlanCard(card)
+        if (card.str("kind") == "subagents") return SubagentsCard(card)
         if (card.str("kind") == "a2ui") {
             val root = card["surface"] as? JsonObject
             if (root != null) A2uiCard(root)

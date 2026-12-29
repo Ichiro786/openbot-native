@@ -1035,6 +1035,9 @@ fun Composer(
     rooms: List<Room> = emptyList(),
     referencesOffered: Boolean = true,
     referencesFiles: Boolean = true,
+    /** Set where the message goes somewhere other than the chat itself, such as one of its threads. */
+    deliver: ((text: String, attachments: List<bot.openbot.nativeapp.protocol.Attachment>, reply: String?) -> Unit)? = null,
+    stop: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val snackbar = LocalSnackbar.current
@@ -1162,6 +1165,11 @@ fun Composer(
             val attachments = if (workspace.isOpenBot) state.uploads.mapNotNull { upload ->
                 upload.path?.let { bot.openbot.nativeapp.protocol.Attachment("openbot", it, upload.mime, upload.name, upload.size) }
             } else emptyList()
+            if (deliver != null) {
+                deliver(outgoing, attachments, state.replyTo?.id)
+                sent()
+                return
+            }
             val activeRefs = state.activeRefs(outgoing)
             workspace.send(
                 botId, roomId, threadId, outgoing, state.replyTo?.id,
@@ -1241,7 +1249,7 @@ fun Composer(
             },
             onSend = { sendNow(null) },
             onSendAs = if (!workspace.isOpenBot && botId != null && roomId == null) ({ followUp -> sendNow(followUp) }) else null,
-            onStop = { workspace.interrupt(botId, roomId, threadId) },
+            onStop = { stop?.invoke() ?: workspace.interrupt(botId, roomId, threadId) },
             onPhotos = {
                 val launched = runCatching {
                     photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -1430,7 +1438,7 @@ private fun QueuedStrip(workspace: Workspace, botId: String, threadId: String, w
     val haptic = rememberHaptic()
     AnimatedVisibility(queue.isNotEmpty(), enter = fadeIn(motion.effects()) + expandVertically(motion.size), exit = fadeOut(motion.effectsFast()) + shrinkVertically(motion.sizeFast)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).testTag("composer.queue"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            queue.forEach { item ->
+            queue.forEachIndexed { index, item ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(scheme.surfaceContainerHigh)
                         .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -1441,6 +1449,7 @@ private fun QueuedStrip(workspace: Workspace, botId: String, threadId: String, w
                         Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (working && (!workspace.isOpenBot || item.expectedTurn != null)) TextButton(onClick = { haptic(Haptic.CONFIRM); workspace.steerQueued(botId, threadId, item.queueId) }, modifier = Modifier.testTag("queue.steer")) { Text("Steer now") }
+                    if (workspace.isOpenBot) QueueMenu(workspace, botId, queue, index)
                     IconButton(onClick = { haptic(Haptic.TAP); workspace.cancelQueued(botId, threadId, item.queueId) }, modifier = Modifier.testTag("queue.cancel")) {
                         Icon(Icons.Rounded.Close, "Take back", tint = scheme.onSurfaceVariant)
                     }

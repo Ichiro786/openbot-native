@@ -50,7 +50,7 @@ internal fun TextDialog(title: String, value: String, label: String, limit: Int,
     multi: Boolean = false, blank: Boolean = false, note: String? = null, save: (String) -> Unit) {
     var text by remember { mutableStateOf(value) }
     val valid = text.trim().length <= limit && (blank || text.isNotBlank())
-    GlassDialog(title, dismiss, DialogAction(confirm, enabled = valid) { dismiss(); save(text.trim()) }, DialogAction("Cancel", onClick = dismiss),
+    GlassDialog(title, dismiss, DialogAction(confirm, enabled = valid) { save(text.trim()); dismiss() }, DialogAction("Cancel", onClick = dismiss),
         scrollBody = true) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }

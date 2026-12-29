@@ -93,7 +93,7 @@ internal fun JsonObject.connectionCard(): JsonObject? {
     }
 }
 
-private fun LogState.messages(chat: ChatKey, active: String?, pending: List<JsonObject>,
+internal fun LogState.messages(chat: ChatKey, active: String?, pending: List<JsonObject>,
     live: MutableMap<String, JsonObject>?): List<JsonObject> {
     val ordered = rows.values.sortedBy { it.order }
     val traces = ordered.mapNotNull { row ->
@@ -112,12 +112,12 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
             if (outer.text("id") != row.key) continue
             if (chat.kind == TargetKind.AGENT) {
                 val turn = outer.text("turnId")
-                val connection = outer.connectionCard() ?: outer.memoryReceipt()
+                if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
+                val connection = outer.connectionCard() ?: outer.memoryReceipt() ?: outer.workCard()
                 if (connection != null) {
                     add(promptRow(row.key, turn, outer.text("createdAt").millis(), connection))
                     continue
                 }
-                if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
                 val prompt = (outer["questionPrompt"] as? JsonObject)
                     ?.takeIf { outer.text("author") in setOf("agent", "assistant", "system") }
                 val block = outer["uiBlock"] as? JsonObject
@@ -386,4 +386,5 @@ internal fun ServerState.home(canApprove: Boolean = false, live: MutableMap<Stri
 internal fun queuedDeliveries(messages: List<bot.openbot.nativeapp.protocol.Message>, turn: String?) =
     messages.filter { it.isUser && it.raw["queuedDelivery"] != null }
         .sortedBy { (it.raw["queuePosition"] as? JsonPrimitive)?.intOrNull ?: Int.MAX_VALUE }
-        .map { bot.openbot.nativeapp.protocol.QueuedItem(it.raw.string("queuedDelivery"), it.text, null, turn) }
+        .map { bot.openbot.nativeapp.protocol.QueuedItem(it.raw.string("queuedDelivery"), it.text, null, turn,
+            it.attachments.map { file -> file.path }) }

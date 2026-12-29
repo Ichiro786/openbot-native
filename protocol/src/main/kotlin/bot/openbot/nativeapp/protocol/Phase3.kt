@@ -588,6 +588,9 @@ object SlashCommands {
         SlashCommand("/copy", "Copy the conversation as Markdown"),
         SlashCommand("/call", "Start a live voice call with this bot"),
         SlashCommand("/profile", "Open this bot's profile and settings"),
+        SlashCommand("/threads", "Open the threads beside this chat"),
+        SlashCommand("/context", "See how full the context is, compact or clear it"),
+        SlashCommand("/side", "Ask something without adding it to the chat"),
     )
 
     fun match(input: String): List<SlashCommand> {

@@ -174,11 +174,12 @@ class Rc22Test {
         }
     }
 
-    @Test fun memoryReceiptIsSystemOnlyAndNeverCopiesMemoryText() {
+    @Test fun memoryReceiptIsSystemOnlyAndListsWhatChanged() {
         val row = fixture.record("memory")
         val receipt = checkNotNull(row.memoryReceipt())
         assertEquals("1 saved · 1 updated", receipt.text("detail"))
-        assertEquals(setOf("kind", "detail"), receipt.keys)
+        assertEquals(setOf("kind", "detail", "changes"), receipt.keys)
+        assertEquals(listOf("saved", "updated"), receipt.rows("changes").map { it.text("action") })
         assertNull(JsonObject(row + ("author" to JsonPrimitive("assistant"))).memoryReceipt())
         assertNull(JsonObject(row + ("status" to JsonPrimitive("streaming"))).memoryReceipt())
         assertNull(JsonObject(row - "memoryChanges").memoryReceipt())

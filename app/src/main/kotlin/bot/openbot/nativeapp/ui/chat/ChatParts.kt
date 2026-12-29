@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -287,6 +288,7 @@ fun ChatBar(
     activeSpeakers: List<Bot> = emptyList(),
     roomWorking: Boolean = false,
     openBot: Boolean = false,
+    more: List<MenuAction> = emptyList(),
 ) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -318,7 +320,7 @@ fun ChatBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (openBot) "Tasks" else bot.task?.title?.takeIf { it.isNotBlank() } ?: "New conversation", style = MaterialTheme.typography.bodyMedium,
+                    if (openBot) "Threads" else bot.task?.title?.takeIf { it.isNotBlank() } ?: "New conversation", style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
@@ -354,6 +356,10 @@ fun ChatBar(
             }
             if (live) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(8.dp).background(Color(0xFF34C759), CircleShape))
         }
+        if (bot == null && more.isNotEmpty()) Box {
+            androidx.compose.material3.FilledTonalIconButton(onClick = { menu = true }, modifier = Modifier.testTag("chat.more")) { Icon(Icons.Rounded.MoreVert, "Channel options") }
+            GlassDropdown(menu, { menu = false }, tag = "chat.menu") { more + MenuAction("Channel settings", Icons.Rounded.Settings, "chat.menu.room") { openProfile() } }
+        }
         if (bot != null) Box {
             if (openBot) androidx.compose.material3.FilledTonalIconButton(
                 onClick = { menu = true }, modifier = Modifier.testTag("chat.more")
@@ -362,11 +368,11 @@ fun ChatBar(
             GlassDropdown(menu, { menu = false }, tag = "chat.menu") {
                 listOfNotNull(
                     if (openBot) null else MenuAction("New conversation", Icons.Rounded.Add, "chat.new") { newTask() },
-                    MenuAction(if (openBot) "Tasks" else "Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
+                    MenuAction(if (openBot) "Threads" else "Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
                     MenuAction("Bot profile", Icons.Rounded.Person, "chat.menu.profile") { openProfile() },
                     openComputer?.let { MenuAction(if (openBot) "Browser" else "Watch its computer", Icons.Rounded.Monitor, "chat.menu.computer") { it() } },
                     shareChat?.let { MenuAction("Share this conversation", Icons.Rounded.Share, "chat.menu.share") { it() } },
-                )
+                ) + more
             }
         }
     }

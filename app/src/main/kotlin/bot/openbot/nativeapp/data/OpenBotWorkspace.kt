@@ -33,12 +33,14 @@ internal class OpenBotWorkspace(
     private val revoked: () -> Unit,
     private val rekeyed: (StoredSession) -> Unit = {},
     private val streaming: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap()),
+    private val thinking: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap()),
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val live = LiveConnection(record, hub = hub)
     private val replies = TeamReplies()
     private val stops = TurnStops()
     private var publishStream: Job? = null
+    private var thoughtOf: String? = null
     private val pending = mutableMapOf<String, Pair<Outgoing, Message>>()
     /** Accepted by the host but not in its log yet. Dropping these at once made the bubble vanish and the chat jump. */
     private val delivered = mutableMapOf<String, Delivered>()
@@ -232,7 +234,17 @@ internal class OpenBotWorkspace(
                             }
                         }
                     },
+                    onThought = { thought: ConversationDelta ->
+                        if (active?.thread == thought.threadId) {
+                            val before = thinking.value[thought.threadId].orEmpty()
+                            // Each thought has its own message. A new one starts a new paragraph.
+                            val gap = if (before.isEmpty() || thoughtOf == thought.messageId) "" else "\n\n"
+                            thinking.value = mapOf(thought.threadId to (before + gap + thought.delta).takeLast(8_000))
+                        }
+                        thoughtOf = thought.messageId
+                    },
                     onStreamReset = {
+                        thinking.value = emptyMap()
                         publishStream?.cancel()
                         replies.reset()
                         stops.reset()
@@ -299,6 +311,7 @@ internal class OpenBotWorkspace(
                         }
                         stops.reconcile(snapshot)
                         replies.reconcile(snapshot, workspace.working, partial)
+                        thinking.value.keys.filterNot { it in workspace.working }.let { ended -> if (ended.isNotEmpty()) thinking.value -= ended.toSet() }
                         val nextLive = replies.snapshot(stops)
                         if (streaming.value != nextLive) streaming.value = nextLive
                     }
