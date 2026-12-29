@@ -333,7 +333,7 @@ fun VoiceCallSettingsScreen(model: AppModel, onBack: () -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val http = remember { OkHttpClient.Builder().followRedirects(false).build() }
+    val http = remember { OkHttpClient.Builder().addInterceptor(bot.openbot.nativeapp.protocol.LocalCleartext).followRedirects(false).build() }
     fun check() {
         checking = true; problem = null
         scope.launch {

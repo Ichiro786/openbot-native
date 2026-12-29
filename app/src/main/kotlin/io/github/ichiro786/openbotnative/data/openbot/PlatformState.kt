@@ -22,7 +22,8 @@ internal fun route(scope: String?, active: String?, thread: String) = thread.tak
 }
 
 internal data class Tile(val thread: String, val name: String, val time: Long)
-internal data class Projection(val lists: Map<Panel,List<Tile>>, val turns: Map<String, Turn>) {
+internal data class Projection(val lists: Map<Panel,List<Tile>>, val turns: Map<String, Turn>,
+    val unread: List<UnreadRow> = emptyList()) {
     fun rows(panel: Panel) = lists[panel].orEmpty()
 }
 
@@ -46,7 +47,10 @@ internal fun project(home: Home, approvals: Set<String>, pins: List<String>, rou
         Panel.FAVORITES to pins.distinct().mapNotNull { byThread["AGENT:$it"] },
         Panel.RECENT to all,
         Panel.ROUTINES to routines.filter { row -> all.any { it.thread == row.thread } }.sortedBy { it.time }
-    ), turns)
+    ), turns, (home.bots + home.rooms).filter { it["unread"] == JsonPrimitive(true) && it["hidden"] != JsonPrimitive(true) }.map {
+        UnreadRow(it.text("threadId").orEmpty(), it.text("name").orEmpty().take(100),
+            it["createdAt"]?.jsonPrimitive?.longOrNull ?: 0, it.text("preview")?.take(500)?.ifBlank { null })
+    })
 }
 
 internal fun ServerState.projection(home: Home, routines: List<Tile>): Projection {

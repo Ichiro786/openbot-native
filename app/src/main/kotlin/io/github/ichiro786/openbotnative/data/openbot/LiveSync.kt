@@ -27,7 +27,7 @@ internal val capabilities = required + setOf("large-agent-lists-v1", "long-capab
     "plugin-catalog-v1", "connectors-v1", "github-accounts-v1", "whatsapp-connector-v1",
     "onepassword-connector-v1", "bitwarden-connector-v1", "agent-install-v1", "agent-update-v1",
     "ui-block-vault-v1", "ui-block-location-v1", "ui-block-health-v1",
-    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1")
+    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1", NOTIFICATION_RULES)
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 internal class Gap : IOException("Event sequence gap")
@@ -170,6 +170,17 @@ internal class LiveSync(private val key: ServerKey) {
 }
 
 internal val channelCommand = Route("POST", "/v1/channels/commands")
+
+internal suspend fun OpenBotRpc.stopTurn(chat: ChatKey, turn: String) {
+    if (chat.kind == TargetKind.AGENT) http(Routes.stop(chat.id), buildJsonObject { put("turnId", turn) }, capabilities)
+    else http(channelCommand, buildJsonObject {
+        put("type", "stop")
+        put("channelId", chat.id)
+        put("taskId", turn)
+        put("operationId", UUID.randomUUID().toString())
+        put("recipientAgentId", JsonNull)
+    }, capabilities)
+}
 
 /** A busy host can take a while to accept a message. The link is checked separately, so waiting costs nothing. */
 private const val SEND_WAIT = 120_000L

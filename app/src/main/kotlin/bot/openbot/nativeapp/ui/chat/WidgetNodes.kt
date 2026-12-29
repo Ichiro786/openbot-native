@@ -262,7 +262,7 @@ private fun compact(v: Float): String = when {
     else -> "%.1f".format(v)
 }
 
-private val imageHttp by lazy { OkHttpClient() }
+private val imageHttp by lazy { OkHttpClient.Builder().addInterceptor(bot.openbot.nativeapp.protocol.LocalCleartext).build() }
 
 /**
  * An https image the widget names, downsampled to the bubble's width and kept in the transcript's image cache; a

@@ -654,17 +654,7 @@ internal class OpenBotWorkspace(
         platform.refreshTurn(thread)
         scope.launch {
             try {
-                if (bot != null) {
-                    peer.http(Routes.stop(bot), buildJsonObject { put("turnId", id) }, capabilities)
-                } else {
-                    peer.http(channelCommand, buildJsonObject {
-                        put("type", "stop")
-                        put("channelId", room)
-                        put("taskId", id)
-                        put("operationId", UUID.randomUUID().toString())
-                        put("recipientAgentId", JsonNull)
-                    }, capabilities)
-                }
+                peer.stopTurn(ChatKey(if (bot != null) TargetKind.AGENT else TargetKind.CHANNEL, thread.substringAfter(':')), id)
                 if (live.rpc === peer && stops.hides(thread, id)) replies.stop(thread, id)
             } catch (e: CancellationException) {
                 throw e

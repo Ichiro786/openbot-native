@@ -49,7 +49,7 @@ internal fun parseConversationDelta(payload: JsonObject?): ConversationDelta? {
 internal class LiveConnection(
     private val record: StoredSession,
     private val decoder: CoroutineDispatcher = Dispatchers.Default,
-    private val hub: IntegrationHub = IntegrationHub(),
+    val hub: IntegrationHub = IntegrationHub(),
 ) {
     val sync = LiveSync(ServerKey(record.account.user.id, record.host.id))
     val sends = Sends()

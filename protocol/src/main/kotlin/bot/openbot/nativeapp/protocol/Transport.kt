@@ -89,6 +89,33 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation 
     })
 }
 
+/**
+ * Plain http only reaches this phone's own network. Android's own rule can't tell a local address from a public one, so
+ * the app checks it for every request it makes.
+ */
+object LocalCleartext : okhttp3.Interceptor {
+    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
+        val url = chain.request().url
+        if (!url.isHttps && !isLocal(url.host)) throw java.io.IOException("Unencrypted connections are only allowed on your own network")
+        return chain.proceed(chain.request())
+    }
+
+    /** Loopback, private and link-local ranges, a tailnet, and names that only resolve locally. A public name is never looked up here. */
+    fun isLocal(host: String): Boolean {
+        val name = host.trim('[', ']').trimEnd('.').lowercase()
+        if (name == "localhost" || name.endsWith(".localhost") || name.endsWith(".local") || name.endsWith(".lan") ||
+            name.endsWith(".home.arpa") || name.endsWith(".internal") || name.endsWith(".ts.net") || '.' !in name && ':' !in name) return true
+        if (':' in name) {
+            val first = name.substringBefore(':').ifEmpty { "0" }.toIntOrNull(16) ?: return false
+            return name == "::1" || first and 0xfe00 == 0xfc00 || first and 0xffc0 == 0xfe80
+        }
+        val parts = name.split('.').map { it.toIntOrNull()?.takeIf { part -> part in 0..255 } ?: return false }
+        if (parts.size != 4) return false
+        val (a, b) = parts
+        return a == 10 || a == 127 || a == 192 && b == 168 || a == 172 && b in 16..31 || a == 169 && b == 254 || a == 100 && b in 64..127
+    }
+}
+
 object Http {
     val base: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -97,6 +124,7 @@ object Http {
             .followRedirects(false)
             .followSslRedirects(false)
             .retryOnConnectionFailure(true)
+            .addInterceptor(LocalCleartext)
             .build()
     }
 

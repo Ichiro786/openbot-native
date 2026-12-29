@@ -15,5 +15,8 @@
     <string name="platform_unavailable">غير متاح</string>
     <string name="platform_notifications">الإشعارات</string>
     <string name="platform_open">فتح</string>
+    <string name="platform_stop">إيقاف</string>
+    <string name="platform_reply">رد</string>
+    <string name="platform_connected">متصل لتلقي التنبيهات</string>
     <string name="platform_close">إغلاق</string>
 </resources>

@@ -15,5 +15,8 @@
     <string name="platform_unavailable">Niet beschikbaar</string>
     <string name="platform_notifications">Meldingen</string>
     <string name="platform_open">Openen</string>
+    <string name="platform_stop">Stoppen</string>
+    <string name="platform_reply">Antwoorden</string>
+    <string name="platform_connected">Verbonden voor meldingen</string>
     <string name="platform_close">Sluiten</string>
 </resources>

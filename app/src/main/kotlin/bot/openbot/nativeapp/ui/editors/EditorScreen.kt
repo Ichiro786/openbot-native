@@ -114,6 +114,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "agent-permissions" -> "Tools & permissions"
             "instructions" -> "Instructions"
             "editors" -> "Editors"
+            "notifications" -> "Notifications"
             "calendar" -> "Calendar"
             "library" -> "Library"
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
@@ -121,6 +122,8 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
         GlassTopBar(title, back, subtitle = workspace?.saved?.shown)
         if (original == null || original !== workspace || !original.isOpenBot) {
             Empty("Workspace changed","Reopen this editor from the active OpenBot workspace.")
+        } else if (page == "notifications") {
+            NotificationSettings(original, peer)
         } else if (peer == null && page != "new-agent") {
             Empty("Reconnecting…","This page will open when the server connects.",action = {
                 FilledTonalButton(onClick = { original.retry() }) { Text("Reconnect now") }

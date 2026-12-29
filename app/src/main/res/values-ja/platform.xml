@@ -15,5 +15,8 @@
     <string name="platform_unavailable">利用できません</string>
     <string name="platform_notifications">通知</string>
     <string name="platform_open">開く</string>
+    <string name="platform_stop">停止</string>
+    <string name="platform_reply">返信</string>
+    <string name="platform_connected">通知のために接続中</string>
     <string name="platform_close">閉じる</string>
 </resources>

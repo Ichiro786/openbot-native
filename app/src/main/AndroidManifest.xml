@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Alerts without Firebase, only while the person has them turned on. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Phone apps: asked for only when the person turns an app on in Settings > Connectors > Phone apps. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
@@ -124,6 +127,14 @@
             </intent-filter>
         </activity>
         <service android:name=".data.CallService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="true" />
+        <service android:name=".platform.StayConnected" android:exported="false" android:foregroundServiceType="remoteMessaging" />
+        <receiver android:name=".platform.NoticeAction" android:exported="false" />
+        <receiver android:name=".platform.BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".platform.OpenBotMessagingService"
             android:exported="false">

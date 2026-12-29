@@ -261,16 +261,16 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
     val changes by DevicePush.revision.collectAsStateWithLifecycle()
     val server = workspace?.saved?.place?.id.orEmpty()
     val push = remember(server, changes) { DevicePush.enabled(context, server) }
-    val preview = remember(server, changes) { DevicePush.preview(context, server) }
     var backHome by remember { mutableStateOf(context.widgets().getBoolean("backHome", false)) }
+    val update by Updater.state.collectAsStateWithLifecycle()
     val rows = buildList {
         if (workspace?.isOpenBot == true) {
             add(Entry("Notifications", "Server notifications", when {
                 !push -> "Off"
-                !DevicePush.configured -> "Live only · Firebase missing from build"
+                bot.openbot.nativeapp.platform.StayConnected.enabled(context) -> "On, also while the app is closed"
+                !DevicePush.configured -> "On while OpenBot is running"
                 else -> pushState[server] ?: "Waiting for push support"
-            }, Icons.Rounded.Notifications, "teamPush"))
-            add(Entry("Notifications", "Notification previews", if (DevicePush.privacyLock) "Hidden by app lock" else if (preview) "When unlocked" else "Hidden", Icons.Rounded.Notifications, "teamPreview"))
+            }, Icons.Rounded.Notifications, Routes.editors("notifications"), "push alerts mute sound preview quiet levels", tag = "settings.notices"))
             add(Entry("Appearance", "Back button", if (backHome) "Return to Agents" else "Open sidebar / previous screen", Icons.Rounded.Tune, "backHome"))
             if (Build.VERSION.SDK_INT >= 29 && context.getSystemService(android.app.role.RoleManager::class.java)
                     .isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT))
@@ -303,7 +303,8 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
             add(Entry("About", "Updates & what's new", "Workspace updates and release notes", Icons.Rounded.SystemUpdate, Routes.UPDATES))
             add(Entry("About", "Send feedback", "Report an issue or share ideas", Icons.Rounded.Feedback, Routes.FEEDBACK))
         }
-        add(Entry("About", "About", "Version ${BuildConfig.VERSION_NAME} · licences", Icons.Rounded.Info, Routes.ABOUT, if (BuildConfig.BUILD_TYPE == "play") "version" else "app updates"))
+        add(Entry("About", "About", (update as? UpdateState.Available)?.let { "Version ${it.release.version} is available" }
+            ?: "Version ${BuildConfig.VERSION_NAME} · licences", Icons.Rounded.Info, Routes.ABOUT, if (BuildConfig.BUILD_TYPE == "play") "version" else "app updates"))
     }
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding().testTag("settings")) {
         GlassTopBar("Settings", onBack)
@@ -370,8 +371,6 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
                         SettingRow(row.title, row.detail, row.icon, badge = badge,
                             modifier = row.tag?.let { modifier.testTag(it) } ?: modifier, onClick = {
                             when (row.route) {
-                                "teamPush" -> DevicePush.toggle(context, server, "push", !push)
-                                "teamPreview" -> if (!DevicePush.privacyLock) DevicePush.toggle(context, server, "preview", !preview)
                                 "backHome" -> {
                                     backHome = !backHome
                                     context.widgets().edit().putBoolean("backHome", backHome).apply()
@@ -720,7 +719,10 @@ const val REQUIRED_NOTICE = "Required Notice: Copyright 2026 dusk bot. Commercia
 private fun UpdateRows() {
     val context = LocalContext.current
     val state by Updater.state.collectAsStateWithLifecycle()
+    var daily by remember { mutableStateOf(Updater.daily(context)) }
     SectionLabel("Phone app updates")
+    SettingRow("Look for updates once a day", "Asks GitHub for this app’s newest release", onClick = { daily = !daily; Updater.setDaily(context, daily) },
+        trailing = { Switch(daily, { daily = it; Updater.setDaily(context, it) }, Modifier.testTag("update.daily")) })
     when (val s = state) {
         UpdateState.Idle -> SettingRow("Check for updates", "From GitHub releases", Icons.Rounded.SystemUpdate, onClick = Updater::check, modifier = Modifier.testTag("update.check"))
         UpdateState.Checking -> SettingRow("Checking for updates…", "From GitHub releases", Icons.Rounded.SystemUpdate) {

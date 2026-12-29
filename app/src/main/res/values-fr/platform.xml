@@ -15,5 +15,8 @@
     <string name="platform_unavailable">Indisponible</string>
     <string name="platform_notifications">Notifications</string>
     <string name="platform_open">Ouvrir</string>
+    <string name="platform_stop">Arrêter</string>
+    <string name="platform_reply">Répondre</string>
+    <string name="platform_connected">Connecté pour les alertes</string>
     <string name="platform_close">Fermer</string>
 </resources>

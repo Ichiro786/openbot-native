@@ -25,6 +25,20 @@ jobs:
         if: github.event_name == 'pull_request'
         run: ./gradlew :app:assembleRelease -PopenbotNativeReleaseAbi=arm64-v8a
 
+      # The debug app has its own ID and the public debug key, so it installs beside the real one and never touches its data.
+      - name: Build a test app to install
+        if: github.event_name == 'pull_request'
+        run: |
+          ./gradlew :app:assembleDebug
+          mkdir -p dist && cp app/build/outputs/apk/debug/app-debug.apk "dist/OpenBotNative-pr${{ github.event.number }}-debug.apk"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: OpenBotNative-test-app
+          path: dist/*-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Configure release push
         if: github.event_name == 'workflow_dispatch'
         env:

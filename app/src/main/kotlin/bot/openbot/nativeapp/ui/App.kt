@@ -403,6 +403,7 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
                         model.unavailableLink()
                         return@collectLatest
                     }
+                    incoming.task?.let { model.openTask.value = thread to it }
                     openThread(thread)
                 }
                 model.opened()
@@ -845,7 +846,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         screen(Routes.CHAT_APPS) { nav, entry ->
             bot.openbot.nativeapp.ui.settings.ChatAppsScreen(model, entry.arguments?.getString("botId").orEmpty(), onBack = { nav.popBackStack() })
         }
-        screen(Routes.ABOUT) { nav, _ -> AboutScreen(allowUpdates = !model.openBotActive, onBack = { nav.popBackStack() }) }
+        screen(Routes.ABOUT) { nav, _ -> AboutScreen(allowUpdates = true, onBack = { nav.popBackStack() }) }
         screen(Routes.ACCOUNT) { nav, _ -> AccountScreen(model, onBack = { nav.popBackStack() }) }
         screen(
             Routes.BROWSER,

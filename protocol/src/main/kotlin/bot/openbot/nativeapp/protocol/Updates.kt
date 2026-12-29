@@ -30,10 +30,10 @@ data class AppRelease(
  * and an architecture-specific APK is chosen only when the device supports that ABI.
  */
 object Releases {
-    const val REPO = "" // No distribution repository configured for the spike.
+    const val REPO = "Ichiro786/openbot-native"
     const val API = "https://api.github.com/repos/$REPO/releases?per_page=10"
 
-    private val ApkName = Regex("""^(?:OpenBotNative|openbot-native)-(\d+(?:\.\d+)*)-([a-z]+)(?:-(arm64-v8a|armeabi-v7a))?\.apk$""")
+    private val ApkName = Regex("""^(?:OpenBotNative|openbot-native)-(\d+(?:\.\d+)*(?:-rc\d+)?)-([a-z]+)(?:-(arm64-v8a|armeabi-v7a))?\.apk$""")
 
     /** The newest published (not draft) release with an APK of [buildType] for one of [abis] (most preferred first). */
     fun newest(releases: JsonArray, buildType: String, abis: List<String> = listOf("arm64-v8a", "armeabi-v7a")): AppRelease? = releases.mapNotNull { item ->
@@ -63,17 +63,20 @@ object Releases {
         )
     }.maxWithOrNull { a, b -> compare(a.version, b.version) }
 
-    /** Compares dotted versions numerically ("0.10.0" > "0.9.2"); a suffix such as "-debug" is ignored. */
+    /** Compares dotted versions numerically ("0.10.0" > "0.9.2"). A release candidate comes before its release, and a build type such as "-debug" is ignored. */
     fun compare(a: String, b: String): Int {
         fun parts(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        fun candidate(v: String) = Candidate.find(v)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
         val x = parts(a)
         val y = parts(b)
         for (i in 0 until maxOf(x.size, y.size)) {
             val d = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 })
             if (d != 0) return d
         }
-        return 0
+        return candidate(a).compareTo(candidate(b))
     }
+
+    private val Candidate = Regex("""-rc(\d+)""")
 
     /** The SHA-256 that a `sha256sum`-style [sums] file lists for [name], lowercase hex. */
     fun sha256For(sums: String, name: String): String? = sums.lineSequence()

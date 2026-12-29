@@ -23,6 +23,7 @@ internal class IntegrationSession(
     val creditRevision = MutableStateFlow(0L)
     val sidebarRevision = MutableStateFlow(0L)
     val taskRevision = MutableStateFlow(0L)
+    val noticeRevision = MutableStateFlow(0L)
     @Volatile private var active = true
     internal val mcpChecks = McpChecks()
     internal fun retire() { active = false; mcpChecks.clear() }
@@ -158,6 +159,7 @@ internal class IntegrationHub {
     fun event(type: String?) {
         when (type) {
             "openbot-credits-changed" -> current.value?.creditRevision?.update { it + 1 }
+            "notification-rules-changed" -> current.value?.noticeRevision?.update { it + 1 }
             "sidebar-folders-changed" -> current.value?.sidebarRevision?.update { it + 1 }
             "agent-tasks-changed", "agent-task-conversation" -> current.value?.taskRevision?.update { it + 1 }
             "vault-changed", "usage-limit-reached", "agent-session-settings-changed", "dashboard-pages-changed",

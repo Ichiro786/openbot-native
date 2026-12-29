@@ -15,5 +15,8 @@
     <string name="platform_unavailable">사용 불가</string>
     <string name="platform_notifications">알림</string>
     <string name="platform_open">열기</string>
+    <string name="platform_stop">중지</string>
+    <string name="platform_reply">답장</string>
+    <string name="platform_connected">알림을 위해 연결됨</string>
     <string name="platform_close">닫기</string>
 </resources>

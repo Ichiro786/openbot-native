@@ -15,5 +15,8 @@
     <string name="platform_unavailable">无法使用</string>
     <string name="platform_notifications">通知提醒</string>
     <string name="platform_open">打开</string>
+    <string name="platform_stop">停止</string>
+    <string name="platform_reply">回复</string>
+    <string name="platform_connected">已连接以接收提醒</string>
     <string name="platform_close">关闭</string>
 </resources>

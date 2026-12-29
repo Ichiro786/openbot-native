@@ -134,6 +134,14 @@ internal fun classifyAuthNavigation(
     }
 }
 
+/** The provider's sign-in belongs to the host, not to this phone. Whoever opens the next sheet starts signed out. */
+internal fun forgetWebSignIn() {
+    runCatching {
+        CookieManager.getInstance().apply { removeAllCookies(null); flush() }
+        android.webkit.WebStorage.getInstance().deleteAllData()
+    }
+}
+
 /** Launches a validated HTTPS authorization/verification URL in Custom Tabs / external browser. */
 internal fun openBrowserTab(context: Context, address: String?): Boolean {
     if (!safeAuthorizationUrl(address)) return false
@@ -220,8 +228,9 @@ internal fun InAppAuthSheet(
                         w.clearCache(true)
                         w.destroy()
                     }
+                    forgetWebSignIn()
                 }
-            }
+            } ?: forgetWebSignIn()
         }
     }
 

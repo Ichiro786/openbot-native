@@ -24,13 +24,13 @@ internal fun Panel.title() = when (this) {
     Panel.NEW -> R.string.platform_new
 }
 
-internal fun Context.platformIntent(scope: String?, target: String) =
+internal fun Context.platformIntent(scope: String?, target: String, task: String? = null) =
     Intent(this, MainActivity::class.java).setAction(ACTION + "OPEN")
         .setData(Uri.Builder().scheme("openbot-panel").authority("local")
-            .appendPath(scope ?: "-").appendPath(target).build())
+            .appendPath(scope ?: "-").appendPath(target).apply { if (task != null) appendPath(task) }.build())
 
-internal fun Context.tap(scope: String?, target: String): PendingIntent =
-    PendingIntent.getActivity(this, 0, platformIntent(scope, target), PendingIntent.FLAG_IMMUTABLE)
+internal fun Context.tap(scope: String?, target: String, task: String? = null): PendingIntent =
+    PendingIntent.getActivity(this, 0, platformIntent(scope, target, task), PendingIntent.FLAG_IMMUTABLE)
 
 internal fun Context.widgets() = getSharedPreferences("openbot-widgets", Context.MODE_PRIVATE)
 

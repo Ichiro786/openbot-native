@@ -86,7 +86,9 @@ import kotlinx.coroutines.launch
 
 data class SharedDraft(val text: String, val files: List<android.net.Uri>, val destination: String? = null)
 
-data class OpenTarget(val botId: String? = null, val roomId: String? = null, val threadId: String? = null, val pluginId: String? = null, val openAccount: Boolean = false, val installUrl: String? = null, val environmentId: String? = null, val panelTarget: String? = null) {
+data class OpenTarget(val botId: String? = null, val roomId: String? = null, val threadId: String? = null, val pluginId: String? = null, val openAccount: Boolean = false, val installUrl: String? = null, val environmentId: String? = null, val panelTarget: String? = null,
+    /** The hashed name of a thread inside the opened chat, from an alert about it. */
+    val task: String? = null) {
     fun resolve(snapshot: bot.openbot.nativeapp.data.WorkspaceState): OpenTarget? {
         if (!snapshot.loaded) return null
         if (threadId == null || botId != null || roomId != null) return this
@@ -183,6 +185,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun takeShared(draft: SharedDraft? = _shared.value) = _shared.compareAndSet(draft, null)
     fun opened() { _open.resetReplayCache() }
 
+    /** The thread an alert was about, until its chat has opened it. */
+    val openTask = MutableStateFlow<Pair<String, String>?>(null)
+
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
     private val joined = mutableMapOf<String, Workspace>()
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -202,6 +207,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private val foreground = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             inFront = true
+            StayConnected.start(getApplication())
+            if (BuildConfig.BUILD_TYPE == "release") bot.openbot.nativeapp.data.Updater.checkDaily(getApplication())
             DevicePush.away.value = false
             val away = if (leftAt == 0L) 0L else android.os.SystemClock.elapsedRealtime() - leftAt
             joined.values.forEach { it.foreground(away) }
@@ -265,6 +272,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        StayConnected.appOpen.value = true
+        NoticeAction.handler = { scope, thread, text ->
+            val ws = joined[scope]
+            val room = thread.startsWith("CHANNEL:")
+            val id = thread.substringAfter(':')
+            val link = ws?.state?.value?.link
+            when {
+                ws == null || link is bot.openbot.nativeapp.data.Link.SignedOut || link is bot.openbot.nativeapp.data.Link.Removed -> false
+                // A reply waits in the outbox when the link is down. Stopping only makes sense while it is up.
+                text != null -> { ws.send(id.takeUnless { room }, id.takeIf { room }, thread, text); true }
+                link is bot.openbot.nativeapp.data.Link.Online -> { ws.interrupt(id.takeUnless { room }, id.takeIf { room }, thread); true }
+                else -> false
+            }
+        }
         runCatching { connectivity?.registerDefaultNetworkCallback(network) }
         ProcessLifecycleOwner.get().lifecycle.addObserver(foreground)
         watchNotices(application)
@@ -575,8 +596,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     internal fun platformAction(intent: android.content.Intent): Boolean {
         val action = intent.action?.takeIf { it.startsWith(ACTION) }?.removePrefix(ACTION) ?: return false
         val parts = intent.data?.pathSegments
-        if (action == "OPEN" && parts?.size == 2 && intent.data?.scheme == "openbot-panel") {
-            _open.tryEmit(OpenTarget(environmentId = parts[0].takeUnless { it == "-" }, panelTarget = parts[1]))
+        if (action == "OPEN" && parts != null && parts.size in 2..3 && intent.data?.scheme == "openbot-panel") {
+            _open.tryEmit(OpenTarget(environmentId = parts[0].takeUnless { it == "-" }, panelTarget = parts[1], task = parts.getOrNull(2)))
         } else if (action in setOf("NEW", "NEEDS", "ROUTINES")) {
             _open.tryEmit(OpenTarget(panelTarget = action))
         }
@@ -892,7 +913,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 } ?: return@launch
                 val context = getApplication<Application>()
                 context.clearNotices(placeId)
-                context.widgets().edit().remove("seen:$placeId").remove("preview:$placeId").remove("push:$placeId").remove("chief:$placeId").apply()
+                context.widgets().edit().remove("seen:$placeId").remove("preview:$placeId").remove("push:$placeId").remove("chief:$placeId")
+                    .remove("level:$placeId").remove("sound:$placeId").remove("alerted:$placeId").apply()
+                DevicePush.keepRules(context, placeId, null)
                 val removed = joined.remove(placeId)
                 if (removed != null) {
                     try { removed.unregisterMobile() } finally { removed.stop() }
@@ -929,6 +952,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        NoticeAction.handler = null
+        StayConnected.appOpen.value = false
         Push.activeId = null
         runCatching { connectivity?.unregisterNetworkCallback(network) }
         ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)

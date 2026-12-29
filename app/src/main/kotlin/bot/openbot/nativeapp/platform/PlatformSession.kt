@@ -13,6 +13,7 @@ import io.github.ichiro786.openbotnative.data.openbot.*
 import io.github.ichiro786.openbotnative.protocol.openbot.SyncNames
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 
 private const val REFRESH = 9205
@@ -34,13 +35,15 @@ internal val panels = MutableStateFlow<PanelState?>(null)
 internal class PlatformSession(private val context: Context, private val session: StoredSession,
                                private val scope: CoroutineScope, private val live: LiveConnection,
                                private val stops: TurnStops) {
-    private val id = session.id
+    val id = session.id
     private var tasks: Job? = null
     private var removing = false
     private var turns = TurnUpdates()
     private var calendar: RoutineWindow? = null
     private var current: Projection? = null
     private val selected = MutableStateFlow(false)
+    private val shown = mutableSetOf<String>()
+    private val alerts = UnreadAlerts(context.widgets().getLong("alerted:$id", 0))
 
     fun select(value: Boolean) {
         selected.value = value
@@ -61,6 +64,7 @@ internal class PlatformSession(private val context: Context, private val session
             val rpc = live.rpc ?: return
             tasks = scope.launch {
                 supervisorScope {
+                    launch { followRules(rpc) }
                     if (live.sync.canPush) launch { DevicePush.register(context, session, rpc, Registration(), selected) }
                     if (live.sync.canCalendar) launch {
                         while (isActive) {
@@ -76,6 +80,36 @@ internal class PlatformSession(private val context: Context, private val session
         }
         current = view
         render(view)
+        alert(view)
+    }
+
+    /** New answers while another app is in front. A server that pushes to this phone does it itself. */
+    private fun alert(view: Projection) {
+        val before = alerts.seen
+        val fresh = alerts.next(view.unread, view.turns.keys, DevicePush.away.value)
+        if (alerts.seen != before) context.widgets().edit().putLong("alerted:$id", alerts.seen).apply()
+        val unread = view.unread.mapTo(HashSet()) { it.thread }
+        // An answer read elsewhere leaves this phone's shade too.
+        for (thread in shown - unread) context.clearNotice(id, thread)
+        shown.retainAll(unread)
+        if (DevicePush.registered(id)) return
+        for (row in fresh) {
+            context.notice(id, row.thread, row.name, row.text)
+            shown += row.thread
+        }
+    }
+
+    /** The account's notification rules on this server, kept so that alerts follow them with no link up. */
+    private suspend fun followRules(rpc: OpenBotRpc) {
+        if (NOTIFICATION_RULES !in live.sync.offeredFeatures) return DevicePush.keepRules(context, id, null)
+        val changes = live.hub.session.value?.noticeRevision ?: return
+        changes.collectLatest {
+            try {
+                val value = rpc.http(Route("POST", "/v1/notification-rules"), emptyBody, capabilities).obj()
+                DevicePush.keepRules(context, id, value)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* The rules read last time stay in use. */ }
+        }
     }
 
     private fun render(view: Projection, only: String? = null) {

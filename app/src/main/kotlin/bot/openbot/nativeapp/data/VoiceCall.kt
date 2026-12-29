@@ -114,7 +114,7 @@ class VoiceCall(
             val speaker = headset() == null
             route(speaker)
             _ui.update { it.copy(speaker = speaker) }
-            val http = OkHttpClient.Builder().followRedirects(false).pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+            val http = OkHttpClient.Builder().addInterceptor(bot.openbot.nativeapp.protocol.LocalCleartext).followRedirects(false).pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
             socket = http.newWebSocket(GeminiLive.socketRequest(config.geminiKey), Listener())
             startPlayback()
         } catch (_: RuntimeException) {

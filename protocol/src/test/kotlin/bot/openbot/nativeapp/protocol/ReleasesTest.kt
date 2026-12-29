@@ -55,6 +55,15 @@ class ReleasesTest {
         assertNull(Releases.newest(releases, "debug"))
     }
 
+    @Test fun ordersReleaseCandidates() {
+        assertTrue(Releases.compare("1.3.0-rc22", "1.3.0-rc9") > 0)
+        assertTrue(Releases.compare("1.3.0", "1.3.0-rc22") > 0)
+        assertTrue(Releases.compare("1.3.1-rc1", "1.3.0") > 0)
+        assertEquals(0, Releases.compare("1.3.0-rc22", "1.3.0-rc22-debug"))
+        val releases = list(release("rc22", "OpenBotNative-1.3.0-rc22-release-arm64-v8a.apk"), release("rc23", "OpenBotNative-1.3.0-rc23-release-arm64-v8a.apk"))
+        assertEquals("1.3.0-rc23", Releases.newest(releases, "release")?.version)
+    }
+
     @Test fun comparesVersionsNumerically() {
         assertTrue(Releases.compare("0.10.0", "0.9.9") > 0)
         assertEquals(0, Releases.compare("0.4.3", "0.4.3-debug"))
