@@ -1153,7 +1153,8 @@ fun Composer(
             catch (_: Exception) { snackbar.showSnackbar("Cleanup unavailable. Kept your dictation.") }
         }
     }
-    val spoken = speech.listener(workspace.integrations.value?.can(HOST_HEARING) == true)
+    val hearingSession by workspace.integrations.collectAsStateWithLifecycle()
+    val spoken = speech.listener(hearingSession?.can(HOST_HEARING) == true)
     val recorder = remember(state) { SpeechRecorder() }
     var recording by remember(state) { mutableStateOf<Job?>(null) }
     fun record() {
