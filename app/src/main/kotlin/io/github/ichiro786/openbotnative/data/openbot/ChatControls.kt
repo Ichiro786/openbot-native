@@ -116,3 +116,13 @@ internal suspend fun IntegrationSession.branchFrom(agent: String, task: String?,
         put("requestId", operationId())
     }).obj().checked().string("id")
 }
+
+// agent-background-work-v1.ts: stop what an agent left running after its answer.
+internal suspend fun IntegrationSession.stopBackgroundWork(agent: String) {
+    ask("agent-background-work-stop-v1", "agent-background-work/stop", ref("agentId", agent), true)
+}
+
+/** Every device drops a failed turn's card once one of them dismisses it. */
+internal suspend fun IntegrationSession.acknowledgeFailure(agent: String, turn: String) {
+    call(Route("POST", "/v1/agents/${segment(agent)}/failures/acknowledge"), buildJsonObject { put("turnId", segment(turn)) }, write = true)
+}

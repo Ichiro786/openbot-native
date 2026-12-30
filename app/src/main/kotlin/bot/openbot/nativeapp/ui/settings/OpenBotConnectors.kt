@@ -567,11 +567,15 @@ private fun MessagingAccount(page: AppPage, id: String, status: JsonObject, botI
                             })
                         } },enabled = !page.busy) { Text("Add bot") }
                     }
+                    if (whatsapp && "whatsapp-unlink-v1" in page.peer.offered) TextButton({ page.remove("Sign the server out of WhatsApp for $name? Its settings stay, and you can link the phone again.") {
+                        page.peer.unlinkWhatsApp(workspace)
+                    } },enabled = !page.busy) { Text("Unlink phone") }
                     TextButton({ page.remove("Disconnect $name? This may also delete the bot that handles messages for this account.") {
                         page.peer.chatAccount(id,workspace,null)
                     } },enabled = !page.busy) { Text("Disconnect",color = MaterialTheme.colorScheme.error) }
                 }
                 if (whatsapp) WhatsAppRequests(page,status,workspace)
+                if (whatsapp) WhatsAppNotices(page,workspace)
             }
         }
     }
@@ -744,6 +748,30 @@ private fun WhatsAppLink(page: AppPage) {
                 phone = ""
             }
         } }, enabled = !page.busy && phone.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Link number") }
+    }
+}
+
+/** Whether the agent tells a private group that something failed, and in which language. */
+@Composable
+private fun WhatsAppNotices(page: AppPage, workspace: String) {
+    if ("whatsapp-failure-notices-v1" !in page.peer.offered) return
+    val notices by produceState<FailureNotices?>(null, page.revision, workspace) {
+        value = try { page.peer.failureNotices().find { it.workspace == workspace } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    }
+    val row = notices ?: return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Say in private groups when a reply failed", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Switch(row.privateGroups, { on -> page.run { page.peer.setFailureNotices(workspace, privateGroups = on) } }, enabled = !page.busy)
+    }
+    if ("whatsapp-notice-language-v1" in page.peer.offered) {
+        var open by remember { mutableStateOf(false) }
+        fun name(code: String) = if (code == "system") "Same as the server" else java.util.Locale.forLanguageTag(code).let { it.getDisplayName(it).replaceFirstChar(Char::uppercase) }
+        Box {
+            TextButton({ open = true }, enabled = !page.busy) { Text("Notices in ${name(row.language)}") }
+            DropdownMenu(open, { open = false }) {
+                noticeLanguages.forEach { code -> DropdownMenuItem({ Text(name(code)) }, { open = false; page.run { page.peer.setFailureNotices(workspace, language = code) } }) }
+            }
+        }
     }
 }
 

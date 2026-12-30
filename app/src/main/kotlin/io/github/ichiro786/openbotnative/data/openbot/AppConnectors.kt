@@ -174,3 +174,29 @@ internal suspend fun IntegrationSession.completeMessaging(id: String, nonce: Str
         put("grant", grant)
     }).flag("accepted")
 }
+
+// whatsapp-unlink-v1.ts: sign the server out of WhatsApp for one number, as "Linked devices" on the phone would.
+internal suspend fun IntegrationSession.unlinkWhatsApp(workspaceId: String) {
+    require(workspaceId.length in 1..128)
+    if ("whatsapp-unlink-v1" !in offered) throw RpcFailure.Unsupported()
+    callFor(Route("POST", "/v1/admin/connectors/whatsapp/unlink"), buildJsonObject { put("workspaceId", workspaceId) }, 30_000, "whatsapp-unlink-v1").also { notifyChanged() }
+}
+
+// whatsapp-failure-notices-v1.ts: whether the agent tells a private group that it failed, and with
+// whatsapp-notice-language-v1 in which language.
+internal val noticeLanguages = listOf("system", "en", "ar", "de", "es", "fr", "he", "id", "it", "ja", "ko", "nl", "pl", "pt", "ru", "th", "tr", "zh", "zh-Hant")
+internal data class FailureNotices(val workspace: String, val privateGroups: Boolean, val language: String)
+internal fun JsonObject.failureNotices() = rows("numbers").map { row ->
+    row.record("failureNotices").let { FailureNotices(row.string("workspaceId"), it.flag("privateGroups"), it.string("language").also { l -> if (l !in noticeLanguages) malformed() }) }
+}
+internal suspend fun IntegrationSession.failureNotices(): List<FailureNotices> {
+    if ("whatsapp-failure-notices-v1" !in offered) return emptyList()
+    return callFor(Route("POST", "/v1/admin/connectors/whatsapp/failure-notices"), emptyBody, 30_000, "whatsapp-failure-notices-v1").obj().failureNotices()
+}
+internal suspend fun IntegrationSession.setFailureNotices(workspaceId: String, privateGroups: Boolean? = null, language: String? = null) {
+    require(language == null || language in noticeLanguages && "whatsapp-notice-language-v1" in offered)
+    callFor(Route("POST", "/v1/admin/connectors/whatsapp/failure-notices/update"), buildJsonObject {
+        put("workspaceId", workspaceId)
+        putJsonObject("failureNotices") { privateGroups?.let { put("privateGroups", it) }; language?.let { put("language", it) } }
+    }, 30_000, if (language != null) "whatsapp-notice-language-v1" else "whatsapp-failure-notices-v1").also { notifyChanged() }
+}

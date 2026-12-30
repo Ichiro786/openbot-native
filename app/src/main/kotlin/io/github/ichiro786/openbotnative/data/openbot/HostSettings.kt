@@ -94,3 +94,13 @@ internal suspend fun Editors.findWorkspacePath(agent: String, path: String): Str
     require(path.length in 1..4096)
     return post("workspace-path-find-v1", "workspace-path/find", buildJsonObject { put("agentId", segment(agent)); put("path", path) }).obj().text("path")
 }
+
+// chat-history-v1.ts: delete the messages of an agent's main chat or of a channel, and with
+// agent-delete-provider-history-v1 also what the provider keeps of them. The agent and its settings stay.
+internal suspend fun Editors.deleteHistory(agent: String? = null, channel: String? = null, provider: Boolean = false) {
+    require((agent == null) != (channel == null))
+    post("chat-history-v1", if (agent != null) "agent-history/delete" else "channels/history/delete", buildJsonObject {
+        if (agent != null) put("agentId", segment(agent)) else put("channelId", segment(checkNotNull(channel)))
+        if (provider && has("agent-delete-provider-history-v1")) put("deleteProviderHistory", true)
+    }, true, 120_000)
+}

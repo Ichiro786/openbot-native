@@ -31,7 +31,7 @@ internal val capabilities = required + dashboardExtras + setOf("large-agent-list
     "agent-turn-retry-v1", "prompt-suggestion-v1", "model-switch-error-v1", "agent-error-link-v1", "context-estimate-v1", "side-question-threads-v1",
     "agent-threads-archive-v1", "agent-archived-threads-v1", "thread-models-v1", "agent-thread-unread-v1", "agent-thread-reads-events-v1", "agent-thread-naming-v1",
     "channel-compact-availability-v1", "channel-threads-v1",
-    "channel-task-waits-v2", "channel-task-waits-v3", "channel-task-waits-v4", "channel-parallel-limit-v1", "channel-assignment-limit-v1", "channel-task-retry-v1", "email-v1", "email-templates-v1", "email-sync-v1", "follow-ups-v1", "proactive-assistance-v1")
+    "channel-task-waits-v2", "channel-task-waits-v3", "channel-task-waits-v4", "channel-parallel-limit-v1", "channel-assignment-limit-v1", "channel-task-retry-v1", "email-v1", "email-templates-v1", "email-sync-v1", "follow-ups-v1", "proactive-assistance-v1", "agent-background-work-v1")
 
 internal const val MANY_ATTACHMENTS = "message-attachments-v1"
 

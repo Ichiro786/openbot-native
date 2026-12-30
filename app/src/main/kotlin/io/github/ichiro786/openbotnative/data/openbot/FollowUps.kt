@@ -46,3 +46,43 @@ internal suspend fun IntegrationSession.allThreads(agents: List<String>): List<P
         some.map { agent -> async { try { tasks(agent).map { agent to it } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } } }.awaitAll().flatten()
     }.sortedByDescending { it.second.updated }
 }
+
+// follow-up-controls-v1.ts: how much OpenBot speaks up, which mailboxes and calendars it reads, and the calendar events it noticed.
+internal const val FOLLOW_CONTROLS = "follow-up-controls-v1"
+internal val attentionLevels = listOf("off" to "Never", "low" to "Only what matters most", "normal" to "As usual", "high" to "Everything it notices")
+internal data class FollowSource(val id: String, val agent: String)
+internal data class FollowEvent(val id: String, val agent: String, val title: String, val reason: String, val start: Long, val state: String, val snoozed: Long?)
+internal data class FollowCalendar(val id: String, val name: String, val agents: List<String>?)
+internal data class FollowControls(val revision: Long, val attention: String, val mailboxes: List<FollowSource>, val calendars: List<FollowSource>, val accounts: List<FollowCalendar>,
+    val issue: String?, val events: List<FollowEvent>, val cleared: Pair<Long, String>?)
+internal fun JsonObject.followControls(): FollowControls {
+    fun sources(key: String, id: String) = rows(key).map { FollowSource(it.string(id), it.string("agentId")) }
+    return FollowControls(count("revision"), string("attention").also { if (attentionLevels.none { (key) -> key == it }) malformed() },
+        sources("mailboxes", "mailboxId"), sources("calendars", "calendarId"),
+        rows("calendarAccounts").map { row -> FollowCalendar(row.string("id"), row.string("name"), (row["agentIds"] as? JsonArray)?.map { it.jsonPrimitive.content }) },
+        text("calendarIssue"),
+        rows("events").map { FollowEvent(it.string("id"), it.string("agentId"), it.string("title"), it.string("reason"), it.string("startAt").millis(), it.string("state"), it.text("snoozedUntil")?.millis()) },
+        (get("cleared") as? JsonObject)?.let { it.count("count") to it.string("at") })
+}
+internal suspend fun IntegrationSession.followControls() = ask(FOLLOW_CONTROLS, "follow-up-controls/list").obj().followControls()
+private suspend fun IntegrationSession.changeControls(body: JsonObjectBuilder.() -> Unit) =
+    ask(FOLLOW_CONTROLS, "follow-up-controls/change", buildJsonObject(body), true).obj().followControls()
+internal suspend fun IntegrationSession.setAttention(revision: Long, level: String): FollowControls {
+    require(attentionLevels.any { it.first == level })
+    return changeControls { put("kind", "attention"); put("revision", revision); put("attention", level) }
+}
+internal suspend fun IntegrationSession.setFollowSources(revision: Long, mailboxes: List<FollowSource>, calendars: List<FollowSource>): FollowControls {
+    // follow-up-controls-v1.ts FOLLOW_UP_CONTROL_LIMITS, with one source per mailbox and calendar.
+    require(mailboxes.size <= 10 && calendars.size <= 5 && mailboxes.distinctBy { it.id }.size == mailboxes.size && calendars.distinctBy { it.id }.size == calendars.size)
+    return changeControls {
+        put("kind", "sources"); put("revision", revision)
+        put("mailboxes", JsonArray(mailboxes.map { buildJsonObject { put("mailboxId", it.id); put("agentId", it.agent) } }))
+        put("calendars", JsonArray(calendars.map { buildJsonObject { put("calendarId", it.id); put("agentId", it.agent) } }))
+    }
+}
+internal suspend fun IntegrationSession.clearFollowEvents(ids: List<String>, done: Boolean): FollowControls {
+    require(ids.isNotEmpty() && ids.distinct().size == ids.size)
+    return changeControls { put("kind", "clear"); put("ids", JsonArray(ids.map(::JsonPrimitive))); put("action", if (done) "done" else "dismiss") }
+}
+/** [at] is the host's own time of the clearing, sent back exactly. */
+internal suspend fun IntegrationSession.restoreFollowEvents(at: String) = changeControls { put("kind", "restore"); put("at", at) }

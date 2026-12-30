@@ -147,7 +147,21 @@ internal fun Panel.agent(id: String) {
         SettingRow("Routines",onClick = { open("agent-routines",id) })
         val operation = remember { operationId() }
         action("Duplicate agent",warning="Create a copy of ${initial.name}?",close=true) { duplicate(id,operation) }
+        eraseHistory(initial.name, agent = id)
         action("Delete agent",warning="Permanently delete ${initial.name} and its data?",close=true) { deleteAgent(id) }
+    }
+}
+
+/** Deletes the messages but keeps the agent or channel and its settings. */
+@Composable
+private fun Panel.eraseHistory(name: String, agent: String? = null, channel: String? = null) {
+    if (!api.has("chat-history-v1")) return
+    var provider by remember { mutableStateOf(false) }
+    SectionLabel("Chat history")
+    if (api.has("agent-delete-provider-history-v1")) toggle("Also delete what the provider keeps", provider) { provider = it }
+    action("Delete chat history", warning = "Delete every message ${if (agent != null) "of $name’s main chat" else "in $name"}? " +
+        (if (provider) "What the provider keeps of them goes too. " else "") + "Settings, memory and files stay. This can’t be undone.") {
+        deleteHistory(agent, channel, provider)
     }
 }
 
@@ -272,6 +286,7 @@ internal fun Panel.channel(id: String, preselect: String) {
                 SettingRow("Routines",onClick = { open("channel-routines",id) })
                 action("Delete",warning="Delete ${initial.name}? You can bring it back from Deleted channels.",close=true) { archive(id,true) }
                 channelExtras(channel)
+                eraseHistory(initial.name, channel = id)
             }
             SectionLabel("Members")
             records(agents) { agent ->

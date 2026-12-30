@@ -50,4 +50,18 @@ class TurnNoticesTest {
         assertEquals("1 subagent · 1 working", helpers.text("title"))
         assertNull(json("""{"author":"user","itemType":"plan","plan":{"steps":[]}}""").workCard())
     }
+
+    // agent-background-work-v1.ts v1Entries: botId, taskId and since in milliseconds.
+    @Test fun backgroundWorkKeepsTheOldestEntryOfEachAgent() {
+        val snapshot = Json.parseToJsonElement("""{"backgroundWork":[{"botId":"a","taskId":null,"since":1767000000000},{"botId":"a","taskId":"t","since":1766000000000},
+            {"botId":"b","taskId":null,"since":"soon"},{"botId":"../x","taskId":null,"since":1}]}""").jsonObject
+        val work = snapshot.backgroundWork()
+        assertEquals(setOf("a"), work.keys)
+        assertEquals(BackgroundWork("a", "t", 1_766_000_000_000), work["a"])
+        val fresh = TurnNotices()
+        fresh.runtime(snapshot)
+        assertEquals(work, fresh.background.value)
+        fresh.runtime(Json.parseToJsonElement("""{"backgroundWork":[]}""").jsonObject)
+        assertTrue(fresh.background.value.isEmpty())
+    }
 }

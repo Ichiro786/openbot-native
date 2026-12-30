@@ -12,7 +12,7 @@ class FollowUpsTest {
         return IntegrationSession(OpenBotRpc { _, payload, _ ->
             calls += payload.jsonObject
             Json.parseToJsonElement("""{"status":200,"body":${bodies.next()}}""")
-        }, setOf(FOLLOW_UPS, ASSISTANCE))
+        }, setOf(FOLLOW_UPS, ASSISTANCE, FOLLOW_CONTROLS))
     }
 
     private val follow = """{"preferences":null,"included":true,"agents":[{"id":"a","name":"Ada"}],"settings":{"enabled":true,"topics":["goal"],"timezone":"UTC","startHour":9,"endHour":19,"alerts":true,"agentIds":null,"focus":"","mailboxId":null,"mailAgentId":null,"github":false},
@@ -40,5 +40,30 @@ class FollowUpsTest {
         val offer = peer.assistance().offers.single()
         peer.changeAssistance(2, "offer") { put("id", offer.id); put("version", offer.version); put("action", "accept") }
         assertEquals(Json.parseToJsonElement("""{"kind":"offer","revision":2,"id":"o","version":7,"action":"accept"}"""), calls.last()["body"])
+    }
+
+    private val controls = """{"revision":3,"attention":"normal","mailboxes":[{"mailboxId":"mb","agentId":"a"}],"calendars":[],
+        "calendarAccounts":[{"id":"cal","name":"Work","agentIds":null}],"calendarIssue":null,
+        "events":[{"id":"e1","agentId":"a","title":"Dentist","reason":"Leave by 9","startAt":"2026-12-31T09:30:00.000Z","state":"open","snoozedUntil":null}],
+        "cleared":{"count":2,"at":"2026-12-30T08:00:00.000Z"}}"""
+
+    @Test fun followControlsSendTheShapesTheHostChecks() = runTest {
+        val peer = session(controls, controls, controls, controls)
+        val read = peer.followControls()
+        assertEquals("normal", read.attention)
+        assertEquals(listOf(FollowSource("mb", "a")), read.mailboxes)
+        assertNull(read.accounts.single().agents)
+        assertEquals(java.time.Instant.parse("2026-12-31T09:30:00Z").toEpochMilli(), read.events.single().start)
+        assertEquals(2L to "2026-12-30T08:00:00.000Z", read.cleared)
+        peer.setAttention(read.revision, "low")
+        assertEquals(Json.parseToJsonElement("""{"kind":"attention","revision":3,"attention":"low"}"""), calls.last()["body"])
+        peer.setFollowSources(read.revision, read.mailboxes, listOf(FollowSource("cal", "a")))
+        assertEquals(Json.parseToJsonElement("""{"kind":"sources","revision":3,"mailboxes":[{"mailboxId":"mb","agentId":"a"}],"calendars":[{"calendarId":"cal","agentId":"a"}]}"""), calls.last()["body"])
+        peer.clearFollowEvents(listOf("e1"), false)
+        assertEquals(Json.parseToJsonElement("""{"kind":"clear","ids":["e1"],"action":"dismiss"}"""), calls.last()["body"])
+        // Undo sends the host's own time back unchanged.
+        peer.restoreFollowEvents("2026-12-30T08:00:00.000Z")
+        assertEquals(Json.parseToJsonElement("""{"kind":"restore","at":"2026-12-30T08:00:00.000Z"}"""), calls.last()["body"])
+        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { peer.setAttention(3, "loud") } }
     }
 }

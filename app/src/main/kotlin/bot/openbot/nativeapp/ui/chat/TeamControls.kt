@@ -120,6 +120,15 @@ internal fun TurnNoticeCards(peer: IntegrationSession, bot: String, working: Boo
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
             Text("Compacting this chat to make room", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        val background by peer.turns.background.collectAsState()
+        background[bot]?.takeIf { !working }?.let { left ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Still runs something in the background since ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(left.since))}", Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium)
+                if (peer.can("agent-background-work-stop-v1")) TextButton({ work.run { peer.stopBackgroundWork(bot) } }, enabled = !work.busy) { Text("Stop") }
+            }
+        }
         if (notice == null) return@Column
         val failure = notice.failure
         if (failure != null && !working) CardShell(Icons.Rounded.ErrorOutline, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer,
@@ -135,7 +144,10 @@ internal fun TurnNoticeCards(peer: IntegrationSession, bot: String, working: Boo
                     }
                 }
                 failure.link?.let { link -> TextButton({ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } }) { Text("Open help") } }
-                TextButton({ peer.turns.dismiss(bot) }) { Text("Dismiss") }
+                TextButton({
+                    val turn = failure.turn
+                    if (turn == null) peer.turns.dismiss(bot) else work.run { peer.acknowledgeFailure(bot, turn); peer.turns.dismiss(bot) }
+                }, enabled = !work.busy) { Text("Dismiss") }
             }
         }
         notice.limit?.let { limit ->

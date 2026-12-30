@@ -9,7 +9,7 @@ import org.junit.Test
 class HostSettingsTest {
     private val calls = mutableListOf<JsonObject>()
     private val offered = setOf("agent-skill-limit-v1", "new-agent-skills-v1", "host-remote-control-policy-v1", "provider-download-v1",
-        "custom-provider-unreadable-v1", "member-account-usage-v1", "usage-refresh-v1", "provider-account-speeds-v1", "agent-model-fixed-effort-v1", "workspace-path-find-v1")
+        "custom-provider-unreadable-v1", "member-account-usage-v1", "usage-refresh-v1", "provider-account-speeds-v1", "agent-model-fixed-effort-v1", "workspace-path-find-v1", "chat-history-v1", "agent-delete-provider-history-v1")
 
     private suspend fun editors(offer: Set<String> = offered, answers: Map<String, String>) = Editors.open(OpenBotRpc { _, payload, _ ->
         val path = payload.jsonObject.text("path").orEmpty()
@@ -101,5 +101,19 @@ class HostSettingsTest {
         val api = editors(answers = mapOf("/v1/workspace-path/find" to """{"path":null}"""))
         assertNull(api.findWorkspacePath("agent-1", "notes/plan.md"))
         assertEquals("""{"agentId":"agent-1","path":"notes/plan.md"}""", sent().toString())
+    }
+
+    @Test fun historyIsDeletedForOneChatOnly() = runTest {
+        val api = editors(answers = mapOf("/v1/agent-history/delete" to "{}", "/v1/channels/history/delete" to "{}"))
+        api.deleteHistory(agent = "agent-1", provider = true)
+        assertEquals("/v1/agent-history/delete", calls.last().text("path"))
+        assertEquals("""{"agentId":"agent-1","deleteProviderHistory":true}""", sent().toString())
+        api.deleteHistory(channel = "room-1")
+        assertEquals("""{"channelId":"room-1"}""", sent().toString())
+        assertThrows(IllegalArgumentException::class.java) { kotlinx.coroutines.runBlocking { api.deleteHistory("a", "b") } }
+        // A host without the provider part never gets the field.
+        val older = editors(offered - "agent-delete-provider-history-v1", mapOf("/v1/agent-history/delete" to "{}"))
+        older.deleteHistory(agent = "agent-1", provider = true)
+        assertEquals("""{"agentId":"agent-1"}""", sent().toString())
     }
 }

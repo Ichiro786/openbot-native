@@ -34,6 +34,8 @@ internal class TurnNotices {
 
     /** The answer being written in a thread, by thread. The next read of the thread takes over from it. */
     val threadText = MutableStateFlow<Map<String, Pair<String, String>>>(emptyMap())
+    /** agent-background-work-v1: since when each agent works on after its answer, by agent. */
+    val background = MutableStateFlow<Map<String, BackgroundWork>>(emptyMap())
 
     private fun change(agent: String, edit: AgentNotice.() -> AgentNotice) = agents.update { all ->
         val next = (all[agent] ?: AgentNotice()).edit()
@@ -89,6 +91,7 @@ internal class TurnNotices {
     }
 
     fun runtime(snapshot: JsonObject) {
+        if ("backgroundWork" in snapshot) background.value = snapshot.backgroundWork()
         if ("contextStates" in snapshot) context.value = snapshot.objects("contextStates").mapNotNull { row ->
             (row.text("agentId") ?: row.text("botId"))?.let { it to row.contextState() }
         }.toMap()
@@ -114,3 +117,11 @@ internal class TurnNotices {
 
 internal val contextParts = mapOf("systemPrompt" to "Instructions", "memoryFiles" to "Memory", "tools" to "Tools", "skills" to "Skills",
     "toolResults" to "Tool results", "messages" to "Messages", "other" to "Other")
+
+/** Work that an agent left running after its answer, such as a command in the background. */
+internal data class BackgroundWork(val agent: String, val task: String?, val since: Long)
+internal fun JsonObject.backgroundWork(): Map<String, BackgroundWork> = objects("backgroundWork").mapNotNull { row ->
+    val agent = row.text("botId")?.takeIf(identifier::matches) ?: return@mapNotNull null
+    val since = (row["since"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it.isFinite() && it > 0 } ?: return@mapNotNull null
+    BackgroundWork(agent, row.text("taskId")?.takeIf(identifier::matches), since.toLong())
+}.groupBy { it.agent }.mapValues { (_, rows) -> rows.minBy { it.since } }

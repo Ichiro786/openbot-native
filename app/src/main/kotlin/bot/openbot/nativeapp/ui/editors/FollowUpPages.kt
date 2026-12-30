@@ -3,12 +3,14 @@ package bot.openbot.nativeapp.ui.editors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -125,6 +127,7 @@ private fun FollowUpsPage(ws: Workspace, peer: IntegrationSession, revision: Lon
     SettingRow(if (on) "On" else "Off", if (on) all.checked?.let { "Last look ${moment(it)}" } ?: "The first look is still to come" else "Let OpenBot notice what still waits in your chats", Icons.Rounded.Tune, onClick = { settings = true })
     all.issue?.let { Hint(followIssues[it] ?: "The last check is incomplete.") }
     if (on) TextButton({ desk.act { peer.changeFollowUp("review") } }, Modifier.padding(horizontal = 12.dp), enabled = !desk.busy && !all.reviewing) { Text(if (all.reviewing) "Looking…" else "Look now") }
+    if (peer.can(FOLLOW_CONTROLS)) FollowControlsPart(peer, all, state.bots.associate { it.id to it.name }, revision)
     ChoiceChips(listOf("open" to "Open", "later" to "Later", "done" to "Done"), tab) { tab = it }
     val now = System.currentTimeMillis()
     val rows = all.items.filter { item -> when (tab) { "later" -> item.state == "open" && (item.snoozed ?: 0) > now; "done" -> item.state != "open"; else -> item.state == "open" && (item.snoozed ?: 0) <= now } }
@@ -152,6 +155,57 @@ private fun FollowUpsPage(ws: Workspace, peer: IntegrationSession, revision: Lon
                 }
             }
         }
+    }
+}
+
+/** How much OpenBot speaks up, what it reads, and the calendar events it noticed. */
+@Composable
+private fun FollowControlsPart(peer: IntegrationSession, follow: FollowUps, names: Map<String, String>, revision: Long) {
+    val desk = rememberDesk<FollowControls>(peer)
+    LaunchedEffect(peer, revision) { desk.read { peer.followControls() } }
+    val controls = desk.value ?: return
+    desk.problem?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error) }
+    PickRow("Speaks up", attentionLevels, controls.attention) { level -> desk.act { peer.setAttention(controls.revision, level) } }
+    // A source needs an agent that reads it. The one that reads it now stays; a new source goes to the first follow-up agent.
+    val reader = follow.agents.firstOrNull()?.first
+    if (follow.mailboxes.isNotEmpty() || controls.accounts.isNotEmpty()) SectionLabel("What it reads")
+    for ((id, address) in follow.mailboxes) {
+        val source = controls.mailboxes.find { it.id == id }
+        SettingRow(address, source?.let { "Read by ${names[it.agent] ?: "an agent"}" } ?: "Not read", Icons.Rounded.Mail, trailing = {
+            Switch(source != null, { on ->
+                val next = if (on) reader?.let { controls.mailboxes + FollowSource(id, it) } else controls.mailboxes.filterNot { it.id == id }
+                if (next != null && next.size <= 10) desk.act { peer.setFollowSources(controls.revision, next, controls.calendars) }
+            }, enabled = !desk.busy && (source != null || reader != null && controls.mailboxes.size < 10))
+        })
+    }
+    for (account in controls.accounts) {
+        val source = controls.calendars.find { it.id == account.id }
+        val agent = account.agents?.firstOrNull() ?: reader
+        SettingRow(account.name, source?.let { "Read by ${names[it.agent] ?: "an agent"}" } ?: "Not read", Icons.Rounded.CalendarMonth, trailing = {
+            Switch(source != null, { on ->
+                val next = if (on) agent?.let { controls.calendars + FollowSource(account.id, it) } else controls.calendars.filterNot { it.id == account.id }
+                if (next != null && next.size <= 5) desk.act { peer.setFollowSources(controls.revision, controls.mailboxes, next) }
+            }, enabled = !desk.busy && (source != null || agent != null && controls.calendars.size < 5))
+        })
+    }
+    controls.issue?.let { Hint(if (it == "access") "An agent can’t read a chosen calendar any more. Choose it again or connect it once more." else "The calendar couldn’t be reached.") }
+    val open = controls.events.filter { it.state == "open" }.sortedBy { it.start }
+    if (open.isNotEmpty()) {
+        SectionLabel("From your calendar")
+        records(open) { event ->
+            SettingRow(event.title, listOfNotNull(event.reason, moment(event.start), names[event.agent]).joinToString(" · "), Icons.Rounded.Event, trailing = {
+                Row {
+                    TextButton({ desk.act { peer.clearFollowEvents(listOf(event.id), true) } }, enabled = !desk.busy) { Text("Done") }
+                    TextButton({ desk.act { peer.clearFollowEvents(listOf(event.id), false) } }, enabled = !desk.busy) { Text("Not needed") }
+                }
+            })
+        }
+        if (open.size > 1) TextButton({ desk.act { peer.clearFollowEvents(open.map { it.id }, false) } }, Modifier.padding(horizontal = 12.dp), enabled = !desk.busy) { Text("Clear all ${open.size}") }
+    }
+    controls.cleared?.let { (count, at) ->
+        SettingRow("$count cleared", "You can bring them back", Icons.AutoMirrored.Rounded.Undo, trailing = {
+            TextButton({ desk.act { peer.restoreFollowEvents(at) } }, enabled = !desk.busy) { Text("Undo") }
+        })
     }
 }
 
