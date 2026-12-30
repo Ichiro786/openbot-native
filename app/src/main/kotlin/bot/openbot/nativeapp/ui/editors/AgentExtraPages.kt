@@ -186,39 +186,42 @@ internal fun Panel.tablePage(name: String) {
     SectionLabel(name)
     field("Search all columns", search, 200) { search = it }
     LaunchedEffect(search) { delay(400); asked = search }
-    key(asked, sort) {
-        var pages by remember { mutableStateOf<List<TablePage>>(emptyList()) }
-        var loading by remember { mutableStateOf(true) }
-        val scope = rememberCoroutineScope()
-        fun more(offset: Long) = scope.launch {
-            loading = true
-            try { pages = pages + api.tableRows(name, offset, asked, sort) } catch (e: CancellationException) { throw e } catch (_: Exception) { error = "The server couldn’t read this table." } finally { loading = false }
-        }
-        LaunchedEffect(Unit) { more(0) }
-        val first = pages.firstOrNull()
-        if (first == null) { if (loading) SettingsSkeleton(4); return@key }
-        Hint(if (asked.isBlank()) "${first.total} rows. Tap a column to sort by it." else "${first.total} rows match.")
-        val rows = pages.flatMap { it.rows }
-        Column(Modifier.horizontalScroll(rememberScrollState())) {
-            // Wide tables stay readable at a fixed width, and long text opens in full on its row.
-            var open by remember { mutableStateOf<List<String>?>(null) }
-            Row { first.columns.take(40).forEach { column ->
-                TextButton({ sort = if (sort?.first != column) column to false else if (sort?.second == false) column to true else null }, Modifier.width(150.dp)) {
-                    Text(column + when { sort?.first != column -> ""; sort?.second == true -> " ↓"; else -> " ↑" }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                }
-            } }
-            for (row in rows) Surface({ open = row }) { Row { row.take(40).forEach { Text(it, Modifier.width(150.dp).padding(12.dp, 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) } } }
-            open?.let { row -> GlassDialog(name, { open = null }, DialogAction("Done") { open = null }, scrollBody = true) {
-                androidx.compose.foundation.text.selection.SelectionContainer { Column { first.columns.zip(row).forEach { (column, cell) -> Text(column, style = MaterialTheme.typography.labelMedium); Text(cell.ifEmpty { "empty" }, Modifier.padding(bottom = 12.dp)) } } }
-            } }
-        }
-        pages.last().next?.let { next -> press(if (loading) "Loading…" else "Show more rows", !loading) { more(next) } }
-        SaveDocument("$name.csv", "Save as CSV") {
-            val all = mutableListOf(first.columns)
-            var offset: Long? = 0
-            while (offset != null) { val page = api.tableRows(name, offset, asked, sort); all += page.rows; offset = page.next?.takeIf { it > (offset ?: 0) } }
-            csv(all).toByteArray()
-        }
+    key(asked, sort) { tableRowsOf(name, asked, sort) { sort = it } }
+}
+
+@Composable
+private fun Panel.tableRowsOf(name: String, asked: String, sort: Pair<String, Boolean>?, sortBy: (Pair<String, Boolean>?) -> Unit) {
+    var pages by remember { mutableStateOf<List<TablePage>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    fun more(offset: Long) = scope.launch {
+        loading = true
+        try { pages = pages + api.tableRows(name, offset, asked, sort) } catch (e: CancellationException) { throw e } catch (_: Exception) { error = "The server couldn’t read this table." } finally { loading = false }
+    }
+    LaunchedEffect(Unit) { more(0) }
+    val first = pages.firstOrNull()
+    if (first == null) { if (loading) SettingsSkeleton(4); return }
+    Hint(if (asked.isBlank()) "${first.total} rows. Tap a column to sort by it." else "${first.total} rows match.")
+    val rows = pages.flatMap { it.rows }
+    Column(Modifier.horizontalScroll(rememberScrollState())) {
+        // Wide tables stay readable at a fixed width, and long text opens in full on its row.
+        var open by remember { mutableStateOf<List<String>?>(null) }
+        Row { first.columns.take(40).forEach { column ->
+            TextButton({ sortBy(if (sort?.first != column) column to false else if (sort.second == false) column to true else null) }, Modifier.width(150.dp)) {
+                Text(column + when { sort?.first != column -> ""; sort?.second == true -> " ↓"; else -> " ↑" }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+            }
+        } }
+        for (row in rows) Surface({ open = row }) { Row { row.take(40).forEach { Text(it, Modifier.width(150.dp).padding(12.dp, 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) } } }
+        open?.let { row -> GlassDialog(name, { open = null }, DialogAction("Done") { open = null }, scrollBody = true) {
+            androidx.compose.foundation.text.selection.SelectionContainer { Column { first.columns.zip(row).forEach { (column, cell) -> Text(column, style = MaterialTheme.typography.labelMedium); Text(cell.ifEmpty { "empty" }, Modifier.padding(bottom = 12.dp)) } } }
+        } }
+    }
+    pages.last().next?.let { next -> press(if (loading) "Loading…" else "Show more rows", !loading) { more(next) } }
+    SaveDocument("$name.csv", "Save as CSV") {
+        val all = mutableListOf(first.columns)
+        var offset: Long? = 0
+        while (offset != null) { val page = api.tableRows(name, offset, asked, sort); all += page.rows; offset = page.next?.takeIf { it > (offset ?: 0) } }
+        csv(all).toByteArray()
     }
 }
 
