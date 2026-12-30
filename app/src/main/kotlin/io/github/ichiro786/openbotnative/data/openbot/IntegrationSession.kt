@@ -18,6 +18,7 @@ internal class IntegrationSession(
     val hostVersion: String? = null,
 ) {
     val adminChecked = MutableStateFlow<Boolean?>(null)
+    val voiceEvents = kotlinx.coroutines.flow.MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     /** What websites wait for: a yes to share a place, or a name and password. Read again after each event. */
     val browserAsks = MutableStateFlow(0L)
     val browserHolds = MutableStateFlow<Set<String>>(emptySet())

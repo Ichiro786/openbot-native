@@ -7,6 +7,17 @@ import bot.openbot.nativeapp.data.Phase3Prefs
 import bot.openbot.nativeapp.protocol.voiceClean
 import androidx.compose.runtime.rememberUpdatedState
 import bot.openbot.nativeapp.data.draftKey
+import bot.openbot.nativeapp.data.HearWith
+import bot.openbot.nativeapp.data.SpeechClient
+import bot.openbot.nativeapp.data.SpeechConfig
+import bot.openbot.nativeapp.data.SpeechFailure
+import bot.openbot.nativeapp.data.SpeechRecorder
+import bot.openbot.nativeapp.ui.settings.speechProblem
+import bot.openbot.nativeapp.ui.settings.wrapPcmAsWav
+import io.github.ichiro786.openbotnative.data.openbot.HOST_HEARING
+import io.github.ichiro786.openbotnative.data.openbot.integrationError
+import io.github.ichiro786.openbotnative.data.openbot.transcribe
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.DisposableEffect
@@ -1038,6 +1049,7 @@ fun Composer(
     /** Set where the message goes somewhere other than the chat itself, such as one of its threads. */
     deliver: ((text: String, attachments: List<bot.openbot.nativeapp.protocol.Attachment>, reply: String?) -> Unit)? = null,
     stop: (() -> Unit)? = null,
+    speech: SpeechConfig = SpeechConfig(),
 ) {
     val context = LocalContext.current
     val snackbar = LocalSnackbar.current
@@ -1112,6 +1124,29 @@ fun Composer(
             catch (_: Exception) { snackbar.showSnackbar("Cleanup unavailable. Kept your dictation.") }
         }
     }
+    val spoken = speech.listener(workspace.integrations.value?.can(HOST_HEARING) == true)
+    val recorder = remember(state) { SpeechRecorder() }
+    var recording by remember(state) { mutableStateOf<Job?>(null) }
+    fun record() {
+        partial = "Listening… tap the microphone when you're done"
+        recording = scope.launch {
+            try {
+                val pcm = recorder.record()
+                // Less than a third of a second holds no words.
+                if (pcm.size > SpeechRecorder.RATE * 2 / 3) {
+                    partial = "Writing it down…"
+                    val wav = wrapPcmAsWav(pcm)
+                    val text = if (spoken == HearWith.Host) (workspace.integrations.value ?: throw SpeechFailure("Your server isn't connected.")).transcribe(wav)
+                        else SpeechClient().hear(speech, wav, prefs.voiceLanguage.substringBefore('-').takeIf { it.length == 2 })
+                    if (text.isBlank()) snackbar.showSnackbar("No speech detected") else dictate(text)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: SpeechFailure) { snackbar.showSnackbar(speechProblem(e)) }
+            catch (e: Exception) { snackbar.showSnackbar(integrationError(e)) }
+            finally { partial = null; recording = null }
+        }
+    }
+    DisposableEffect(recorder) { onDispose { recorder.stop() } }
     val inline = remember(state, context) {
         InlineDictation(context, { partial = it }, { dictate(it) }) { reason ->
             partial = null
@@ -1121,14 +1156,14 @@ fun Composer(
     DisposableEffect(inline) { onDispose { inline.stop() } }
     fun listen() {
         partial = "Listening…"
-        try { inline.start(prefs.voiceLanguage) }
+        try { inline.start(prefs.voiceLanguage, offline = spoken == HearWith.Offline) }
         catch (_: Exception) {
             partial = null
             scope.launch { snackbar.showSnackbar("Speech recognition unavailable") }
         }
     }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) listen() else scope.launch { snackbar.showSnackbar("Allow microphone access to dictate") }
+        if (granted) { if (spoken in listOf(HearWith.Phone, HearWith.Offline)) listen() else record() } else scope.launch { snackbar.showSnackbar("Allow microphone access to dictate") }
     }
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { dictate(it) }
@@ -1137,7 +1172,7 @@ fun Composer(
     val voiceIntent = remember {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
     }
-    val useInline = remember(inline, prefs.voiceInlineDictation) { prefs.voiceInlineDictation && inline.isAvailable() }
+    val useInline = remember(inline, prefs.voiceInlineDictation, spoken) { spoken !in listOf(HearWith.Phone, HearWith.Offline) || spoken == HearWith.Offline && inline.isAvailable(true) || prefs.voiceInlineDictation && inline.isAvailable() }
     val canDictate = remember(useInline) { useInline || voiceIntent.resolveActivity(context.packageManager) != null }
 
     fun sent() {
@@ -1269,9 +1304,11 @@ fun Composer(
             },
             onVoice = if (canDictate) ({
                 when {
+                    recording != null -> recorder.stop()
                     !useInline -> voice.launch(voiceIntent)
                     partial != null -> { inline.stop(); partial = null }
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> listen()
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                        if (spoken in listOf(HearWith.Phone, HearWith.Offline)) listen() else record()
                     else -> mic.launch(Manifest.permission.RECORD_AUDIO)
                 }
             }) else null,

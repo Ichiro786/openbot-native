@@ -186,6 +186,7 @@ internal class LiveConnection(
                         frame is Reset -> session.browserRequests.value = emptyList()
                         message is RuntimeSnapshot -> session.browserSnapshot(message.snapshot)
                         event != null && change?.startsWith("browser-") == true -> session.browserEvent(event)
+                        event != null && change == "live-voice" -> session.voiceEvents.tryEmit(event)
                     }
                 }
                 if (frame is Reset || message is RuntimeSnapshot ||

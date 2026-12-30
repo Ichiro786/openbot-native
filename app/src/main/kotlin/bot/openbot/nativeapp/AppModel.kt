@@ -490,6 +490,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     suspend fun saveVoiceCall(config: bot.openbot.nativeapp.data.VoiceCallConfig?): Boolean =
         save { it.copy(voiceCall = config) } != null
 
+    internal val speech: StateFlow<bot.openbot.nativeapp.data.SpeechConfig> =
+        _vault.map { it?.speech ?: bot.openbot.nativeapp.data.SpeechConfig() }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, bot.openbot.nativeapp.data.SpeechConfig())
+
+    internal suspend fun saveSpeech(change: (bot.openbot.nativeapp.data.SpeechConfig) -> bot.openbot.nativeapp.data.SpeechConfig): Boolean =
+        save { it.copy(speech = change(it.speech ?: bot.openbot.nativeapp.data.SpeechConfig())) } != null
+
     private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** One-line problems the app says once, in a snackbar. */
     val problems = _problems.asSharedFlow()

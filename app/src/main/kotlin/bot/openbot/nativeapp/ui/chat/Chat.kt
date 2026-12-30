@@ -352,7 +352,9 @@ private fun Conversation(
         if (digests.isEmpty()) emptyMap()
         else all.filter { !it.isUser && it.kind == "text" && it.turnId in digests }.associate { it.turnId!! to it.id }.entries.associate { (turn, id) -> id to digests.getValue(turn) }
     }
-    val reader = rememberReader()
+    val prefs by model.settings.phase3.collectAsStateWithLifecycle(Phase3Prefs())
+    val speech by model.speech.collectAsStateWithLifecycle()
+    val reader = rememberReader(speech, prefs.voiceSpeed) { words -> scope.launch { snackbar.showSnackbar(words) } }
     val roomId = if (bot == null) roomIdOf(state, threadId) else null
     val room = roomId?.let { id -> state.rooms.firstOrNull { it.id == id } }
     val hasMore = when {
@@ -387,7 +389,6 @@ private fun Conversation(
     val handoff = remember(threadId) { ReplyHandoff() }
     val played = remember(threadId) { HashSet<String>() }
     val arrived = remember(threadId, messages, initial) { arrivals(messages, initial, openedAt) }
-    val prefs by model.settings.phase3.collectAsStateWithLifecycle(Phase3Prefs())
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val incoming by model.shared.collectAsStateWithLifecycle()
     incoming?.takeIf { it.destination == null ||
@@ -924,6 +925,7 @@ private fun Conversation(
                 messages = messages,
                 referencesOffered = wsConfig.referencesOffered,
                 referencesFiles = wsConfig.referencesFiles,
+                speech = speech,
             )
         }
 

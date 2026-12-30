@@ -70,6 +70,16 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import bot.openbot.nativeapp.data.PcmPlayer
+import bot.openbot.nativeapp.data.ReadWith
+import bot.openbot.nativeapp.data.SpeechClient
+import bot.openbot.nativeapp.data.SpeechConfig
+import bot.openbot.nativeapp.data.spokenText
+import bot.openbot.nativeapp.ui.settings.speechProblem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -176,11 +186,14 @@ fun StepsChip(steps: List<Message>, running: Boolean = false) {
     }
 }
 
-private val TTS_STRIP = Regex("[#>*_`~|]+")
-
-/** Reads one message at a time through the phone's text-to-speech engine; [speaking] is the id being read. */
+/**
+ * Reads one message at a time, with the phone's voice or the speech service that was chosen; [speaking] is the id being
+ * read. When a service fails, the phone's voice takes over and [onProblem] says why.
+ */
 @Stable
-class Reader(private val appContext: android.content.Context) {
+class Reader internal constructor(private val appContext: android.content.Context, private val speech: () -> SpeechConfig = { SpeechConfig() }, private val speed: () -> Float = { 1f }, private val onProblem: (String) -> Unit = {}) {
+    private val scope = kotlinx.coroutines.MainScope()
+    private var service: kotlinx.coroutines.Job? = null
     var speaking by mutableStateOf<String?>(null)
         private set
     private var tts: TextToSpeech? = null
@@ -219,17 +232,39 @@ class Reader(private val appContext: android.content.Context) {
     }
 
     private fun speakNow(engine: TextToSpeech, message: Message) {
-        engine.speak(splitAttachments(message.text).text.replace(TTS_STRIP, " "), TextToSpeech.QUEUE_FLUSH, null, message.id)
+        engine.setSpeechRate(speed())
+        engine.speak(spokenText(splitAttachments(message.text).text).take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, message.id)
     }
 
     fun toggle(message: Message) {
         if (speaking == message.id) {
             pending = null
             tts?.stop()
+            service?.cancel()
             speaking = null
             return
         }
+        pending = null
+        tts?.stop()
+        service?.cancel()
         speaking = message.id
+        val config = speech()
+        if (config.reader() == ReadWith.Phone) byPhone(message) else service = scope.launch {
+            try {
+                PcmPlayer().use { player ->
+                    player.speed = speed()
+                    SpeechClient().speak(config, spokenText(splitAttachments(message.text).text), player::play)
+                    player.finish()
+                }
+                finished(message.id)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                onProblem("${speechProblem(e)} Reading with this phone's voice instead.")
+                if (speaking == message.id) byPhone(message)
+            }
+        }
+    }
+
+    private fun byPhone(message: Message) {
         val engine = ensureTts()
         if (ready) speakNow(engine, message) else pending = message
     }
@@ -242,15 +277,19 @@ class Reader(private val appContext: android.content.Context) {
         pending = null
         ready = false
         speaking = null
+        scope.cancel()
         tts?.shutdown()
         tts = null
     }
 }
 
 @Composable
-fun rememberReader(): Reader {
+internal fun rememberReader(speech: SpeechConfig = SpeechConfig(), speed: Float = 1f, onProblem: (String) -> Unit = {}): Reader {
     val context = LocalContext.current.applicationContext
-    val reader = remember(context) { Reader(context) }
+    val config by rememberUpdatedState(speech)
+    val rate by rememberUpdatedState(speed)
+    val report by rememberUpdatedState(onProblem)
+    val reader = remember(context) { Reader(context, { config }, { rate }, { report(it) }) }
     DisposableEffect(reader) { onDispose { reader.shutdown() } }
     return reader
 }

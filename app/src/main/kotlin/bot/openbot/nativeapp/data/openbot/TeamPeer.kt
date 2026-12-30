@@ -55,13 +55,16 @@ class TeamPeer(private val callback: Callback) : ConnectionPeer {
         fun onError(error: PeerError)
     }
 
-    private companion object {
-        // Serializes initialization and keeps disposal off WebRTC's native callback stack.
-        val worker = Executors.newSingleThreadExecutor()
-        var initialized = false
-        var factory: PeerConnectionFactory? = null
+    companion object {
+        /** Sets WebRTC up once for the whole app, on the one thread that does so. */
+        suspend fun prepare(context: Context) = kotlinx.coroutines.suspendCancellableCoroutine<Unit> { ready -> worker.execute { ready.resumeWith(runCatching { factory(context); Unit }) } }
 
-        fun factory(context: Context): PeerConnectionFactory {
+        // Serializes initialization and keeps disposal off WebRTC's native callback stack.
+        private val worker = Executors.newSingleThreadExecutor()
+        private var initialized = false
+        private var factory: PeerConnectionFactory? = null
+
+        private fun factory(context: Context): PeerConnectionFactory {
             factory?.let { return it }
             if (!initialized) {
                 val options = PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
