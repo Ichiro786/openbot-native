@@ -111,12 +111,17 @@ sealed interface Link {
     data class Limited(val until: Long) : Link
     data class Offline(val reason: String, val retryAt: Long) : Link
     data object Removed : Link
+    /** The account session ended. The place and the [waiting] messages stay on this phone until the person signs in again. */
+    data class SignedOut(val waiting: List<String> = emptyList()) : Link
     /** The Cloud was deleted. */
     data object Gone : Link
 }
 
 /** A message written now still reaches the workspace: everywhere but a removed phone or a deleted Cloud. */
-val Link.takesMessages: Boolean get() = this !is Link.Removed && this !is Link.Gone
+val Link.takesMessages: Boolean get() = this !is Link.Removed && this !is Link.Gone && this !is Link.SignedOut
+
+/** [Link.Offline.retryAt] when nothing is timed: the server's own return connects us. */
+const val HOST_RETURNS = Long.MAX_VALUE
 
 data class Upload(
     val id: String,
@@ -383,9 +388,10 @@ class Workspace(
     internal fun unreadable() { _state.value = WorkspaceState(link = Link.Removed) }
 
     internal fun startOpenBot(context: android.content.Context,
-        record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit) {
+        record: io.github.ichiro786.openbotnative.data.openbot.StoredSession, revoked: () -> Unit,
+        rekeyed: (io.github.ichiro786.openbotnative.data.openbot.StoredSession) -> Unit = {}) {
         check(isOpenBot && saved.place.id == record.id)
-        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked, _streaming)
+        mobile = OpenBotWorkspace(scope, context, record, _state, integrationHub, ::local, log, { _errors.tryEmit(it) }, revoked, rekeyed, _streaming, _thinking)
         mobile?.connect()
     }
 
@@ -483,9 +489,12 @@ class Workspace(
                 restart.trySend(Unit)
             }
             Link.Connecting -> if (foreground() && wakeOnOpen()) wantWake = true
-            is Link.Waking, Link.Removed, Link.Gone -> Unit
+            is Link.Waking, Link.Removed, Link.Gone, is Link.SignedOut -> Unit
         }
     }
+
+    internal fun background(selected: Boolean) = mobile?.background(selected)
+    internal fun foreground(awayMs: Long) = mobile?.foreground(awayMs)
 
     fun stop() {
         mobile?.close()
@@ -1137,7 +1146,7 @@ class Workspace(
     }
 
     private fun local(item: Outgoing) = Message(
-        id = "$LOCAL${item.sendId}", role = "user", kind = "text", at = item.at, text = item.text,
+        id = "$LOCAL${item.sendId}", role = "user", kind = "text", at = item.at, text = if (isOpenBot) io.github.ichiro786.openbotnative.data.openbot.readTags(item.text) else item.text,
         parentId = null, sendId = item.sendId, from = null, tool = null, card = null, attachments = item.attachments,
         raw = buildJsonObject {
             put("pending", true)
@@ -1161,7 +1170,11 @@ class Workspace(
      * and goes once however many times the connection drops on the way.
      */
     internal suspend fun uploadAttachment(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit) =
-        if (isOpenBot) checkNotNull(mobile).upload(name, mime, bytes, progress) else need().upload(name, mime, bytes)
+        if (isOpenBot) checkNotNull(mobile).upload(name, mime, bot.openbot.nativeapp.data.openbot.UploadSource(bytes), progress) else need().upload(name, mime, bytes)
+
+    /** A file too large to hold in memory. Only OpenBot hosts take these. */
+    internal suspend fun uploadAttachment(name: String, mime: String, file: java.io.File, progress: (Float) -> Unit) =
+        checkNotNull(mobile).upload(name, mime, bot.openbot.nativeapp.data.openbot.UploadSource(file), progress)
 
     internal fun discardAttachment(id: String) { mobile?.discardAttachment(id) }
 
@@ -1513,28 +1526,9 @@ class Workspace(
         else if (roomId != null && (message == null || sequence != null)) team { markChannelRead(roomId, sequence) }
     }
 
-    internal fun answerOpenBotPrompt(bot: String, message: Message, input: Map<String, List<String>>, done: (Boolean) -> Unit) {
-        mobile?.answerPrompt(bot, message, input, done) ?: done(false)
-    }
-
-    internal fun saveVaultItem(bot: String, message: Message, kind: String, values: Map<String, String>, done: (Boolean) -> Unit) {
-        val session = integrations.value
-        val form = io.github.ichiro786.openbotnative.data.openbot.VaultForm.entries
-            .singleOrNull { it.name.lowercase() == kind }
-        if (session == null || form == null || session.offline ||
-            state.value.bots.singleOrNull { it.id == bot }?.messages?.singleOrNull { it.id == message.id }?.raw != message.raw)
-            return done(false)
-        scope.launch {
-            val ok = try {
-                session.savePrivateItem(form, values)
-                true
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
-            done(ok)
-        }
-    }
-
-    internal fun skipVaultRequest(bot: String, message: Message, done: (Boolean) -> Unit) {
-        mobile?.answerPrompt(bot, message, emptyMap(), done, skipVault = true) ?: done(false)
+    internal fun answerOpenBotPrompt(bot: String, message: Message, done: (Boolean) -> Unit,
+        body: (io.github.ichiro786.openbotnative.data.openbot.TeamPrompt) -> JsonObject?) {
+        mobile?.answerPrompt(bot, message, done, body) ?: done(false)
     }
 
     internal fun setAgentHidden(botId: String, hidden: Boolean) { mobile?.setArchived(botId, hidden) }

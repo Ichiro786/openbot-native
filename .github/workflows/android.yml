@@ -6,10 +6,17 @@ on:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/reliability-and-parity'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The merge commit and its base, for the motion check.
+          fetch-depth: 2
+      # The pull request's changes must not remove motion. A deliberate change carries the motion-change label.
+      - name: Check that no motion was removed
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'motion-change')
+        run: python3 tools/motion-guard.py HEAD^1 HEAD
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,6 +31,23 @@ jobs:
       - name: Verify release assembly
         if: github.event_name == 'pull_request'
         run: ./gradlew :app:assembleRelease -PopenbotNativeReleaseAbi=arm64-v8a
+
+      # The debug app has its own ID and the public debug key, so it installs beside the real one and never touches its data.
+      - name: Build a test app to install
+        if: github.event_name == 'pull_request'
+        run: |
+          ./gradlew :app:assembleDebug
+          version=$(sed -n 's/^ *versionName = "\([0-9.]*\(-rc[0-9]*\)\?\)".*/\1/p' app/build.gradle.kts)
+          short=$(echo "${{ github.event.pull_request.head.sha }}" | cut -c1-7)
+          mkdir -p dist && cp app/build/outputs/apk/debug/app-debug.apk "dist/OpenBotNative-$version-pr${{ github.event.number }}-$short-debug.apk"
+          (cd dist && sha256sum *.apk | tee -a "$GITHUB_STEP_SUMMARY")
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: OpenBotNative-test-app
+          path: dist/*-debug.apk
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Configure release push
         if: github.event_name == 'workflow_dispatch'
@@ -80,7 +104,9 @@ jobs:
           mkdir -p dist
           for abi in arm64-v8a; do
             ./gradlew :app:assembleRelease -PopenbotNativeReleaseAbi="$abi"
-            cp app/build/outputs/apk/release/app-release.apk "dist/OpenBotNative-$version-release-$abi.apk"
+            # A build of a branch other than main carries its commit, so it is never taken for the release itself.
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then name="$version"; else name="$version-${GITHUB_SHA::7}"; fi
+            cp app/build/outputs/apk/release/app-release.apk "dist/OpenBotNative-$name-release-$abi.apk"
           done
       - name: Check release APKs
         id: apk
@@ -106,7 +132,7 @@ jobs:
               echo "- ${badging%%$'\n'*}"
             } >> "$GITHUB_STEP_SUMMARY"
           done
-          (cd dist && sha256sum *.apk > SHA256SUMS)
+          (cd dist && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY")
           echo "path=dist/" >> "$GITHUB_OUTPUT"
           echo "- Signed with the repository's release key." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

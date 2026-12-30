@@ -35,8 +35,8 @@ interface PlaceStore {
  * unsent messages stay on this phone.
  */
 class SealedPlaceStore(context: Context, placeId: String, pairing: ByteArray? = null) : PlaceStore {
-    private val dir = File(context.noBackupFilesDir, "places/" + Codec.sha256(placeId.toByteArray()).joinToString("") { "%02x".format(it) }.take(32))
-        .let { root -> if (pairing == null) root else File(root, Codec.sha256(pairing).joinToString("") { "%02x".format(it) }) }
+    private val root = File(context.noBackupFilesDir, "places/" + Codec.sha256(placeId.toByteArray()).joinToString("") { "%02x".format(it) }.take(32))
+    private val dir = if (pairing == null) root else File(root, Codec.sha256(pairing).joinToString("") { "%02x".format(it) })
 
     suspend fun clearSnapshot() = lock.withLock {
         withContext(Dispatchers.IO) { java.nio.file.Files.deleteIfExists(File(dir, "snapshot.bin").toPath()) }
@@ -49,7 +49,37 @@ class SealedPlaceStore(context: Context, placeId: String, pairing: ByteArray? = 
 
     override suspend fun saveSnapshot(snapshot: Snapshot) = write("snapshot.bin", withContext(Dispatchers.Default) { snapshot.toJson().toString() })
 
-    override suspend fun outbox(): Outbox = read("outbox.bin").let { withContext(Dispatchers.Default) { Outbox.decode(it) } }
+    override suspend fun outbox(): Outbox {
+        adopt()
+        return read("outbox.bin").let { withContext(Dispatchers.Default) { Outbox.decode(it) } }
+    }
+
+    /**
+     * Pairing again gives this phone a new key and so a new folder. Bring over what was never sent (the place's ID already
+     * says that it is the same person on the same server), then drop the old folder.
+     */
+    private suspend fun adopt() = lock.withLock {
+        withContext(Dispatchers.IO) {
+            if (dir == root) return@withContext
+            for (old in root.listFiles { file -> file.isDirectory && file.name != dir.name }.orEmpty()) {
+                val kept = File(old, "outbox.bin")
+                if (kept.exists()) {
+                    val items = runCatching { Outbox.decode(String(open(kept.readBytes()))).items }.getOrNull() ?: continue
+                    val own = File(dir, "outbox.bin").takeIf { it.exists() }?.let { Outbox.decode(String(open(it.readBytes()))).items }.orEmpty()
+                    writeLocked("outbox.bin", Outbox(items + own).encode())
+                }
+                old.deleteRecursively()
+            }
+        }
+    }
+
+    /** Ends what the phone keeps of the server, except the messages that it never took. */
+    suspend fun clearChats() = lock.withLock {
+        screenReads = null
+        withContext(Dispatchers.IO) {
+            dir.listFiles().orEmpty().filter { it.name != "outbox.bin" }.forEach { it.delete() }
+        }
+    }
 
     override suspend fun saveOutbox(outbox: Outbox) = if (outbox.isEmpty) remove("outbox.bin") else
         lock.withLock { writeLocked("outbox.bin", withContext(Dispatchers.Default) { outbox.encode() }) }

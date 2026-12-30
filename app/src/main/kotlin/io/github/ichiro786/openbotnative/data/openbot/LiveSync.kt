@@ -11,15 +11,15 @@ private const val CHANNELS = "channel-chats-v1"
 private const val PINS = "sidebar-pins-v1"
 internal const val REQUEST_SCOPE = "approval-request-scope-v1"
 private val required = setOf(BASELINE, SyncNames.CAPABILITY, SyncNames.LOG_META_CAPABILITY)
-internal val capabilities = required + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, "pending-approval-v1", "file-request-id-v1", CALENDAR, ANDROID_PUSH,
+internal val capabilities = required + dashboardExtras + setOf("large-agent-lists-v1", "long-capability-lists-v1", REQUEST_SCOPE, "pending-approval-v1", "file-request-id-v1", CALENDAR, ANDROID_PUSH,
     "frame-deflate-v1", "conversation-delta-item-type-v1", "memory-changes-v1",
     "agent-memories-v1", "agent-builtin-memory-v1", "context-reset-v1",
     "vault-v1", "vault-v2", "agent-fast-mode-v1", "openbot-credits-events-v1", "usage-limit-event-v1",
     "message-pins-v1", "message-delete-v1", "agent-tasks-v1", "channel-chats-v1",
-    "sidebar-pins-v1", "agent-hidden-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",
+    "sidebar-pins-v1", "agent-hidden-v1", "channel-picture-v1", "channel-parallel-limit-v1", "channel-assignment-limit-v1", "channel-isolation-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",
     "provider-account-code-v1", "antigravity-account-code-sign-in-v1", "provider-account-pool-v1",
     "provider-account-keys-v1", "provider-account-api-keys-v1", "provider-many-accounts-v1", "provider-many-accounts-v2",
-    "browser-view", "browser-user-control", "browser-navigation", "installed-skills", "github-skills-v1", "password-managers-v1",
+    LIVE_VOICE, HOST_HEARING, "live-voice-threads-v1", "live-voice-languages-v1", "live-voice-unsent-words-v1", "browser-view", BROWSER_PLACES, BROWSER_SIGN_IN, "browser-local-http-sign-in", "browser-view-dialog-v1", "browser-view-file-chooser-v1", "browser-site-data-v1", "browser-profiles-v1", "browser-profiles-events-v1", "browser-proxies-v1", "browser-user-control", "browser-navigation", "installed-skills", "github-skills-v1", "password-managers-v1",
     "antigravity-code-sign-in-v1", "providers-v1", "providers-v3", "providers-v4", "mistral-code-sign-in-v1", "providers-v5", "providers-v8", "claude-api-key-v1", "codex-api-key-v1",
     "custom-provider-edit-v1", "custom-provider-harness-v1", "provider-default-v1", "model-visibility-v1",
     "model-visibility-kept-v1", "provider-use-v1", "provider-accounts-v1", "provider-accounts-events-v1",
@@ -27,7 +27,13 @@ internal val capabilities = required + setOf("large-agent-lists-v1", "long-capab
     "plugin-catalog-v1", "connectors-v1", "github-accounts-v1", "whatsapp-connector-v1",
     "onepassword-connector-v1", "bitwarden-connector-v1", "agent-install-v1", "agent-update-v1",
     "ui-block-vault-v1", "ui-block-location-v1", "ui-block-health-v1",
-    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1")
+    "sidebar-folders-v1", "skills-admin-v1", "skills-events-v1", "library-folders-events-v1", NOTIFICATION_RULES, MANY_ATTACHMENTS, "attachment-ranges-v1", "attachment-preview-v1",
+    "agent-turn-retry-v1", "prompt-suggestion-v1", "model-switch-error-v1", "agent-error-link-v1", "context-estimate-v1", "side-question-threads-v1",
+    "agent-threads-archive-v1", "agent-archived-threads-v1", "thread-models-v1", "agent-thread-unread-v1", "agent-thread-reads-events-v1", "agent-thread-naming-v1",
+    "channel-compact-availability-v1", "channel-threads-v1",
+    "channel-task-waits-v2", "channel-task-waits-v3", "channel-task-waits-v4", "channel-parallel-limit-v1", "channel-assignment-limit-v1", "channel-task-retry-v1", "email-v1", "email-templates-v1", "email-sync-v1", "follow-ups-v1", "proactive-assistance-v1", "agent-background-work-v1")
+
+internal const val MANY_ATTACHMENTS = "message-attachments-v1"
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 internal class Gap : IOException("Event sequence gap")
@@ -171,6 +177,20 @@ internal class LiveSync(private val key: ServerKey) {
 
 internal val channelCommand = Route("POST", "/v1/channels/commands")
 
+internal suspend fun OpenBotRpc.stopTurn(chat: ChatKey, turn: String) {
+    if (chat.kind == TargetKind.AGENT) http(Routes.stop(chat.id), buildJsonObject { put("turnId", turn) }, capabilities)
+    else http(channelCommand, buildJsonObject {
+        put("type", "stop")
+        put("channelId", chat.id)
+        put("taskId", turn)
+        put("operationId", UUID.randomUUID().toString())
+        put("recipientAgentId", JsonNull)
+    }, capabilities)
+}
+
+/** A busy host can take a while to accept a message. The link is checked separately, so waiting costs nothing. */
+private const val SEND_WAIT = 120_000L
+
 /** Keep a bounded receipt history. A failed call can be retried with the original idempotency key. */
 internal class Sends {
     private val pending = mutableSetOf<String>()
@@ -184,7 +204,9 @@ internal class Sends {
             val body = buildJsonObject {
                 put("text", text)
                 put("replyToMessageId", reply)
-                put("attachmentDraftIds", JsonArray(attachments.map(::JsonPrimitive)))
+                // Hosts before message-attachments-v1 take ten. The composer allows more only where the host does.
+                put("attachmentDraftIds", JsonArray(attachments.take(10).map(::JsonPrimitive)))
+                if (attachments.size > 10) put("moreAttachmentDraftIds", JsonArray(attachments.drop(10).map(::JsonPrimitive)))
                 if (channel) {
                     put("type", "send")
                     put("channelId", chat.id)
@@ -192,7 +214,7 @@ internal class Sends {
                     put("recipientAgentId", recipient)
                 } else put("clientMessageId", id)
             }
-            val receipt = rpc.http(if (channel) channelCommand else Routes.send(chat.id), body, capabilities).jsonObject
+            val receipt = rpc.http(if (channel) channelCommand else Routes.send(chat.id), body, capabilities, SEND_WAIT).jsonObject
             val valid = if (channel) receipt.text("id") == chat.id
                 else !receipt.text("messageId").isNullOrBlank() && receipt["deliveries"] is JsonArray
             if (!valid) throw RpcFailure.Malformed()

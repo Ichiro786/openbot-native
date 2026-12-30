@@ -115,6 +115,7 @@ private fun VisibleEffect(vararg keys: Any?, block: suspend CoroutineScope.() ->
 fun DesktopViewerScreen(model: AppModel, botId: String?, onBack: () -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return Loading(Modifier.fillMaxSize())
+    if (ws.isOpenBot) return ServerScreen(ws, onBack)
 
     var computers by remember(ws) { mutableStateOf<List<ComputerFrameItem>>(emptyList()) }
     var selectedId by remember(ws, botId) { mutableStateOf<String?>(null) }

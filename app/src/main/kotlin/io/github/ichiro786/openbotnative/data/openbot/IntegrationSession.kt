@@ -18,11 +18,16 @@ internal class IntegrationSession(
     val hostVersion: String? = null,
 ) {
     val adminChecked = MutableStateFlow<Boolean?>(null)
+    val voiceEvents = kotlinx.coroutines.flow.MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
+    /** What websites wait for: a yes to share a place, or a name and password. Read again after each event. */
+    val browserAsks = MutableStateFlow(0L)
     val browserHolds = MutableStateFlow<Set<String>>(emptySet())
     val browserRequests = MutableStateFlow<List<JsonObject>>(emptyList())
     val creditRevision = MutableStateFlow(0L)
     val sidebarRevision = MutableStateFlow(0L)
     val taskRevision = MutableStateFlow(0L)
+    val noticeRevision = MutableStateFlow(0L)
+    val turns = TurnNotices()
     @Volatile private var active = true
     internal val mcpChecks = McpChecks()
     internal fun retire() { active = false; mcpChecks.clear() }
@@ -64,17 +69,47 @@ internal class IntegrationSession(
             require(avatarVersion.length in 1..256)
             "/v1/agents/${segment(id)}/avatar?v=" + java.net.URLEncoder.encode(avatarVersion, "UTF-8")
         }
-        return rpc.download(path, if (avatarVersion != null) 524288 else 10 * 1024 * 1024).also { checkActive() }
+        return rpc.download(path, if (avatarVersion != null) 524288 else INLINE_BYTES).also { checkActive() }
+    }
+
+    internal suspend fun channelImage(id: String): ByteArray {
+        checkActive()
+        return rpc.download("/v1/channels/image?channelId=${segment(id)}", 524288).also { checkActive() }
+    }
+
+    /** A small picture of an image or of a video's first frame, made by the host. */
+    internal suspend fun preview(id: String, video: Boolean): ByteArray {
+        checkActive()
+        return rpc.download("/v1/attachments/${segment(id)}/preview" + if (video) "?poster=1" else "", 4 * 1024 * 1024).also { checkActive() }
+    }
+
+    /**
+     * Brings an attachment to [into], in pieces where the host can, so a dropped link continues where it stopped.
+     * What has arrived so far waits beside it under another name.
+     */
+    internal suspend fun fetch(id: String, size: Long?, into: java.io.File, progress: (Float) -> Unit = {}): java.io.File {
+        checkActive()
+        if (into.length() > 0 && (size == null || into.length() == size)) return into
+        val limit = bot.openbot.nativeapp.data.openbot.OPENBOT_ATTACHMENT_BYTES
+        if (size != null && size > limit) throw RpcFailure.Http(413)
+        val ranges = size != null && size > RANGE_BYTES && "attachment-ranges-v1" in offered
+        return pullFile("/v1/attachments/${segment(id)}", size, ranges, into, progress) { path, out, received ->
+            rpc.download(path, limit, out, received).also { checkActive() }
+        }
     }
 
     suspend fun editors() = Editors.open(rpc, offered, absent, changed) { active }
 
     internal suspend fun browserView(tab: String, viewport: BrowserViewport?, ready: (suspend (JsonObject) -> Unit) -> Unit,
-        frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
+        note: (BrowserNote) -> Unit = {}, frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
         if (offline || "browser-view" in absent) throw RpcFailure.Unsupported()
         checkActive()
-        rpc.browserView(tab, browserViewOptions(viewport, absent), ready, frame)
+        rpc.browserView(tab, browserViewOptions(viewport, absent, offered), ready, { text -> browserNote(text)?.let(note) }, frame)
     }
+
+    /** The page that shows the server's screen, and what it loads. Only paths of its own session go through. */
+    internal suspend fun screenCall(method: String, path: String, body: JsonElement, upload: Pair<String, ByteArray>?) = run { checkActive(); rpc.exchange(method, path, body, upload) }
+    internal suspend fun screenStream(path: String, text: (String) -> Unit, binary: (ByteArray) -> Unit, end: (String?) -> Unit) = run { checkActive(); rpc.screenStream(path, text, binary, end) }
 
     internal val cached: IntegrationSession?
         get() = if (offline) this else screens?.let { IntegrationSession(rpc, offered, absent, apiUrl, screens = it, offline = true) }
@@ -91,6 +126,13 @@ internal class IntegrationSession(
 
     internal suspend fun saveConnector(id: String, data: JsonObject) {
         screens?.save("connector:$id", data)
+    }
+
+    /** For the few calls that wait for a model to answer. */
+    internal suspend fun callFor(route: Route, body: JsonElement, timeoutMillis: Long, feature: String? = null): JsonElement {
+        if (offline) throw RpcFailure.Unsupported("offline")
+        checkActive()
+        return rpc.http(route, body, naming(listOfNotNull(feature)), timeoutMillis).also { checkActive() }
     }
 
     suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false, admin: Boolean = false): JsonElement {
@@ -122,6 +164,10 @@ internal class IntegrationSession(
     }
 
 }
+
+/** What may be read into memory at once. Anything larger goes through [IntegrationSession.fetch]. */
+private const val INLINE_BYTES = 10 * 1024 * 1024
+internal const val RANGE_BYTES = 4L * 1024 * 1024
 
 internal class IntegrationHub {
     private val current = MutableStateFlow<IntegrationSession?>(null)
@@ -158,13 +204,15 @@ internal class IntegrationHub {
     fun event(type: String?) {
         when (type) {
             "openbot-credits-changed" -> current.value?.creditRevision?.update { it + 1 }
+            "notification-rules-changed" -> current.value?.noticeRevision?.update { it + 1 }
             "sidebar-folders-changed" -> current.value?.sidebarRevision?.update { it + 1 }
             "agent-tasks-changed", "agent-task-conversation" -> current.value?.taskRevision?.update { it + 1 }
+            "browser-permissions-changed", "browser-http-sign-in-changed" -> current.value?.browserAsks?.update { it + 1 }
             "vault-changed", "usage-limit-reached", "agent-session-settings-changed", "dashboard-pages-changed",
             "status", "bots-changed", "agents-changed", "channels-changed", "message-pins-changed", "dashboard-changed",
             "channel-memories-changed", "provider-accounts-changed", "skills-changed", "library-folders-changed",
             "agent-access-changed", "workflows-changed", "routines-changed", "channel-routines-changed",
-            "workflow-folders-changed", "usage-changed", "usage-credits-changed" -> invalidate()
+            "workflow-folders-changed", "browser-profiles-changed", "browser-proxies-changed", "email-changed", "email-templates-changed", "email-sync-changed", "follow-ups-changed", "proactive-assistance-changed", "usage-changed", "usage-credits-changed" -> invalidate()
         }
     }
 
@@ -228,4 +276,33 @@ internal fun IntegrationSession.diagnostics(admin: Boolean?, firebase: Boolean, 
             add("$label · " + if (available) "Available" else "Not advertised")
         }
     }.joinToString("\n")
+}
+
+/** Fills [into] from [read], a piece at a time when [ranges] is set. An earlier attempt's checked pieces are kept. */
+internal suspend fun pullFile(path: String, size: Long?, ranges: Boolean, into: java.io.File, progress: (Float) -> Unit,
+    read: suspend (String, java.io.OutputStream, (Int) -> Unit) -> Int): java.io.File {
+    val io = kotlinx.coroutines.Dispatchers.IO
+    val part = java.io.File(into.path + ".part")
+    kotlinx.coroutines.withContext(io) {
+        into.parentFile?.mkdirs()
+        if (!ranges || part.length() > checkNotNull(size)) part.delete()
+    }
+    while (!ranges || part.length() < checkNotNull(size)) {
+        val start = part.length()
+        val query = if (ranges) "?offset=$start&length=${minOf(RANGE_BYTES, checkNotNull(size) - start)}" else ""
+        var whole = false
+        val done = try {
+            java.io.FileOutputStream(part, true).use { out ->
+                read(path + query, out) { received -> if (size != null && size > 0) progress((start + received).toFloat() / size) }
+            }.also { whole = true }
+        } finally {
+            // Keep only what was checked against its own sum.
+            if (!whole) java.io.RandomAccessFile(part, "rw").use { it.setLength(start) }
+        }
+        if (!ranges) break
+        // A short piece means that the file changed on the server.
+        if (done == 0 || part.length() != start + done) { part.delete(); malformed() }
+    }
+    kotlinx.coroutines.withContext(io) { if (!part.renameTo(into)) throw java.io.IOException("Could not keep the file") }
+    return into
 }

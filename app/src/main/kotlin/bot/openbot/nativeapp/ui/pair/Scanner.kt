@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.PairState
+import bot.openbot.nativeapp.protocol.openbot.InviteLink
 import bot.openbot.nativeapp.protocol.Links
 import bot.openbot.nativeapp.protocol.MAX_RETURN_LENGTH
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -107,6 +108,12 @@ fun ScannerScreen(model: AppModel, onBack: () -> Unit, onCode: () -> Unit, onAcc
             paused = false
             last = text
             at = now
+            val invite = InviteLink.parse(text)
+            if (invite != null) {
+                unreadable = false
+                model.invite.value = invite
+                return@CameraScan
+            }
             val input = Links.readScanned(text)
             unreadable = input == null
             if (input != null) model.pairingInput(input)

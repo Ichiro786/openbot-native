@@ -30,6 +30,11 @@ import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.automirrored.rounded.KeyboardTab
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -56,6 +61,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -134,6 +140,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
     val haptic = rememberHaptic()
     val snackbar = LocalSnackbar.current
     val still = LocalOpenBot.current.reducedMotion
+    val context = LocalContext.current
     val request = requestedTakeover(session, botId)
     val requested = request?.text("tabId")
     val requestId = request?.get("requestId") as? JsonPrimitive
@@ -156,11 +163,12 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
     var previewOnly by remember(session, tab?.id) { mutableStateOf(false) }
     var held by remember(session, botId) { mutableStateOf<String?>(null) }
     val holds = session?.browserHolds?.collectAsStateWithLifecycle()?.value.orEmpty()
-    val controlling = held != null && held == tab?.id && held in holds && owner == requestId && held == requested
+    // Control taken for an agent's request lasts as long as the request. Control the person took for themselves lasts until they let go.
+    val controlling = held != null && held == tab?.id && held in holds && (owner == null || owner == requestId && held == requested)
     val inUse = !controlling && tab?.id in holds
     LaunchedEffect(holds) { if (held !in holds) held = null }
     val ready = session != null && !busy && tabs != null && listError == null
-    val canTake = requested != null && requested == tab?.id && ready && !inUse && input != null && page != null && session?.absent?.contains("browser-user-control") == false
+    val canTake = tab != null && ready && !inUse && input != null && page != null && session?.absent?.contains("browser-user-control") == false
     var typing by remember(session, tab?.id, controlling) { mutableStateOf(false) }
     val showKeyboard = typing && controlling
     var editing by remember(ws, botId) { mutableStateOf(!startUrl.isNullOrBlank()) }
@@ -168,6 +176,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     var landscape by rememberSaveable { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf<BrowserTab?>(null) }
     val scope = key(session) { rememberCoroutineScope() }
     val queue = remember(session, botId) { Mutex() }
     fun send(values: List<JsonObject>) {
@@ -180,7 +189,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
                     val id = held ?: return@withLock
                     for (value in values) {
                         if (input !== live || id != tab?.id || id !in peer.browserHolds.value ||
-                            requestId == null || peer.takeover(botId, id, requestId) == null) break
+                            owner?.let { peer.takeover(botId, id, it) == null } == true) break
                         live(value)
                     }
                 }
@@ -221,19 +230,20 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
 
     fun take() {
         val id = tab?.id ?: return
-        if (!canTake || requestId == null) return
+        if (!canTake) return
+        val asked = requestId?.takeIf { requested == id }
         autoTake = false
         taking = true
         haptic(Haptic.CONFIRM)
         runCommand("Taking control…", ::take) {
             try {
-                if (takeover(botId, id, requestId) == null) return@runCommand
+                if (asked != null && takeover(botId, id, asked) == null) return@runCommand
                 browserControl(id, true)
-                if (takeover(botId, id, requestId) == null) {
+                if (asked != null && takeover(botId, id, asked) == null) {
                     browserControl(id, false)
                     return@runCommand
                 }
-                owner = requestId
+                owner = asked
                 selected = id
                 held = id
             } finally { taking = false }
@@ -245,8 +255,8 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
         val id = held
         if (id == null) back() else if (!busy) runCommand(if (complete) "Handing back…" else "Letting go…", { leave(complete) }) {
             release()
-            if (complete && requestId != null) completeBrowserRequest(botId, id, requestId)
-            back()
+            owner?.takeIf { complete }?.let { completeBrowserRequest(botId, id, it) }
+            if (!complete || owner != null) back()
         }
     }
     Immersive(fullscreen)
@@ -257,7 +267,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
         if (editing) { editing = false; prefill = null } else if (typing) typing = false else fullscreen = false
     }
     LaunchedEffect(held, requestId, requested, busy) {
-        if (!busy && held != null && (owner != requestId || held != requested)) runCommand("Letting go…") { release() }
+        if (!busy && held != null && owner != null && (owner != requestId || held != requested)) runCommand("Letting go…") { release() }
     }
     LaunchedEffect(canTake, tab?.id, requested) {
         if (autoTake && canTake && requested == tab?.id) take()
@@ -350,6 +360,20 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
             }
         }
     }
+    val notes = remember(session, tab?.id) { PageNotes() }
+    var trackpad by rememberSaveable { mutableStateOf(false) }
+    val clipboard = remember { context.getSystemService(android.content.ClipboardManager::class.java) }
+    fun copy(text: String) { clipboard.setPrimaryClip(android.content.ClipData.newPlainText("From the page", text)); scope.launch { snackbar.showSnackbar("Copied to the phone") } }
+    fun paste() {
+        val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+        browserPaste(text)?.let { send(listOf(it)) } ?: scope.launch { snackbar.showSnackbar("The phone's clipboard is empty") }
+    }
+    fun copyFromPage() = send(listOf(buildJsonObject { put("type", "copy") }))
+    notes.onCopied = { copied -> if (copied == null) scope.launch { snackbar.showSnackbar("That is too long to copy") } else {
+        copy(copied)
+        // Cut takes the text off the page only once the phone has it.
+        if (notes.cutting) { notes.cutting = false; send(listOf(buildJsonObject { put("type", "cut"); put("text", copied) })) }
+    } }
     val density = LocalDensity.current
     var stage by remember { mutableStateOf(IntSize.Zero) }
     var viewport by remember { mutableStateOf<BrowserViewport?>(null) }
@@ -369,13 +393,13 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
             while (isActive) {
                 var ended: Exception? = null
                 try {
-                    peer.browserView(id, size, { input = it; previewOnly = false; pageError = null; failures = 0 }) { frame ->
+                    peer.browserView(id, size, { input = it; previewOnly = false; pageError = null; failures = 0 }, { note -> scope.launch { notes.take(note) } }) { frame ->
                         withContext(Dispatchers.Default) { decodeBrowserBitmap(frame.image) }
                             ?.let { page = BrowserPage(it, frame.width, frame.height) }
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { ended = e }
-                finally { input = null }
+                finally { input = null; notes.clear() }
                 previewOnly = true
                 failures++
                 // Still pictures until the live view is worth another try. A host without live views stays on them.
@@ -402,8 +426,8 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
     val haze = remember { HazeState() }
     val address = prefill ?: tab?.url.orEmpty()
     val status = browserStatus(name, session != null, doing, tab, controlling, inUse, requested != null && requested == tab?.id, previewOnly, page != null)
-    val control: (@Composable () -> Unit)? = if (tab != null && (controlling || requested == tab.id)) ({
-        Pill(if (controlling) "Hand back" else "Take control", enabled = if (controlling) !busy else canTake, strong = true,
+    val control: (@Composable () -> Unit)? = if (tab != null && (controlling || !inUse && session?.absent?.contains("browser-user-control") == false)) ({
+        Pill(if (!controlling) "Take control" else if (owner == null) "Let go" else "Hand back", enabled = if (controlling) !busy else canTake, strong = true,
             onClick = { if (controlling) { haptic(Haptic.CONFIRM); leave(true) } else take() }, modifier = Modifier.testTag("browser.control"))
     }) else if (requested != null && tabs.orEmpty().any { it.id == requested }) ({
         Pill("Show request", enabled = !busy, strong = true, onClick = { choose(requested) }, modifier = Modifier.testTag("browser.request"))
@@ -426,9 +450,10 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
                     description = "${tab.label}, the page in $name's browser", haptic = haptic, send = ::send,
                     onViewOnlyTap = {
                         if (snackbar.currentSnackbarData == null) scope.launch {
-                            snackbar.showSnackbar(if (requested == tab.id) "Take control to use the page" else "View only. $name can ask you to take over when it needs you.")
+                            snackbar.showSnackbar(if (inUse) "Someone else is using this tab" else "Take control to use the page")
                         }
                     },
+                    trackpad = trackpad,
                 )
             }
             if (page == null || tab == null) Box(Modifier.align(Alignment.Center).padding(24.dp)) {
@@ -452,6 +477,14 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
                         onReload = { if (tab == null) refresh++ else act("reload") }) {
                         add(MenuAction("New tab", Icons.Rounded.Add, "browser.menu.newtab", enabled = !busy) { open(BROWSER_HOME) })
                         if (tab != null) add(MenuAction("Close this tab", Icons.Rounded.Close, "browser.menu.closetab", enabled = !busy && !inUse) { close(tab.id) })
+                        add(MenuDivider)
+                        add(MenuAction("Trackpad", Icons.Rounded.Mouse, "browser.menu.trackpad", selected = trackpad) { trackpad = !trackpad })
+                        if (controlling) {
+                            add(MenuAction("Paste from the phone", Icons.Rounded.ContentPaste, "browser.menu.paste") { paste() })
+                            add(MenuAction("Copy the selection", Icons.Rounded.ContentCopy, "browser.menu.copy") { copyFromPage() })
+                            add(MenuAction("Select everything", Icons.Rounded.SelectAll, "browser.menu.all") { send(browserKey("a", true, META)) })
+                        }
+                        if (tab != null && session?.can("browser-site-data-v1") == true && tab.host != null) add(MenuAction("Clear this site's data", Icons.Rounded.DeleteSweep, "browser.menu.clear", enabled = !busy && !inUse) { clearing = tab })
                         add(MenuDivider)
                         add(MenuAction("Full screen", Icons.Rounded.Fullscreen, "browser.menu.fullscreen") { fullscreen = true })
                         add(MenuAction("Landscape", Icons.Rounded.ScreenRotation, "browser.menu.landscape", selected = landscape) { landscape = !landscape })
@@ -485,7 +518,7 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
                         }
                     }
                     AnimatedVisibility(showKeyboard, enter = if (still) EnterTransition.None else slideInVertically { it } + fadeIn(), exit = if (still) ExitTransition.None else slideOutVertically { it } + fadeOut()) {
-                        BrowserKeys(::send) { typing = false }
+                        BrowserKeys(::send, ::paste, ::copyFromPage) { typing = false }
                     }
                 }
             }
@@ -499,6 +532,10 @@ internal fun OpenBotBrowser(ws: Workspace, botId: String, name: String, threadId
                 Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)) { control() }
         }
     }
+    clearing?.let { target -> GlassDialog("Clear ${target.host}'s data?", "Its cookies and saved data go from this browser profile, so you and the agents that share it are signed out there.", onDismiss = { clearing = null },
+        confirm = DialogAction("Clear") { clearing = null; runCommand("Clearing…") { clearSite(target.id, target.url); call(Route("POST", "/v1/browser/reload"), ref("tabId", target.id), write = true); refresh++ } }) }
+    if (controlling && tab != null) PageNotesView(notes, ws, tab, ::send, ::copy, ::paste, ::copyFromPage) { act(it) }
+    session?.let { peer -> tab?.let { SiteQuestions(peer, it) } }
     if (help) GlassDialog("If $name can't open pages", browserHelp(name), onDismiss = { help = false },
         confirm = DialogAction("Got it", "browser.help.ok") { help = false }, tag = "browser.help")
 }
@@ -653,18 +690,20 @@ private fun BrowserProblem(text: String, enabled: Boolean, retry: (() -> Unit)?,
 
 /** Types straight onto the page. The field stays out of sight and is a password field, so the keyboard learns nothing from it. */
 @Composable
-private fun BrowserKeys(send: (List<JsonObject>) -> Unit, onClose: () -> Unit) {
+private fun BrowserKeys(send: (List<JsonObject>) -> Unit, paste: () -> Unit, copy: () -> Unit, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val haptic = rememberHaptic()
     val ink = MaterialTheme.colorScheme.onSurface
     val sentinel = " "
     var value by remember { mutableStateOf(TextFieldValue(sentinel, TextRange(1))) }
+    // A held key counts for the next key only, as on a phone's own keyboard.
+    var held by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
     @Composable
     fun Key(label: String, code: String, icon: ImageVector? = null) = Box(
         Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).background(ink.copy(alpha = 0.08f))
-            .clickable(role = Role.Button, onClickLabel = label) { haptic(Haptic.TAP); send(browserKey(code)) }
+            .clickable(role = Role.Button, onClickLabel = label) { haptic(Haptic.TAP); send(browserKey(code, modifiers = held)); held = 0 }
             .padding(horizontal = 12.dp).testTag("browser.key.${code.lowercase()}"),
         contentAlignment = Alignment.Center,
     ) {
@@ -672,12 +711,20 @@ private fun BrowserKeys(send: (List<JsonObject>) -> Unit, onClose: () -> Unit) {
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).glass(RoundedCornerShape(24.dp)).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((label, bit) in listOf("Ctrl" to CONTROL, "Alt" to ALT, "Shift" to SHIFT, "⌘" to META)) FilterChip(held and bit != 0, { haptic(Haptic.TAP); held = held xor bit }, { Text(label) }, Modifier.height(48.dp))
             Key("Esc", "Escape")
             Key("Tab", "Tab", Icons.AutoMirrored.Rounded.KeyboardTab)
             Key("←", "ArrowLeft")
             Key("↑", "ArrowUp")
             Key("↓", "ArrowDown")
             Key("→", "ArrowRight")
+            Key("Home", "Home")
+            Key("End", "End")
+            Key("PgUp", "PageUp")
+            Key("PgDn", "PageDown")
+            Key("Del", "Delete")
+            TextButton(copy) { Text("Copy") }
+            TextButton(paste) { Text("Paste") }
         }
         Spacer(Modifier.width(6.dp))
         Key("Delete backwards", "Backspace", Icons.AutoMirrored.Rounded.Backspace)
@@ -686,7 +733,8 @@ private fun BrowserKeys(send: (List<JsonObject>) -> Unit, onClose: () -> Unit) {
         BasicTextField(value, onValueChange = { next ->
             val edit = typedEdit(value.text, next.text, sentinel)
             repeat(edit.erased) { send(browserKey("Backspace")) }
-            if (edit.typed.isNotEmpty()) send(browserEdit("", edit.typed))
+            if (edit.typed.isNotEmpty() && held != 0) { send(browserKey(edit.typed.takeLast(1).lowercase(), true, held)); held = 0 }
+            else if (edit.typed.isNotEmpty()) send(browserEdit("", edit.typed))
             value = if (edit.restart || next.composition == null && next.text.length > 64) TextFieldValue(sentinel, TextRange(1)) else next
         }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Send, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onSend = { send(browserKey("Enter")) }),

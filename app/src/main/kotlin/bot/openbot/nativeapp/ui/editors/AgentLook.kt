@@ -196,7 +196,7 @@ private fun FaceOptions(options: List<String>, current: String?, avatar: AgentAv
     }
 }
 
-private val providerNames = mapOf(
+internal val providerNames = mapOf(
     "codex" to "ChatGPT", "claude" to "Claude", "grok" to "Grok", "opencode" to "OpenCode",
     "antigravity" to "Gemini", "cursor" to "Cursor", "cline" to "Cline", "kimi" to "Kimi", "devin" to "Devin",
     "copilot" to "GitHub Copilot", "mistral" to "Mistral", "pi" to "Pi", "muse" to "Muse",

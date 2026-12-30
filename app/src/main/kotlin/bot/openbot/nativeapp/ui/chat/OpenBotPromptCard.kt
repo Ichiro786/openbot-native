@@ -31,7 +31,9 @@ import io.github.ichiro786.openbotnative.data.openbot.TeamPrompt
 @Composable
 internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: Workspace, bot: String?) {
     val state by workspace.state.collectAsStateWithLifecycle()
-    val inputs = remember(workspace, bot, message.id, message.card) { mutableStateMapOf<String, List<String>>() }
+    val inputs = remember(workspace, bot, message.id, message.card) { mutableStateMapOf<String, List<String>>().apply {
+        prompt.fields.forEach { field -> field.value?.takeIf(String::isNotBlank)?.let { put(field.id, listOf(it)) } }
+    } }
     var pending by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
     var sent by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
     var failed by remember(workspace, bot, message.id, message.card) { mutableStateOf(false) }
@@ -45,7 +47,7 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
         mutableStateOf(false)
     }
     if (vault != null) androidx.lifecycle.compose.LifecycleStartEffect(inputs) {
-        onStopOrDispose { inputs.clear() }
+        onStopOrDispose { prompt.fields.filter { it.secret }.forEach { inputs.remove(it.id) } }
     }
     val online = state.link is Link.Online
     val canEdit = bot != null && prompt.canAnswer && online && !pending && !sent && !saved
@@ -59,46 +61,41 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
     }
     val vaultValues = inputs.mapValues { it.value.firstOrNull().orEmpty() }
         .filterKeys { id -> prompt.fields.any { it.id == id } }
-    val validation = vault?.error(vaultValues)
+    val validation = vault?.error(vaultValues, asked = true)
     fun skip() {
         if (bot == null || pending) return
         inputs.clear()
         pending = true
-        workspace.skipVaultRequest(bot, message) {
+        workspace.answerOpenBotPrompt(bot, message, {
             pending = false
             sent = it
             failed = !it
-        }
+        }) { it.skip() }
     }
     fun canSubmit(action: String?) = canEdit && if (prompt.vaultKind != null)
-        validation == null && android.os.Build.VERSION.SDK_INT >= 30
+        validation == null
         else prompt.answer(answersWith(action)) != null
     fun submit(action: String? = null) {
         if (!canSubmit(action)) return
         pending = true
         failed = false
         if (prompt.vaultKind != null) {
-            scope.launch {
-                if (android.os.Build.VERSION.SDK_INT < 30 || !authenticate(context, "Save to host vault")) {
-                    pending = false
-                    failed = true
-                    return@launch
-                }
-                workspace.saveVaultItem(checkNotNull(bot), message, prompt.vaultKind, vaultValues) { accepted ->
-                    pending = false
-                    saved = accepted
-                    failed = !accepted
-                    if (accepted) inputs.clear()
-                }
-            }
+            val values = vaultValues.toMap()
+            workspace.answerOpenBotPrompt(checkNotNull(bot), message, { accepted ->
+                pending = false
+                saved = accepted
+                failed = !accepted
+                if (accepted) inputs.clear()
+            }) { it.vaultAnswer(values) }
             return
         }
-        workspace.answerOpenBotPrompt(checkNotNull(bot), message, answersWith(action)) { accepted ->
+        val answers = answersWith(action)
+        workspace.answerOpenBotPrompt(checkNotNull(bot), message, { accepted ->
             pending = false
             sent = accepted
             failed = !accepted
             if (accepted) inputs.clear()
-        }
+        }) { it.answer(answers) }
     }
     fun choose(action: String) {
         when {
@@ -151,6 +148,9 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                     MarkdownText(it, MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            prompt.note?.let { MarkdownText(it, MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (prompt.autoAt != null && prompt.autoLabel != null && !sent && prompt.canAnswer) Text("“${prompt.autoLabel}” is chosen for you at ${remember(prompt.autoAt) { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(prompt.autoAt)) }}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (editedPreview != null && editedPreview != prompt.preview) {
                 Text("Edited draft ready", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
@@ -216,32 +216,33 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
             when {
                 pending -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 saved || prompt.status == "answered" -> {
-                    Text(if (vault != null) "Saved in the host vault" else "Answered")
-                    if (saved && !sent && prompt.canAnswer) {
-                        Text("The host can only close this request as skipped. Your vault entry stays saved.")
-                        if (failed) Text("Couldn’t close the request.", color = MaterialTheme.colorScheme.error)
-                        TextButton({ skip() }, enabled = online) { Text("Close request and resume") }
-                    }
+                    Text(if (vault != null) "Saved in the vault. The agent only learns that it is there." else "Answered")
+                    if (prompt.device == "location" && bot != null) LocationSharing(workspace, bot)
                 }
-                sent -> Text(if (vault == null) "Answered" else "Request skipped")
+                sent -> Text(if (vault == null && prompt.device == null) "Answered" else "Declined")
                 prompt.status == "expired" -> Text("This request expired")
                 prompt.status == "closed" -> Text("This request closed")
                 !online -> Text("Reconnect to respond")
+                prompt.device == "location" && bot != null -> LocationAnswer(message, prompt, workspace, bot, online && !pending)
+                prompt.canSkip && !prompt.canAnswer && bot != null -> {
+                    if (failed) Text("Couldn’t send your response. Try again.", color = MaterialTheme.colorScheme.error)
+                    OutlinedButton({ skip() }, Modifier.fillMaxWidth().height(52.dp)) { Text("Decline") }
+                }
                 !prompt.canAnswer || bot == null -> Text(if (prompt.fields.any { it.secret }) "No compatible private form is available for this request." else "This request needs an active turn and supported controls")
                 else -> {
                     if (vault != null) {
-                        Text("Save to the server vault. Requires administrator access and a strong biometric on Android 11 or later.")
+                        Text("This goes to the server’s vault, not into the chat.", style = MaterialTheme.typography.bodySmall)
                         if (validation != null) Text(validation, color = MaterialTheme.colorScheme.error)
                         Row {
-                            TextButton({ skip() }, enabled = canEdit) { Text("Cancel request") }
-                            if (vault == VaultForm.LOGIN || vault == VaultForm.CARD) TextButton({
+                            TextButton({ skip() }, enabled = canEdit) { Text("Not now") }
+                            if ((vault == VaultForm.LOGIN || vault == VaultForm.CARD) && android.os.Build.VERSION.SDK_INT >= 30) TextButton({
                                 scope.launch {
                                     if (android.os.Build.VERSION.SDK_INT >= 30 && authenticate(context, "Fill from phone")) {
                                         val key = "${workspace.saved.place.id}:${vault.name}"
                                         val values = try { Vault(context.applicationContext).autofill(key) }
                                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
                                         catch (_: Exception) { null }
-                                        if (values != null && vault.error(values) == null) {
+                                        if (values != null && vault.error(values, asked = true) == null) {
                                             inputs.clear()
                                             values.forEach { (id, value) -> inputs[id] = listOf(value) }
                                         } else failed = true
@@ -250,7 +251,7 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                             }, enabled = canEdit) { Text("Fill from phone") }
                         }
                     }
-                    if (failed) Text(if (vault != null) "Couldn’t confirm the vault operation. Check the vault before retrying." else "Couldn’t send your response. Try again.", color = MaterialTheme.colorScheme.error)
+                    if (failed) Text(if (vault != null) "Couldn’t save it. Nothing was sent to the chat." else "Couldn’t send your response. Try again.", color = MaterialTheme.colorScheme.error)
                     if (actionField != null) {
                         if (prompt.holdMs > 0) Text("Press and hold the first action to confirm",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -275,7 +276,7 @@ internal fun OpenBotPromptCard(message: Message, prompt: TeamPrompt, workspace: 
                         }
                     } else {
                         Button({ submit() }, enabled = canSubmit(null),
-                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("chat.openbot.prompt.submit")) { Text(if (prompt.vaultKind != null) "Save to host vault" else "Send response") }
+                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("chat.openbot.prompt.submit")) { Text(if (prompt.vaultKind != null) "Save in the vault" else "Send response") }
                     }
                 }
             }

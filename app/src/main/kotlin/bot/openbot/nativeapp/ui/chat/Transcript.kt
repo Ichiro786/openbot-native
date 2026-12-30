@@ -98,6 +98,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Notes
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.keyframes
@@ -161,6 +163,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import bot.openbot.nativeapp.protocol.Attachment
 import bot.openbot.nativeapp.protocol.Message
+import io.github.ichiro786.openbotnative.data.openbot.isChartLanguage
+import io.github.ichiro786.openbotnative.data.openbot.isDiagramLanguage
+import io.github.ichiro786.openbotnative.data.openbot.parseDiagram
+import io.github.ichiro786.openbotnative.data.openbot.parseChart
+import io.github.ichiro786.openbotnative.data.openbot.parseStats
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -310,7 +317,12 @@ fun MarkdownText(
                     onOpenRef = onOpenRef,
                 )
             }
-            is Block.Code -> CodeBlock(block.language, block.code)
+            is Block.Code -> {
+                val chart = remember(block) { if (isChartLanguage(block.language)) parseChart(block.code, block.language) else null }
+                val stats = remember(block) { if (block.language.equals("stats", true)) parseStats(block.code) else emptyList() }
+                val diagram = remember(block) { if (isDiagramLanguage(block.language)) parseDiagram(block.code) else null }
+                if (diagram != null) DiagramCard(diagram, block.code) else if (chart != null) ChartCard(chart) else if (stats.isNotEmpty()) StatTiles(stats) else CodeBlock(block.language, block.code)
+            }
             is Block.Table -> TableBlock(block, color)
             Block.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
         } } }
@@ -480,14 +492,30 @@ internal fun CodeBlock(language: String, code: String, copyText: String = code) 
 }
 
 @Composable
-private fun TableBlock(table: Block.Table, color: Color) {
-    Column(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(14.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))) {
-        (listOf(table.header) + table.rows).forEachIndexed { index, row ->
-            Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)) {
-                row.forEach { cell ->
-                    Text(inline(cell, color), style = if (index == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium, color = color,
-                        modifier = Modifier.width(140.dp).padding(horizontal = 10.dp, vertical = 8.dp))
+internal fun TableBlock(table: Block.Table, color: Color) {
+    var menu by remember { mutableStateOf(false) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val snackbar = bot.openbot.nativeapp.ui.LocalSnackbar.current
+    fun copy(kind: String, text: String) { scope.launch { clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Table", text))); snackbar.showSnackbar("Copied as $kind") } }
+    Column(horizontalAlignment = Alignment.End) {
+        Column(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(14.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))) {
+            (listOf(table.header) + table.rows).forEachIndexed { index, row ->
+                Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)) {
+                    row.forEach { cell ->
+                        Text(inline(cell, color), style = if (index == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium, color = color,
+                            modifier = Modifier.width(140.dp).padding(horizontal = 10.dp, vertical = 8.dp))
+                    }
                 }
+            }
+        }
+        Box {
+            androidx.compose.material3.TextButton({ menu = true }, Modifier.testTag("table.copy")) { Text("Copy table", style = MaterialTheme.typography.labelMedium) }
+            bot.openbot.nativeapp.ui.common.GlassDropdown(menu, { menu = false }, "table.menu") {
+                listOf(
+                    bot.openbot.nativeapp.ui.common.MenuAction("As Markdown", null, "table.markdown") { copy("Markdown", tableMarkdown(table)) },
+                    bot.openbot.nativeapp.ui.common.MenuAction("As CSV", null, "table.csv") { copy("CSV", tableCsv(table)) },
+                )
             }
         }
     }
@@ -499,11 +527,16 @@ fun ToolLine(message: Message) {
     val name = tool?.str("spoken") ?: tool?.str("summary") ?: tool?.str("name") ?: "Used a tool"
     val failed = tool?.bool("ok") == false
     val routine = name.contains("routine", ignoreCase = true) || tool?.str("kind") == "routine"
+    val detail = tool?.str("detail")
+    val thought = tool?.str("kind") in setOf("reasoning", "message")
+    var open by rememberSaveable(message.id) { mutableStateOf(false) }
+    Column {
     Row(Modifier.padding(horizontal = 20.dp, vertical = if (routine) 6.dp else 2.dp)
+        .then(if (detail != null) Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = if (open) "Hide details" else "Show details") { open = !open } else Modifier)
         .then(if (routine) Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 14.dp, vertical = 10.dp) else Modifier)
         .testTag(if (routine) "routine.card" else "tool"), verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (failed) Icons.Rounded.ErrorOutline else Icons.Rounded.Build, null, Modifier.size(14.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(if (failed) Icons.Rounded.ErrorOutline else if (tool?.str("kind") == "reasoning") Icons.Rounded.Psychology else if (thought) Icons.Rounded.Notes else Icons.Rounded.Build, null, Modifier.size(14.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(8.dp))
         val status = when (tool?.str("status")) {
             "running" -> "Running"
@@ -514,9 +547,16 @@ fun ToolLine(message: Message) {
         }
         val reason = listOf("stopReason", "stoppedReason", "finishReason", "reason").firstNotNullOfOrNull { tool?.str(it) }
             ?: listOf("stopReason", "stoppedReason", "finishReason").firstNotNullOfOrNull { message.raw.str(it) }
-        Text(listOfNotNull(name, status, tool?.str("elapsed"), reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
+        if (thought && detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+        else Text(listOfNotNull(name, status, tool?.str("elapsed"), reason?.takeIf { status == "Stopped" || status == "Failed" }).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    if (open && !thought && detail != null) androidx.compose.foundation.text.selection.SelectionContainer {
+        Text(detail, Modifier.padding(start = 42.dp, end = 20.dp, bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(10.dp),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), maxLines = 20, overflow = TextOverflow.Ellipsis)
+    }
     }
 }
 
@@ -543,34 +583,19 @@ fun CompactionLine(message: Message) {
 @Composable
 fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: String, openPlugin: (String) -> Unit) {
     val original = message.card ?: return
-    var reviewed by remember(workspace, botId, message.raw) { mutableStateOf<JsonObject?>(null) }
-    val card = reviewed ?: original
-    if (workspace.isOpenBot && botId != null && card.bool("partial") == true) {
-        val scope = rememberCoroutineScope()
-        var loading by remember { mutableStateOf(false) }
-        var failed by remember { mutableStateOf(false) }
-        TextButton(enabled = !loading, onClick = {
-            loading = true
-            scope.launch {
-                try { reviewed = workspace.fullApproval(botId, message) }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { failed = true }
-                finally { loading = false }
-            }
-        }) { Text(if (failed) "Couldn’t load full request · Retry" else "Review full request") }
-    }
+    if (workspace.isOpenBot && botId != null && original["approval"] is JsonObject) return ApprovalCard(message, original, workspace, botId, threadId)
+    val card = original
     if (workspace.isOpenBot) {
         if (botId != null && card.str("kind") in setOf("mcp-sign-in", "marketplace-suggestion")) {
             return bot.openbot.nativeapp.ui.settings.ChatConnectionCard(workspace, card, openPlugin)
         }
         if (card.str("kind") == "memory-receipt") {
-            Text("Memory · ${card.str("detail").orEmpty()}",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp).testTag("memory.receipt"),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            MemoryReceipt(card)
             return
         }
+        if (card.str("kind") in setOf("notice", "usage", "dashboard-page", "skill-suggestion")) return EventCard(card, message.id, workspace, botId, threadId)
+        if (card.str("kind") == "plan") return PlanCard(card)
+        if (card.str("kind") == "subagents") return SubagentsCard(card)
         if (card.str("kind") == "a2ui") {
             val root = card["surface"] as? JsonObject
             if (root != null) A2uiCard(root)
@@ -599,10 +624,7 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
             pending = false
             if (accepted) sent = label
         }
-        val full = reviewed
-        if (full != null && botId != null && choice is CardReply.Choose && choice.option != "Deny")
-            workspace.answerReviewed(botId, message, choice, full, done)
-        else workspace.answer(botId, threadId, message, choice, done)
+        workspace.answer(botId, threadId, message, choice, done)
     }
     val scheme = MaterialTheme.colorScheme
     val warn = facts.kind == CardKind.Purchase
@@ -799,7 +821,7 @@ fun Bubble(
         if (split.files.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
             split.files.forEach { file -> FileChip(file.name) { onDownload(message, file) } }
         }
-        message.attachments.filter { it.kind == "openbot" }.forEach { file -> OpenBotFileCard(file) }
+        TeamAttachments(remember(message.attachments) { message.attachments.filter { it.kind == "openbot" } })
         split.audio.forEach { note -> VoiceNoteRow(workspace, note, Modifier.padding(bottom = 4.dp)) }
         val full = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
         val text = if (revealFrom != null) rememberReveal(full, revealFrom) else full

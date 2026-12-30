@@ -14,8 +14,9 @@ internal enum class Phase { UNCONFIGURED, AWAITING_FIREBASE, REGISTERING, REGIST
 internal class Registration {
     var phase = Phase.UNCONFIGURED
         private set
-    private var registered: Triple<String, Boolean, Boolean>? = null
-    private var pending: Triple<String, Boolean, Boolean>? = null
+    private var registered: Target? = null
+    private var pending: Target? = null
+    private data class Target(val token: String, val away: Boolean, val preview: Boolean, val rules: Any?)
 
     fun prepare(enabled: Boolean) {
         registered = null
@@ -23,11 +24,12 @@ internal class Registration {
         phase = if (enabled) Phase.AWAITING_FIREBASE else Phase.UNCONFIGURED
     }
 
-    fun start(token: String, away: Boolean, preview: Boolean = false): Boolean {
-        if (phase == Phase.UNCONFIGURED || registered == Triple(token, away, preview)) return false
+    fun start(token: String, away: Boolean, preview: Boolean = false, rules: Any? = null): Boolean {
+        val target = Target(token, away, preview, rules)
+        if (phase == Phase.UNCONFIGURED || registered == target) return false
         require(token.matches(Regex("[A-Za-z0-9_:-]{32,4096}")))
-        pending = Triple(token, away, preview)
-        phase = if (registered != null && registered?.first != token) Phase.ROTATING else Phase.REGISTERING
+        pending = target
+        phase = if (registered != null && registered?.token != token) Phase.ROTATING else Phase.REGISTERING
         return true
     }
 
@@ -39,7 +41,8 @@ internal class Registration {
     }
 }
 
-internal suspend fun OpenBotRpc.push(session: StoredSession, token: String?, away: Boolean, locale: String, preview: Boolean = false) {
+internal suspend fun OpenBotRpc.push(session: StoredSession, token: String?, away: Boolean, locale: String, preview: Boolean = false,
+    level: String = "all", mutedUntil: Long? = null, sound: Boolean = true) {
     val body = buildJsonObject {
         if (token != null) {
             put("serverId", session.host.id)
@@ -47,10 +50,10 @@ internal suspend fun OpenBotRpc.push(session: StoredSession, token: String?, awa
             put("secret", TeamAuth.base64Url(session.pushKey()))
             put("locale", locale.take(35))
             put("away", away)
-            put("level", "all")
-            put("mutedUntil", JsonNull)
+            put("level", level)
+            put("mutedUntil", mutedUntil)
             put("preview", preview)
-            put("sound", "default")
+            put("sound", if (sound) "default" else "none")
         }
     }
     http(Route("POST", if (token == null) "$REGISTER/remove" else REGISTER), body, capabilities, 8000)
@@ -62,7 +65,9 @@ private fun mac(key: ByteArray, data: ByteArray): ByteArray =
 internal fun hostSecret(phone: ByteArray, server: String) =
     mac(phone, "openbot live activity host $server".toByteArray())
 
-internal class OpenNotice(val thread: String, val title: String, private val body: String, val messageId: String?) {
+/** [task] is the host's own name for the conversation. It differs from the agent's main chat when a thread answered. */
+internal class OpenNotice(val thread: String, val title: String, private val body: String, val messageId: String?,
+    val kind: String = "reply", val task: String? = null) {
     fun preview(locked: Boolean) = body.takeUnless { locked }
 }
 
@@ -89,5 +94,6 @@ internal fun openNotice(wire: String, key: ByteArray, server: String): OpenNotic
     if ("threadId" in data && data["threadId"] != JsonNull && data.text("threadId") == null) return null
     val agent = data.text("agentId")?.takeIf(identifier::matches) ?: return null
     return OpenNotice("AGENT:$agent", data.text("title") ?: return null, data.text("body") ?: return null,
-        data.text("messageId")?.ifBlank { null })
+        data.text("messageId")?.ifBlank { null },
+        data.string("kind"), data.text("threadId")?.takeIf(identifier::matches))
 }

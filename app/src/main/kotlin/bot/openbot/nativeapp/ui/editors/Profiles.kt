@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
+import bot.openbot.nativeapp.ui.common.DragColumn
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.serialization.json.*
 
@@ -34,47 +35,13 @@ internal fun Panel.directory() {
     SettingRow("New bot",icon = Icons.Rounded.PersonAdd, onClick = { open("new-agent") })
     SettingRow("New channel",icon = Icons.Rounded.GroupAdd, onClick = { open("new-channel") })
     SectionLabel("Server")
+    SettingRow("Server settings", "Members, roles, updates, storage and more", Icons.Rounded.Settings, onClick = { open("server") })
     for ((page, icon) in listOf("usage" to Icons.Rounded.BarChart, "dashboard" to Icons.Rounded.Dashboard,
         "library" to Icons.Rounded.Folder, "tables" to Icons.Rounded.TableChart, "calendar" to Icons.Rounded.CalendarMonth,
-        "workflows" to Icons.Rounded.AccountTree, "local-servers" to Icons.Rounded.Dns)) {
+        "workflows" to Icons.Rounded.AccountTree, "local-servers" to Icons.Rounded.Dns, "deleted-chats" to Icons.Rounded.RestoreFromTrash)) {
         SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() }, icon = icon, onClick = { open(page) })
     }
-    if (api.has("email-v1")) {
-        SectionLabel("Email · Experimental")
-        load({
-            val folders = post("email-v1", "email/overview").obj().rows("folders")
-            val sent = folders.filter { it.text("role") == "sent" }.flatMap { folder ->
-                runCatching {
-                    post("email-v1", "email/list", buildJsonObject {
-                        put("accountId", folder.string("accountId")); put("folderPath", folder.string("path"))
-                    }).obj().rows("threads")
-                }.getOrDefault(emptyList())
-            }
-            folders to sent
-        }) { (folders, sent) ->
-            if (folders.isEmpty()) {
-                SettingRow("No mail folders", icon = Icons.Rounded.Mail)
-            } else {
-                records(folders) { folder ->
-                    SettingRow(folder.string("name"), "${folder.count("unread")} unread · ${folder.count("total")} messages",
-                        Icons.Rounded.Folder)
-                }
-            }
-            if (sent.isNotEmpty()) {
-                SectionLabel("Sent")
-                records(sent) { thread ->
-                    val recipients = listOf("to", "recipients", "cc").flatMap { key ->
-                        (thread[key] as? JsonArray).orEmpty().mapNotNull { person ->
-                            (person as? JsonObject)?.let { it.text("name") ?: it.text("address") }
-                                ?: (person as? JsonPrimitive)?.contentOrNull
-                        }
-                    }.distinct()
-                    SettingRow(thread.text("subject")?.ifBlank { "(no subject)" } ?: "(no subject)",
-                        if (recipients.isEmpty()) thread.text("preview") else "To ${recipients.joinToString(", ")}")
-                }
-            }
-        }
-    }
+    if (api.has("email-v1")) SettingRow("Mail", icon = Icons.Rounded.Mail, onClick = { open("mail") })
     SectionLabel("Agents")
     load({ agents() to colors() }) { (agents, colors) ->
         if (api.has("context-reset-v1") && agents.isNotEmpty()) {
@@ -181,7 +148,21 @@ internal fun Panel.agent(id: String) {
         SettingRow("Routines",onClick = { open("agent-routines",id) })
         val operation = remember { operationId() }
         action("Duplicate agent",warning="Create a copy of ${initial.name}?",close=true) { duplicate(id,operation) }
+        eraseHistory(initial.name, agent = id)
         action("Delete agent",warning="Permanently delete ${initial.name} and its data?",close=true) { deleteAgent(id) }
+    }
+}
+
+/** Deletes the messages but keeps the agent or channel and its settings. */
+@Composable
+private fun Panel.eraseHistory(name: String, agent: String? = null, channel: String? = null) {
+    if (!api.has("chat-history-v1")) return
+    var provider by remember { mutableStateOf(false) }
+    SectionLabel("Chat history")
+    if (api.has("agent-delete-provider-history-v1")) toggle("Also delete what the provider keeps", provider) { provider = it }
+    action("Delete chat history", warning = "Delete every message ${if (agent != null) "of $name’s main chat" else "in $name"}? " +
+        (if (provider) "What the provider keeps of them goes too. " else "") + "Settings, memory and files stay. This can’t be undone.") {
+        deleteHistory(agent, channel, provider)
     }
 }
 
@@ -215,18 +196,18 @@ internal fun Panel.modelsPage(id: String, backup: Boolean) {
         } else {
             var order by remember { mutableStateOf(saved?.order.orEmpty()) }
             var automatic by remember { mutableStateOf(saved?.automatic == true) }
+            var switchAt by remember { mutableStateOf(saved?.switchAt ?: if (api.has(SWITCH_PERCENT)) 0L else null) }
             toggle("Switch automatically",automatic) { automatic = it }
-            order.forEachIndexed { index, model ->
-                SettingRow("${index+1}. ${model.label()}",trailing = {
-                    Row {
-                        if (index > 0) TextButton(onClick = {
-                            order = order.toMutableList().apply { add(index-1,removeAt(index)) }
-                        }) { Text("Up") }
-                        TextButton(onClick = { order = order - model }) { Text("Remove") }
-                    }
+            switchAt?.let { at ->
+                if (automatic) PickRow("Move on", (listOf(0L, 5, 10, 20, 30, 50) + at).distinct().sorted().map { it to if (it == 0L) "At the limit" else "With $it% left" }, at) { switchAt = it }
+            }
+            if (order.size > 1) Hint("Hold a model and move it to change the order.")
+            DragColumn(order, { it.label() }, move = { from, to -> order = order.toMutableList().apply { add(to, removeAt(from)) } }) { model ->
+                SettingRow("${order.indexOf(model)+1}. ${model.label()}", icon = Icons.Rounded.DragHandle, trailing = {
+                    TextButton(onClick = { order = order - model }) { Text("Remove") }
                 })
             }
-            action("Save backups",close=true) { backups(id,Backups(automatic,order)) }
+            action("Save backups",close=true) { backups(id,Backups(automatic,order,switchAt)) }
             if (order.size < 8) choices(options.filter { it != primary && it !in order }) { order = order + it }
         }
     }
@@ -304,7 +285,9 @@ internal fun Panel.channel(id: String, preselect: String) {
                 SettingRow("Memory",onClick = { open("memories",id) })
                 SettingRow("Folders",onClick = { open("channel-folders",id) })
                 SettingRow("Routines",onClick = { open("channel-routines",id) })
-                action("Archive",warning="Archive ${initial.name}?",close=true) { archive(id,true) }
+                action("Delete",warning="Delete ${initial.name}? You can bring it back from Deleted channels.",close=true) { archive(id,true) }
+                channelExtras(channel)
+                eraseHistory(initial.name, channel = id)
             }
             SectionLabel("Members")
             records(agents) { agent ->
@@ -360,6 +343,7 @@ internal fun Panel.agentMemory(id: String) {
             }, write = true)
         }
     }
+    if (api.has("agent-memory-archive-v1")) SettingRow("Archived memories", "What it no longer uses", Icons.Rounded.Archive, onClick = { open("archived-memories", id) })
     var policy by remember { mutableStateOf<Map<String, JsonObject>>(emptyMap()) }
     if (api.has("agent-memories-v1")) load({ selections(id) }) { rows -> SideEffect { policy = rows } }
     load({ agentMemories(id) }) { rows ->
@@ -513,17 +497,24 @@ internal fun Panel.agentPermissions(id: String, peer: IntegrationSession) {
                 }
             }
         }
-        SettingRow("Messages during a turn", value.text("busyMessageMode") ?: value.string("defaultBusyMessageMode"),
-            Icons.AutoMirrored.Rounded.Chat)
     }
+    SettingRow("Advanced", "Long work, limits and its own program", Icons.Rounded.Tune, onClick = { open("agent-advanced", id) })
     if (!api.has("agent-admin-v1") && !api.has("agent-host-settings-v1"))
         SettingRow("Permissions unavailable", "This server does not expose per-bot permissions.", Icons.Rounded.Lock)
     if (api.has("mcp-access-v1") && "mcp-servers-v1" !in peer.absent) load({
-        val snapshot = post("mcp-access-v1", "mcp-access").obj()
+        // github-agent-access-v1 adds the GitHub connector to the list, under the host's own id.
+        val snapshot = post(if (has(GITHUB_ACCESS)) GITHUB_ACCESS else "mcp-access-v1", "mcp-access").obj()
         snapshot.count("revision")
         snapshot to peer.mcpServers()
     }) { (snapshot, servers) ->
         val rules = snapshot["servers"] as? JsonObject
+        val github = (rules?.get(GITHUB_SERVER) as? JsonObject)?.takeIf { servers.none { it.id == GITHUB_SERVER } }
+        if (github != null) LookCard("GitHub") {
+            val bots = github["agents"] as? JsonArray
+            val granted = bots?.contains(JsonPrimitive(id)) ?: true
+            permission("GitHub repositories", Icons.Rounded.Code, granted, when { bots == null -> "All bots"; granted -> "Allowed"; else -> "Blocked" },
+                "Change this bot’s access to GitHub?", locked = bots == null) { grant(GITHUB_SERVER, snapshot.count("revision"), github, id, !granted) }
+        }
         if (servers.isEmpty()) SettingRow("No MCP servers", "Manage servers", Icons.Rounded.Dns,
             onClick = { navigate(bot.openbot.nativeapp.ui.Routes.MCP_SERVERS) })
         else LookCard("MCP access") {

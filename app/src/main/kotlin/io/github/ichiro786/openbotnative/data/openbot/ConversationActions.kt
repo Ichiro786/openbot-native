@@ -6,16 +6,34 @@ import java.net.URLEncoder
 import java.time.Instant
 
 // apps/mobile/src/features/workspace/context/{host-request-actions,use-conversation-reads}.ts
-internal suspend fun IntegrationSession.searchMessages(query: String, names: Map<String,String>): List<SearchHit> {
-    val path = Routes.SEARCH.path + "?q=" + URLEncoder.encode(query, "UTF-8") + "&limit=50"
-    return call(Route("GET", path)).obj().rows("results").mapNotNull { result ->
-        val agent = result.text("agentId") ?: result.string("botId")
-        val name = names[agent] ?: return@mapNotNull null
+internal class Found<T>(val rows: List<T>, val next: String?)
+private const val THREAD_SEARCH = "thread-message-search-v1"
+
+/** Messages in chats, and in threads where the host can look there. A hit in a thread names it in raw.taskId. */
+internal suspend fun IntegrationSession.searchMessages(query: String, names: Map<String,String>, agent: String? = null, cursor: String? = null): Found<SearchHit> {
+    val page = if (can(THREAD_SEARCH)) ask(THREAD_SEARCH, "messages/search-threads", buildJsonObject {
+        put("query", query); put("agentId", agent); put("cursor", cursor); put("limit", 50)
+    }).obj() else call(Route("GET", Routes.SEARCH.path + "?q=" + URLEncoder.encode(query, "UTF-8") + "&limit=50" +
+        (agent?.let { "&botId=${segment(it)}" } ?: "") + (cursor?.let { "&cursor=" + URLEncoder.encode(it, "UTF-8") } ?: ""))).obj()
+    return Found(page.rows("results").mapNotNull { result ->
+        val owner = result.text("agentId") ?: result.string("botId")
+        val name = names[owner] ?: return@mapNotNull null
         val message = result.record("message")
-        SearchHit(agent, null, "AGENT:$agent", message.string("id"), name, message.string("text"),
-            runCatching { Instant.parse(message.string("createdAt")).toEpochMilli() }.getOrDefault(0), emptyBody)
-    }
+        val task = result.text("taskId")
+        SearchHit(owner, null, "AGENT:$owner", message.string("id"), name, message.string("text"),
+            runCatching { Instant.parse(message.string("createdAt")).toEpochMilli() }.getOrDefault(0), if (task == null) emptyBody else buildJsonObject { put("taskId", task) })
+    }, page.text("nextCursor"))
 }
+
+internal class FileHit(val agent: String, val message: String, val at: Long, val file: bot.openbot.nativeapp.protocol.Attachment)
+internal const val FILE_SEARCH = "conversation-file-search-v1"
+internal suspend fun IntegrationSession.searchFiles(query: String, cursor: String? = null): Found<FileHit> =
+    ask(FILE_SEARCH, "conversation-files/search", buildJsonObject { put("query", query.take(255)); put("cursor", cursor); put("limit", 50) }).obj().let { page ->
+        Found(page.rows("results").map { row ->
+            val file = row.record("attachment")
+            FileHit(row.string("agentId"), row.string("messageId"), row.string("createdAt").millis(), bot.openbot.nativeapp.protocol.Attachment("openbot", file.string("id"), file.string("mimeType"), file.string("name"), file.count("size")))
+        }, page.text("nextCursor"))
+    }
 
 internal suspend fun IntegrationSession.setPinned(kind: String, id: String, pinned: Boolean) {
     if ("sidebar-pins-v1" in absent) throw RpcFailure.Unsupported()
@@ -99,53 +117,14 @@ internal suspend fun IntegrationSession.setMessagePin(agent: String, message: St
     if (result.rootPins(agent).any { it.id == message } != pinned) malformed()
 }
 
-internal suspend fun IntegrationSession.deleteMessage(agent: String?, channel: String?, message: String) {
+internal suspend fun IntegrationSession.deleteMessage(agent: String?, channel: String?, message: String, task: String? = null) {
     if ("message-delete-v1" in absent) throw RpcFailure.Unsupported()
     require((agent == null) != (channel == null))
-    val path = if (agent != null) "/v1/messages/delete" else "/v1/channels/messages/delete"
+    val path = if (agent == null) "/v1/channels/messages/delete" else if (task != null) "/v1/messages/delete-task" else "/v1/messages/delete"
     val result = call(Route("POST", path), buildJsonObject {
         if (agent != null) put("agentId", segment(agent)) else put("channelId", segment(requireNotNull(channel)))
+        if (agent != null && task != null) put("taskId", task)
         put("messageId", message)
     }, write = true)
     if (result != emptyBody) malformed()
-}
-
-internal data class AgentTask(val id: String, val title: String, val state: String)
-internal data class TaskMessage(val user: Boolean, val text: String)
-
-private suspend fun IntegrationSession.taskCall(action: String, agent: String, task: String? = null,
-    text: String? = null, clientId: String? = null): JsonObject {
-    if ("agent-tasks-v1" in absent) throw RpcFailure.Unsupported()
-    val body = buildJsonObject {
-        put("agentId", segment(agent))
-        task?.let { put("taskId", it) }
-        text?.let { put("text", it) }
-        clientId?.let { put("clientMessageId", it) }
-    }
-    return call(Route("POST", "/v1/agent-tasks/$action"), body).obj()
-}
-
-internal suspend fun IntegrationSession.tasks(agent: String) =
-    taskCall("list", agent).checked(agent, "agentId").rows("tasks").map {
-        it.checked(agent, "agentId")
-        AgentTask(it.checked().string("id"), it.string("title"), it.string("state"))
-    }
-
-internal suspend fun IntegrationSession.taskMessages(agent: String, task: String): List<TaskMessage> {
-    val snapshot = taskCall("read", agent, task)
-    if ((snapshot.text("agentId") ?: snapshot.text("botId")) != agent) malformed()
-    return snapshot.rows("messages").map { TaskMessage(it.string("author") == "user", it.string("text")) }
-}
-
-internal suspend fun IntegrationSession.sendTask(agent: String, task: String?, text: String, clientId: String): String {
-    require(text.isNotBlank() && text.length <= 100_000)
-    if (task == null) return taskCall("start", agent, text = text, clientId = clientId)
-        .checked(agent, "agentId").checked().string("id")
-    taskCall("send", agent, task, text, clientId).checked(key = "messageId").rows("deliveries")
-    return task
-}
-
-internal suspend fun IntegrationSession.changeTask(agent: String, task: String, action: String) {
-    require(action in setOf("stop", "close", "reopen"))
-    if (taskCall(action, agent, task) != emptyBody) malformed()
 }

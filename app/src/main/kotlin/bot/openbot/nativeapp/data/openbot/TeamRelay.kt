@@ -11,10 +11,13 @@ import java.nio.ByteBuffer
 internal class TeamRelay(
     private val scope: CoroutineScope,
     private val id: String,
-    private val select: (RelaySession) -> Boolean,
+    private val select: (RelaySession) -> Choice,
     private val receive: (TeamPeer.Channel, ByteArray, Boolean) -> Unit,
     private val lost: () -> Unit,
 ) : WebSocketListener() {
+    /** HOLD keeps a finished relay ready while the direct link is being checked. */
+    enum class Choice { USE, HOLD, DROP }
+
     private val session = RelaySession()
     private lateinit var socket: WebSocket
     private var closed = false
@@ -41,6 +44,19 @@ internal class TeamRelay(
             }
         }
     }
+
+    private var held = false
+
+    private fun choose() {
+        when (select(session)) {
+            Choice.USE -> held = false
+            Choice.HOLD -> held = true
+            Choice.DROP -> close()
+        }
+    }
+
+    /** The direct link stalled: use this relay now, or as soon as it is ready. */
+    fun promote() { if (held && !closed) choose() }
 
     fun close() {
         closed = true
@@ -76,7 +92,7 @@ internal class TeamRelay(
         if (!selected) {
             session.bind(id, bytes.toByteArray())
             selected = true
-            if (!select(session)) close()
+            choose()
             return@post
         }
         val data = session.decrypt(bytes.toByteArray())

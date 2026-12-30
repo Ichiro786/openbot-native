@@ -46,6 +46,7 @@ data class VaultContents(
     val account: AccountGrant? = null,
     val pendingSignIn: PendingSignIn? = null,
     val voiceCall: VoiceCallConfig? = null,
+    val speech: SpeechConfig? = null,
     val pushPrivateKey: String? = null,
     val sessions: Map<String, String> = emptyMap(),
     internal val autofill: Map<String, String> = emptyMap(),

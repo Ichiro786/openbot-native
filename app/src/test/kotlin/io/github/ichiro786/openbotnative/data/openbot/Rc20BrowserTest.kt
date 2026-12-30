@@ -103,9 +103,60 @@ class Rc20BrowserTest {
         val size = checkNotNull(browserViewport(411f, 700f))
         assertEquals(411f / 700f, size.width.toFloat() / size.height, 0.003f)
         assertTrue(size.width in 320..767)
-        assertEquals("?frameAck=1&viewport=${size.width}x${size.height}", browserViewOptions(size, emptySet()).query())
-        assertEquals("", browserViewOptions(size, setOf("browser-view-viewport", "browser-view-frame-point")).query())
+        assertEquals("?frameAck=1&viewport=${size.width}x${size.height}&menu=1&pageCopy=1", browserViewOptions(size, emptySet()).query())
+        assertEquals("", browserViewOptions(size, setOf("browser-view-viewport", "browser-view-frame-point", "browser-view-context-menu", "browser-view-page-copy-v1")).query())
+        assertTrue(browserViewOptions(null, emptySet(), setOf("browser-view-dialog-v1", "browser-view-file-chooser-v1")).query().endsWith("&dialog=1&files=1"))
         assertNull(browserViewport(0f, 700f))
         assertEquals(320, checkNotNull(browserViewport(200f, 400f)).width)
+    }
+
+    @Test fun thePageCanTellAndAsk() {
+        assertEquals("hi", (browserNote("""{"type":"copied","text":"hi"}""") as BrowserNote.Copied).text)
+        val menu = browserNote("""{"type":"context-menu","items":["copy-link","paste"],"link":"https://a.b/"}""") as BrowserNote.Menu
+        assertEquals(listOf("copy-link", "paste"), menu.items); assertEquals("https://a.b/", menu.link)
+        assertTrue((browserNote("""{"type":"dialog","dialog":{"id":"d","type":"confirm","message":"Sure?"}}""") as BrowserNote.Dialog).asks)
+        assertNull((browserNote("""{"type":"dialog","dialog":null}""") as BrowserNote.Dialog).id)
+        val files = browserNote("""{"type":"fileChooser","chooser":{"id":"f","multiple":true,"accept":".pdf,image/*"},"failed":false}""") as BrowserNote.Files
+        assertTrue(files.many)
+        assertArrayEquals(arrayOf("application/pdf", "image/*"), chooserTypes(files.accept) { if (it == "pdf") "application/pdf" else null })
+        assertArrayEquals(arrayOf("*/*"), chooserTypes(".odd") { null }); assertArrayEquals(arrayOf("*/*"), chooserTypes("") { null })
+        assertNull(browserNote("""{"type":"later"}""")); assertNull(browserNote("no"))
+        assertNull(browserPaste(""))
+        // A key with Ctrl held is a shortcut, so it types nothing.
+        assertEquals(listOf("down", "up"), browserKey("a", true, CONTROL).map { it.text("action") })
+    }
+
+    @Test fun sitesGetAnAnswerOnlyInTheFormTheHostTakes() = runBlocking {
+        val calls = mutableListOf<JsonObject>()
+        val session = IntegrationSession(OpenBotRpc { _, payload, _ ->
+            calls += payload.jsonObject
+            val body = when (payload.jsonObject.text("path")) {
+                "/v1/browser/permissions" -> """{"requests":[{"tabId":"t","id":"p","origin":"https://www.maps.example","permission":"geolocation"}]}"""
+                "/v1/browser/http-sign-in" -> """{"tabs":[{"tabId":"t","origin":"http://router.local","refused":true}]}"""
+                else -> """{"requests":[],"tabs":[]}"""
+            }
+            Json.parseToJsonElement("""{"status":200,"body":$body}""")
+        }, setOf(BROWSER_PLACES, BROWSER_SIGN_IN))
+        val asks = session.browserAsks()
+        assertEquals("maps.example", asks.places.single().site); assertTrue(asks.signIns.single().refused)
+        session.answerPlace(asks.places.single(), null)
+        assertEquals(Json.parseToJsonElement("""{"tabId":"t","requestId":"p","allow":false}"""), calls.last()["body"])
+        session.answerPlace(asks.places.single(), Triple(1.5, 2.5, null), always = true)
+        assertEquals(Json.parseToJsonElement("""{"tabId":"t","requestId":"p","allow":true,"always":true,"location":{"latitude":1.5,"longitude":2.5,"accuracyMeters":null}}"""), calls.last()["body"])
+        session.answerSignIn(asks.signIns.single(), "me", "x")
+        assertEquals("http://router.local", (calls.last()["body"] as JsonObject).text("origin"))
+    }
+
+    @Test fun profilesAndProxiesAreRead() = runBlocking {
+        val api = Editors.open(OpenBotRpc { _, payload, _ ->
+            val path = payload.jsonObject.text("path")
+            val body = if (path == "/v1/me") """{"role":"owner","disabled":false}""" else if (path == "/v1/admin/browser-profiles") """{"profiles":[{"id":"1","name":"Work","hue":30,"agentIds":["a"],"tabCount":2}],"sharedAgentIds":["b"]}"""
+                else """{"proxies":[{"id":"2","scheme":"socks5","host":"p.example","port":1080,"username":"a b!","hasPassword":true,"profileIds":["1"],"failure":"signIn"}],"computers":[{"id":"3","memberId":"m","name":"Ada","online":false,"mine":false,"profileIds":[],"failure":null}]}"""
+            Json.parseToJsonElement("""{"status":200,"body":$body}""")
+        }, emptySet(), emptySet())
+        val setup = api.browserSetup()
+        assertEquals("Work", setup.profiles.single().name); assertEquals(listOf("b"), setup.shared)
+        assertEquals("socks5://a%20b!@p.example:1080", setup.proxies[0].address); assertTrue(setup.proxies[0].hasPassword)
+        assertNull(setup.proxies[1].address); assertFalse(setup.proxies[1].online)
     }
 }

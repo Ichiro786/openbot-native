@@ -325,7 +325,7 @@ fun HomeScreen(
                 header(0)
             }
             if (!ws.isOpenBot || !state.loaded) item { ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake) }
-            if (!(ws.isOpenBot && state.loaded) && (state.link is Link.Asleep || state.link is Link.Offline || state.link is Link.Limited || state.link is Link.Gone)) item(key = "recovery") {
+            if (!(ws.isOpenBot && state.loaded) && (state.link is Link.Asleep || state.link is Link.Offline || state.link is Link.Limited || state.link is Link.Gone || state.link is Link.SignedOut)) item(key = "recovery") {
                 val spec = recoverySpecFor(state.link, ws.saved.shown, ws::wake, ws::retry, addPlace)
                 if (spec != null) Column(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
@@ -335,6 +335,7 @@ fun HomeScreen(
                 ) {
                     Text(spec.headline, style = MaterialTheme.typography.titleMedium)
                     Text(spec.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    (state.link as? Link.SignedOut)?.waiting?.takeIf { it.isNotEmpty() }?.let { UnsentMessages(it) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = spec.action) { Text(spec.actionLabel) }
                         if (placeList.size > 1) OutlinedButton(onClick = openSettings) { Text("Workspaces") }
@@ -557,12 +558,30 @@ internal fun HomeSearchBar(style: Preset, modifier: Modifier, onClick: (() -> Un
     }
 }
 
+/** What the person wrote before the session ended, so nothing has to be typed twice. */
+@Composable
+private fun UnsentMessages(texts: List<String>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("home.unsent")) {
+        for (text in texts.take(5)) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text.ifBlank { "Attachment only" }, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium)
+            if (text.isNotBlank()) TextButton(onClick = {
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("OpenBot", text))
+            }) { Text("Copy") }
+        }
+        if (texts.size > 5) Text("and ${texts.size - 5} more", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 private data class RecoverySpec(val headline: String, val detail: String, val actionLabel: String, val action: () -> Unit)
 
 private fun recoverySpecFor(link: Link, shown: String, wake: () -> Unit, retry: () -> Unit, addPlace: () -> Unit): RecoverySpec? = when (link) {
     Link.Asleep -> RecoverySpec("Workspace is paused", "$shown is asleep to save resources. Wake it now to resume chatting.", "Wake now", wake)
     is Link.Offline -> RecoverySpec("Workspace unreachable", link.reason, "Retry connection", retry)
     is Link.Limited -> RecoverySpec("Wake rate-limited", "This Cloud was woken too frequently recently. Try again shortly.", "Retry", retry)
+    is Link.SignedOut -> RecoverySpec("Signed out of $shown", if (link.waiting.isEmpty()) "Your session ended. Sign in again to open your chats."
+        else "Your session ended. Messages the server never got are kept here and go out when you sign in again.", "Sign in again", addPlace)
     Link.Gone -> RecoverySpec("Workspace unavailable", "$shown was deleted or removed.", "Switch workspace", addPlace)
     else -> null
 }

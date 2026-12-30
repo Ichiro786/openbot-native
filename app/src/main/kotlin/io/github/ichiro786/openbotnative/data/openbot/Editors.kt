@@ -18,9 +18,11 @@ private val baseline = setOf(AGENT_COLORS, CUSTOM_HARNESS,
     "agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1",
     "agent-analytics", "host-analytics", "storage-v1", "library-folders-v1", "shared-tables-v1",
     "routines-once-v1", "workflows-v1", "workflows-github-v1", "local-servers-v1",
+    "events-v1", "routine-recovery-v1", "routine-run-place-v1", "routine-results-v1", "routine-pause-reasons-v1", "webhook-sender-secret-v1", "webhook-tests-v1",
 )
 private val extensions = setOf("email-v1", KEPT, CUSTOM_MODELS, "dashboard-v1", "channel-folders-v1", "agent-backup-model-effort-v1",
-    "workflows-pause-v1", "routine-calendar-v1")
+    "workflows-pause-v1", "routine-calendar-v1",
+    "routine-models-v1", "routine-end-times-v1", "routine-check-scripts-v1", "routine-failure-holds-v1", "routine-linked-failures-v1", "routine-quiet-runs-v1")
 
 internal fun malformed(): Nothing = throw RpcFailure.Malformed()
 internal fun JsonElement.obj() = this as? JsonObject ?: malformed()
@@ -75,25 +77,30 @@ internal data class ModelChoice(val provider: String, val model: String, val acc
         effort?.let { put("reasoningEffort", it) }
     }
 }
+/** A model that thinks at one fixed effort offers no effort choice. */
+internal fun ModelChoice.withoutEffortIn(fixed: Set<Pair<String, String>>) = if (provider to model in fixed) copy(effort = null, levels = emptyList()) else this
+
 internal class ColorSaveFailed(val agentId: String, val color: String?) : java.io.IOException("Agent saved without colour")
-internal data class Backups(val automatic: Boolean, val order: List<ModelChoice>)
+/** [switchAt] is the percent of usage left at which agents move on early, 0 at the limit; null when the host has no such choice. */
+internal data class Backups(val automatic: Boolean, val order: List<ModelChoice>, val switchAt: Long? = null)
+internal const val SWITCH_PERCENT = "agent-backup-switch-percent-v1"
 internal data class Usage(val tokens: Long, val sessions: Long, val turns: Long)
 
 internal class Editors private constructor(
-    private val rpc: OpenBotRpc, private val supported: Set<String>, private val active: () -> Boolean,
+    private val rpc: OpenBotRpc, private val supported: Set<String>, private val offered: Set<String>, private val absent: Set<String>, private val active: () -> Boolean,
     private val changed: () -> Unit,
 ) {
     companion object {
         // ipc-team-host.ts canAdministerServer and provider-aware-codec.ts GET me.
         suspend fun open(rpc: OpenBotRpc, offered: Set<String>, absent: Set<String>,
             changed: () -> Unit = {}, active: () -> Boolean = { true }): Editors {
-            val api = Editors(rpc, (baseline + offered.intersect(extensions)) - absent, active, changed)
+            val api = Editors(rpc, (baseline + offered.intersect(extensions)) - absent, offered, absent, active, changed)
             api.authorize()
             return api
         }
     }
 
-    fun has(feature: String) = feature in supported
+    fun has(feature: String) = feature in supported || hostHas(feature, offered, absent)
     internal fun need(feature: String) {
         if (!has(feature)) throw RpcFailure.Unsupported()
     }
@@ -103,17 +110,34 @@ internal class Editors private constructor(
         if (me.text("role") !in setOf("owner", "admin") || me["disabled"] != JsonPrimitive(false))
             throw RpcFailure.Unsupported()
     }
-    internal suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false): JsonElement {
+    internal suspend fun call(route: Route, body: JsonElement = JsonNull, write: Boolean = false, feature: String? = null, wait: Long = 30_000): JsonElement {
         if (write) authorize()
         if (!active()) throw RpcFailure.Unsupported()
-        val value = rpc.http(route, body, capabilities + supported.intersect(extensions + setOf("agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1")))
+        val value = rpc.http(route, body, capabilities + supported.intersect(extensions + setOf("agent-admin-v1", "agent-host-settings-v1", "agent-voices-v1")) + naming(listOfNotNull(feature)), wait)
         if (!active()) throw RpcFailure.Unsupported()
         if (write) changed()
         return value
     }
-    internal suspend fun post(feature: String, path: String, body: JsonObject = emptyBody, write: Boolean = false): JsonElement {
+    /** A file of an agent's workspace. */
+    internal suspend fun workspaceFile(agent: String, path: String): ByteArray {
+        if (!active()) throw RpcFailure.Unsupported()
+        return rpc.download("/v1/workspace-files?botId=${segment(agent)}&path=${URLEncoder.encode(path, "UTF-8").replace("+", "%20")}", 100 shl 20)
+    }
+    /** A file answered to a POST, read in one go. */
+    internal suspend fun fetch(feature: String, path: String, body: JsonObject, limit: Int): ByteArray {
         need(feature)
-        return call(Route("POST", "/v1/$path"), body, write)
+        if (!active()) throw RpcFailure.Unsupported()
+        return rpc.fetch("/v1/$path", body, limit, naming(listOf(feature)))
+    }
+    internal suspend fun part(feature: String, path: String, name: String, mime: String, bytes: ByteArray): JsonElement {
+        need(feature)
+        authorize()
+        if (!active()) throw RpcFailure.Unsupported()
+        return rpc.part("/v1/$path", name, mime, bytes, naming(listOf(feature)))
+    }
+    internal suspend fun post(feature: String, path: String, body: JsonObject = emptyBody, write: Boolean = false, wait: Long = 30_000): JsonElement {
+        need(feature)
+        return call(Route("POST", "/v1/$path"), body, write, feature, wait)
     }
 
     // apps/mobile/src/features/workspace/context/mobile-workspace-context.tsx and model/workspace-records.ts.
@@ -133,8 +157,9 @@ internal class Editors private constructor(
         val models = call(Route("GET", "/v1/agents/models")).rows()
         val kept = if (has(KEPT)) post(KEPT, "model-visibility/kept").obj().rows("models")
             .map { it.string("provider") to it.string("id") }.toSet() else emptySet()
+        val fixed = fixedEffort()
         return models.filterNot { it.text("listing") == "kept" || (it.string("provider") to it.string("id")) in kept }
-            .map(::modelChoice).distinctBy { it.provider to it.model }
+            .map(::modelChoice).map { it.withoutEffortIn(fixed) }.distinctBy { it.provider to it.model }
     }
 
     suspend fun fastMode(id: String, choice: ModelChoice): Boolean? {
@@ -274,16 +299,18 @@ internal class Editors private constructor(
                 if (update.order.any { it.effort != null }) need("agent-backup-model-effort-v1")
                 put("automatic",update.automatic)
                 put("order",JsonArray(update.order.map { it.fields() }))
+                // A host that hears this name drops a percent that isn't sent, so the saved one always goes back.
+                if (has(SWITCH_PERCENT)) update.switchAt?.let { require(it in 0..50); put("switchAtPercentLeft", it) }
             }
         }
         val path = "admin/agents/backup-models" + if (update == null) "" else "/update"
-        val result = post("agent-backup-models-v1",path,body,update != null).obj()
+        val result = (if (has(SWITCH_PERCENT)) post(SWITCH_PERCENT,path,body,update != null) else post("agent-backup-models-v1",path,body,update != null)).obj()
         if (result["backupModels"] == JsonNull) return null
         val config = result.record("backupModels")
         return Backups(config.flag("automatic"),config.rows("order").map {
             ModelChoice(it.string("provider"),it.string("model"),it.text("providerAccountId"),it.text("reasoningEffort"))
                 .apply { validate() }
-        })
+        }, if (has(SWITCH_PERCENT)) (config["switchAtPercentLeft"] as? JsonPrimitive)?.longOrNull ?: 0 else null)
     }
 
     // channels-v1.ts and features/channels/screens/channel-form-screen.tsx.
@@ -307,6 +334,26 @@ internal class Editors private constructor(
                 put("leadAgentId",lead)
             }
         },true).obj().checked(id)
+    }
+    /** Sets the channel's picture, or removes it. */
+    internal suspend fun picture(channel: String, jpeg: ByteArray?) {
+        need("channel-picture-v1")
+        authorize()
+        if (!active()) throw RpcFailure.Unsupported()
+        val route = Route(if (jpeg == null) "DELETE" else "PUT", "/v1/channels/image?channelId=${segment(channel)}")
+        rpc.http(route, JsonNull, naming(listOf("channel-picture-v1")), transfer = jpeg?.let { rpc.avatarTransfer(it) to "image/jpeg" })
+        changed()
+    }
+    /** Changes only what a normal save leaves alone: the icon, and whether the channel's work stays apart. */
+    internal suspend fun channelDraft(channel: JsonObject, change: JsonObjectBuilder.() -> Unit) {
+        post("channel-picture-v1", "channels/commands", buildJsonObject {
+            put("channelId", segment(channel.string("id"))); put("type", "save"); put("operationId", operationId()); put("update", true)
+            putJsonObject("draft") {
+                put("name", channel.string("name")); put("title", channel.text("title").orEmpty()); put("instructions", channel.text("instructions").orEmpty())
+                put("members", JsonArray(channel.rows("members").map { ref("agentId", it.string("agentId")) })); put("leadAgentId", channel.text("leadAgentId"))
+                change()
+            }
+        }, true)
     }
     suspend fun archive(id: String, archive: Boolean) {
         val type = if (archive) "archive" else "restore"
@@ -389,7 +436,11 @@ internal class Editors private constructor(
         }).obj().checked(key="serverId").apply { flag("published"); string("name") }
     }
 
-    suspend fun dashboard() = post("dashboard-v1","dashboard").obj().rows("cards")
+    suspend fun deleteLocal(id: String) {
+        authorize(ownerOnly = true)
+        post("local-servers-v1", "admin/host/local-servers/delete", buildJsonObject { put("serverId", id) }, true)
+    }
+
     suspend fun tables() = post("shared-tables-v1","admin/shared-tables/list").rows()
     suspend fun deleteTable(name: String) {
         require(name.length in 1..256)
@@ -494,12 +545,16 @@ internal suspend fun Editors.inclusion(id: String, memory: String, revision: Lon
     }, write = true)
 }
 
+internal const val GITHUB_ACCESS = "github-agent-access-v1"
+/** ipc-mcp-servers.ts GITHUB_CONNECTOR_MCP_SERVER_ID. */
+internal const val GITHUB_SERVER = "openbot-github"
+
 internal suspend fun Editors.grant(server: String, revision: Long, access: JsonObject, agent: String, allow: Boolean) {
     val ids = access.getValue("agents").jsonArray
     val bot = JsonPrimitive(segment(agent))
     require(revision >= 0 && (bot in ids) != allow)
     val next = JsonArray(if (allow) ids + bot else ids - bot)
-    post("mcp-access-v1", "mcp-access/set", buildJsonObject {
+    post(if (has(GITHUB_ACCESS)) GITHUB_ACCESS else "mcp-access-v1", "mcp-access/set", buildJsonObject {
         put("revision", revision)
         put("mcpServerId", segment(server))
         put("access", JsonObject(access + ("agents" to next)))

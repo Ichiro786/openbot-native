@@ -54,14 +54,14 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
         }
 
     internal suspend fun browserView(tab: String, options: BrowserViewOptions, ready: (suspend (JsonObject) -> Unit) -> Unit,
-        frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
+        note: (String) -> Unit = {}, frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
         val peer = connection ?: throw RpcFailure.Unsupported()
         val result = http(Route("POST", "/v1/browser/view/sessions"), ref("tabId", tab), capabilities).obj()
         val id = segment(result.checked().string("id"))
         val path = "/v1/browser/view/sessions/$id"
         try {
             if (result.string("tabId") != tab || result.string("streamPath") != "$path/stream") malformed()
-            peer.browserStream("$path/stream" + options.query(), options.acks, ready, frame)
+            peer.browserStream("$path/stream" + options.query(), options.acks, ready, note, frame)
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 try { http(Route("DELETE", path), JsonNull, capabilities, 3_000) }
@@ -73,13 +73,34 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
     internal suspend fun download(path: String, limit: Int) =
         connection?.download(path, limit) ?: throw RpcFailure.Unsupported()
 
+    internal suspend fun download(path: String, limit: Int, into: java.io.OutputStream, progress: (Int) -> Unit) =
+        connection?.download(path, limit, into, progress)?.first ?: throw RpcFailure.Unsupported()
+
+    /** A file that the host answers to a POST. */
+    internal suspend fun fetch(path: String, body: JsonObject, limit: Int, named: Set<String>) =
+        connection?.download(path, limit, null, body = body, named = named)?.second ?: throw RpcFailure.Unsupported()
+
+    /** Sends [bytes] as the body of a POST. */
+    internal suspend fun part(path: String, name: String, mime: String, bytes: ByteArray, named: Set<String>, wait: Long = 60_000): JsonElement {
+        val peer = connection ?: throw RpcFailure.Unsupported()
+        return http(Route("POST", path), JsonNull, named, wait, peer.upload(name, mime, bytes) {} to mime)
+    }
+
+    internal suspend fun exchange(method: String, path: String, body: JsonElement, upload: Pair<String, ByteArray>?): bot.openbot.nativeapp.data.openbot.HostAnswer {
+        val peer = connection ?: throw RpcFailure.Unsupported()
+        return peer.exchange(method, path, body, upload?.let { (mime, bytes) -> peer.upload("viewer-request", mime, bytes) {} to mime }, capabilities, 64 * 1024 * 1024)
+    }
+
+    internal suspend fun screenStream(path: String, text: (String) -> Unit, binary: (ByteArray) -> Unit, end: (String?) -> Unit) =
+        connection?.openScreenStream(path, text, binary, end) ?: throw RpcFailure.Unsupported()
+
     internal suspend fun avatarTransfer(bytes: ByteArray): String {
         require(bytes.size in 1..524288)
         val peer = connection ?: throw RpcFailure.Unsupported()
         return peer.upload("avatar.jpg", "image/jpeg", bytes) {}
     }
 
-    internal suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): JsonObject {
+    internal suspend fun upload(name: String, mime: String, bytes: bot.openbot.nativeapp.data.openbot.UploadSource, progress: (Float) -> Unit): JsonObject {
         val peer = connection ?: throw RpcFailure.Unsupported()
         val uploadName = name.replace(Regex("[\\p{Cntrl}/\\\\]"), "_").take(255).ifBlank { "attachment" }
         val encoded = java.net.URLEncoder.encode(uploadName, "UTF-8")

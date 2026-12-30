@@ -1,18 +1,26 @@
 package bot.openbot.nativeapp.ui.profile
 
+import io.github.ichiro786.openbotnative.data.openbot.AgentTask
+import io.github.ichiro786.openbotnative.data.openbot.targetId
 import bot.openbot.nativeapp.ui.theme.tint
 import bot.openbot.nativeapp.data.AgentAvatar
 import bot.openbot.nativeapp.data.Link
-import bot.openbot.nativeapp.ui.chat.OpenBotTasks
+import bot.openbot.nativeapp.ui.chat.ThreadsSheet
 import bot.openbot.nativeapp.ui.editors.AgentLook
 import io.github.ichiro786.openbotnative.data.openbot.AGENT_COLORS
 import io.github.ichiro786.openbotnative.data.openbot.Identity
 import io.github.ichiro786.openbotnative.data.openbot.integrationError
 import io.github.ichiro786.openbotnative.data.openbot.operationId
+import io.github.ichiro786.openbotnative.data.openbot.can
 import io.github.ichiro786.openbotnative.data.openbot.string
 import io.github.ichiro786.openbotnative.data.openbot.text
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderShared
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.TextButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonPrimitive
@@ -76,16 +84,12 @@ import bot.openbot.nativeapp.protocol.voiceId
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.ui.platform.LocalContext
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.PickVisualMediaRequest
-import android.graphics.ImageDecoder
-import bot.openbot.nativeapp.ui.chat.decodePhoto
 import bot.openbot.nativeapp.protocol.connectorGrants
 import bot.openbot.nativeapp.protocol.exportBotPreset
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import bot.openbot.nativeapp.ui.common.CropPhoto
 import bot.openbot.nativeapp.ui.common.DialogAction
 import bot.openbot.nativeapp.ui.common.GlassDialog
 import androidx.compose.material3.Button
@@ -225,7 +229,10 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
         }
 
         if (ws.isOpenBot) {
-            OpenBotProfile(ws, bot, state.link is Link.Online, openAgent, openRoutines, openBrowser, onDeleted, onDuplicated)
+            OpenBotProfile(ws, bot, state.link is Link.Online, openAgent, openRoutines, openBrowser, onDeleted, onDuplicated) { task ->
+                model.openTask.value = bot.threadId to targetId(ws.saved.place.id, task.thread)
+                openChat(bot.threadId)
+            }
             return@Column
         }
 
@@ -464,6 +471,7 @@ private fun OpenBotProfile(
     browser: (String?) -> Unit,
     deleted: () -> Unit,
     duplicated: (String) -> Unit,
+    thread: (AgentTask) -> Unit,
 ) {
     val peer by ws.integrations.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -484,29 +492,14 @@ private fun OpenBotProfile(
     }
 
     SectionLabel("Profile")
-    if (android.os.Build.VERSION.SDK_INT >= 28) {
-        val context = LocalContext.current
-        var selected by remember(bot.id, peer) { mutableStateOf<android.net.Uri?>(null) }
-        val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { selected = it }
-        FilledTonalButton(enabled = online && !busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(52.dp), onClick = {
-            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }) { Text("Choose bot photo") }
-        selected?.let { uri ->
-            GlassDialog("Upload photo", "Replace ${bot.name}’s photo on this server?", { selected = null },
-                DialogAction("Upload") {
-                    selected = null
-                    save {
-                        val api = checkNotNull(peer).editors()
-                        val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            val bitmap = decodePhoto(ImageDecoder.createSource(context.contentResolver, uri), 512)
-                            val output = java.io.ByteArrayOutputStream()
-                            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, output))
-                            output.toByteArray()
-                        }
-                        api.uploadPhoto(bot.id, jpeg)
-                        snackbar.showSnackbar("Photo saved on server")
-                    }
-                }, DialogAction("Cancel") { selected = null })
+    var photo by remember(bot.id, peer) { mutableStateOf(false) }
+    FilledTonalButton(enabled = online && !busy, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(52.dp),
+        onClick = { photo = true }) { Text("Choose bot photo") }
+    if (photo) CropPhoto("Bot photo", dismiss = { photo = false }) { jpeg ->
+        photo = false
+        save {
+            checkNotNull(peer).editors().uploadPhoto(bot.id, jpeg)
+            snackbar.showSnackbar("Photo saved on server")
         }
     }
     ProfileFields(bot, openBot = true, enabled = online && !busy) { name, title, about ->
@@ -521,6 +514,11 @@ private fun OpenBotProfile(
     AgentRow("Connected apps", "Server connections and chat accounts", Icons.Rounded.Apps, "agent.row.apps") { open("apps") }
     AgentRow("Voice", "Live voice preference", Icons.Rounded.RecordVoiceOver, "agent.row.voice") { open("agent-voice") }
     AgentRow("Tools & permissions", "Workspace access and computer use", Icons.Rounded.Build, "agent.row.advanced") { open("agent-permissions") }
+    AgentRow("Files", "In chats and in its workspace", Icons.Rounded.Folder, "agent.row.files") { open("agent-files") }
+    if (peer?.can("agent-folders-v1") == true) AgentRow("Folders", "What it may use on the server’s computer", Icons.Rounded.FolderShared, "agent.row.folders") { open("agent-folders") }
+    AgentRow("Tables", "Records that it keeps", Icons.Rounded.TableChart, "agent.row.tables") { open("tables") }
+    AgentRow("Usage", "Tokens, models and cost", Icons.Rounded.BarChart, "agent.row.usage") { open("usage") }
+    AgentRow("Advanced", "Long work, limits and its own program", Icons.Rounded.Tune, "agent.row.more") { open("agent-advanced") }
     AgentRow("Routines", "Scheduled and repeating work", Icons.Rounded.Schedule, "agent.row.routines", routines)
     AgentRow("Browser", "View this bot’s server tabs", Icons.Rounded.Language, "agent.row.browser") { browser(bot.threadId) }
 
@@ -550,7 +548,7 @@ private fun OpenBotProfile(
     AgentRow("Approval settings", "Review the server’s policy for this bot", Icons.Rounded.Check, "profile.approvals") { open("agent-permissions") }
     SectionLabel("Conversations")
     AgentRow("Conversations", "Open and manage this bot’s tasks", Icons.AutoMirrored.Rounded.Chat, "profile.conversations") { tasks = true }
-    if (tasks) OpenBotTasks(peer, bot.id) { tasks = false }
+    if (tasks) ThreadsSheet(peer, bot.id, bot.name, { tasks = false }) { task -> tasks = false; thread(task) }
 
     SectionLabel("Actions")
     val prefs = LocalContext.current.widgets()

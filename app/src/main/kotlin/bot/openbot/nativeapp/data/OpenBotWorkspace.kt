@@ -24,20 +24,23 @@ import java.util.UUID
 internal class OpenBotWorkspace(
     parent: CoroutineScope,
     private val context: Context,
-    record: StoredSession,
+    private val record: StoredSession,
     private val state: MutableStateFlow<WorkspaceState>,
     private val hub: IntegrationHub,
     private val local: (Outgoing) -> Message,
     private val log: ConnectionLog,
     private val error: (String) -> Unit,
     private val revoked: () -> Unit,
+    private val rekeyed: (StoredSession) -> Unit = {},
     private val streaming: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap()),
+    private val thinking: MutableStateFlow<Map<String, String>> = MutableStateFlow(emptyMap()),
 ) {
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     private val live = LiveConnection(record, hub = hub)
     private val replies = TeamReplies()
     private val stops = TurnStops()
     private var publishStream: Job? = null
+    private var thoughtOf: String? = null
     private val pending = mutableMapOf<String, Pair<Outgoing, Message>>()
     /** Accepted by the host but not in its log yet. Dropping these at once made the bubble vanish and the chat jump. */
     private val delivered = mutableMapOf<String, Delivered>()
@@ -85,6 +88,13 @@ internal class OpenBotWorkspace(
                 if (state.value.link is Link.Online &&
                     (base.working.isNotEmpty() || hub.session.value?.browserRequests?.value?.isNotEmpty() == true))
                     live.sync.reconcileTurns()
+            }
+        }
+        scope.launch {
+            live.hostWaiting.collect { waiting ->
+                val link = state.value.link
+                if (waiting && link !is Link.Online) render(Link.Offline("Your server is offline.", HOST_RETURNS))
+                else if (!waiting && link is Link.Offline && link.retryAt == HOST_RETURNS && !suspended) render(Link.Connecting)
             }
         }
         scope.launch {
@@ -138,7 +148,41 @@ internal class OpenBotWorkspace(
         platform.close()
     }
 
+    private val deliveries = Deliveries()
+    private val reconnects = Reconnects()
+    /** Set while the app is in the background, where every attempt costs battery and nobody is waiting for it. */
+    private var away = false
+    private var suspending: Job? = null
+    private var suspended = false
+    private var holdOff = 0L
+
+    /** Only the server in use stays connected behind other apps, so its alerts still arrive. */
+    fun background(selected: Boolean) {
+        away = true
+        suspending?.cancel()
+        if (!selected) suspending = scope.launch {
+            delay(BACKGROUND_GRACE)
+            // Work in progress keeps its notice until it is done.
+            while (base.working.isNotEmpty() || pending.keys.any { it !in failed }) delay(30_000)
+            suspended = true
+            connection?.cancelAndJoin()
+            platform.disconnect()
+            base = base.revalidated(WorkspaceState(link = Link.Syncing))
+            render(Link.Offline("Paused while the app is in the background.", HOST_RETURNS))
+        }
+    }
+
+    fun foreground(awayMs: Long) {
+        away = false
+        suspending?.cancel()
+        if (suspended) return connect()
+        live.resumed(awayMs)
+    }
+
     fun nudge(networkChanged: Boolean) {
+        if (suspended || networkChanged && live.networkChanged()) return
+        // A server that asked for a pause gets it, and one that is offline calls us.
+        if (System.currentTimeMillis() < holdOff || live.hostWaiting.value && !networkChanged) return
         if (restart?.isActive == true) return
         val existing = connection
         restart = scope.launch {
@@ -159,6 +203,7 @@ internal class OpenBotWorkspace(
 
     fun connect() {
         val previous = connection
+        suspended = false
         connection = scope.launch {
             previous?.cancelAndJoin()
             peerLock.withLock { reconnect() }
@@ -167,7 +212,6 @@ internal class OpenBotWorkspace(
 
     private suspend fun reconnect(): Unit = coroutineScope {
         platform.disconnect()
-        var wait = 1000L
         var lastFailure: String? = null
         while (isActive) {
             val started = System.nanoTime()
@@ -190,7 +234,17 @@ internal class OpenBotWorkspace(
                             }
                         }
                     },
+                    onThought = { thought: ConversationDelta ->
+                        if (active?.thread == thought.threadId) {
+                            val before = thinking.value[thought.threadId].orEmpty()
+                            // Each thought has its own message. A new one starts a new paragraph.
+                            val gap = if (before.isEmpty() || thoughtOf == thought.messageId) "" else "\n\n"
+                            thinking.value = mapOf(thought.threadId to (before + gap + thought.delta).takeLast(8_000))
+                        }
+                        thoughtOf = thought.messageId
+                    },
                     onStreamReset = {
+                        thinking.value = emptyMap()
                         publishStream?.cancel()
                         replies.reset()
                         stops.reset()
@@ -204,8 +258,10 @@ internal class OpenBotWorkspace(
                         else -> Link.Online("OpenBot")
                     }
                     if (status is Link.Online) {
-                        wait = 1000L
+                        reconnects.reset()
+                        holdOff = 0
                         lastFailure = null
+                        if (state.value.link !is Link.Online) deliveries.release()
                         if (state.value.link !is Link.Online) log.add("+${elapsedMs()} ms · Bots and rooms synced")
                     } else if (status is Link.Syncing && state.value.link !is Link.Syncing) {
                         log.add("Waiting for bot and room collections and sync barrier")
@@ -255,6 +311,7 @@ internal class OpenBotWorkspace(
                         }
                         stops.reconcile(snapshot)
                         replies.reconcile(snapshot, workspace.working, partial)
+                        thinking.value.keys.filterNot { it in workspace.working }.let { ended -> if (ended.isNotEmpty()) thinking.value -= ended.toSet() }
                         val nextLive = replies.snapshot(stops)
                         if (streaming.value != nextLive) streaming.value = nextLive
                     }
@@ -289,37 +346,46 @@ internal class OpenBotWorkspace(
             } catch (e: Exception) {
                 platform.disconnect()
                 if (e is ConnectionFailure && e.error == ConnectionError.SESSION_REVOKED) {
-                    base = WorkspaceState(link = Link.Removed)
-                    state.value = base
+                    // Signing out ends what the phone may show of the server. What the person wrote is still theirs.
+                    restoring.join()
+                    persist()
+                    saving?.cancelAndJoin()
                     hub.forgetCache()
-                    pending.clear()
+                    try { store.clearChats() } catch (_: java.io.IOException) { error("Could not remove the saved chats from this phone.") }
+                    base = WorkspaceState(link = Link.SignedOut(pending.values.map { (item, _) -> item.text }))
                     delivered.clear()
-                    failed.clear()
+                    state.value = base
                     revoked()
                     return@coroutineScope
                 }
                 val reason = connectionProblem(e)
                 lastFailure = reason
                 log.add(reason)
-                if (e is RpcFailure.Unsupported || e is ConnectionFailure &&
-                    e.error in setOf(ConnectionError.AUTH, ConnectionError.PERMISSION_DENIED)) {
-                    restoring.join()
-                    base = WorkspaceState(link = Link.Offline(reason, 0))
-                    state.value = base
-                    if (e is ConnectionFailure) {
-                        saving?.cancelAndJoin()
-                        hub.forgetCache()
-                        store.clear()
+                if (e is ConnectionFailure && e.error == ConnectionError.AUTH) {
+                    val next = newHostKey()
+                    if (next != null) {
+                        log.add("The server's signed key change was followed")
+                        rekeyed(next)
+                        return@coroutineScope
                     }
-                    return@coroutineScope
                 }
-                val pause = reconnectDelay(wait)
+                // Saved chats and unsent messages stay, whatever the reason.
+                val pause = reconnects.next(e, away)
+                if (e is ConnectionFailure && e.error == ConnectionError.RATE_LIMITED) holdOff = System.currentTimeMillis() + pause
                 base = base.revalidated(WorkspaceState(link = Link.Syncing))
                 render(Link.Offline(reason, System.currentTimeMillis() + pause))
                 delay(pause)
-                wait = (wait * 2).coerceAtMost(30_000)
             }
         }
+    }
+
+    /** The pairing with the server's new key, when its old key signed for it. */
+    private suspend fun newHostKey(): StoredSession? = withContext(Dispatchers.IO) {
+        try {
+            val host = bot.openbot.nativeapp.protocol.openbot.RemoteDirectory(record.account).listHosts()
+                .singleOrNull { it.hostId == record.host.id } ?: return@withContext null
+            if (host.devicePublicKey == record.host.pem) null else record.withHostKey(host)
+        } catch (_: java.io.IOException) { null }
     }
 
     private fun saveHome() {
@@ -444,7 +510,7 @@ internal class OpenBotWorkspace(
 
     private fun remote() = live.rpc?.takeIf { state.value.link is Link.Online } ?: throw RpcFailure.Unsupported()
 
-    suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): bot.openbot.nativeapp.protocol.Uploaded {
+    suspend fun upload(name: String, mime: String, bytes: bot.openbot.nativeapp.data.openbot.UploadSource, progress: (Float) -> Unit): bot.openbot.nativeapp.protocol.Uploaded {
         val peer = remote()
         val draft = peer.upload(name, mime, bytes, progress)
         if (live.rpc !== peer) throw RpcFailure.Unsupported()
@@ -468,6 +534,7 @@ internal class OpenBotWorkspace(
         if (chat.thread != item.threadId || item.sendId in pending && item.sendId !in failed) return
         pending[item.sendId] = item to local
         failed.remove(item.sendId)
+        deliveries.settle(item.sendId)
         val started = System.currentTimeMillis()
         optimisticWorking[item.threadId] = started
         traced("openbot.send.optimistic") { render() }
@@ -496,7 +563,13 @@ internal class OpenBotWorkspace(
         if (delivery?.isActive == true || pending.isEmpty() || state.value.link !is Link.Online) return
         delivery = scope.launch {
             while (state.value.link is Link.Online) {
-                val item = pending.values.firstOrNull { it.first.sendId !in failed }?.first ?: break
+                val now = System.nanoTime() / 1_000_000
+                val item = deliveries.next(pending.values.map { it.first }, failed, now)
+                if (item == null) {
+                    if (pending.keys.all { it in failed }) break
+                    delay(deliveries.wait(now) ?: break)
+                    continue
+                }
                 val rpc = live.rpc ?: break
                 val chat = item.botId?.let { ChatKey(TargetKind.AGENT, it) }
                     ?: ChatKey(TargetKind.CHANNEL, item.roomId.orEmpty())
@@ -510,6 +583,7 @@ internal class OpenBotWorkspace(
                             ?.takeIf { it in item.mentions }
                     } else null
                     live.sends.send(rpc, chat, item.text, item.sendId, item.replyToId, item.attachments.map { it.path }, recipient)
+                    deliveries.settle(item.sendId)
                     pending.remove(item.sendId)?.let { (_, message) ->
                         delivered[item.sendId] = Delivered(item.threadId, message.accepted(), known, System.currentTimeMillis())
                         scope.launch {
@@ -521,9 +595,11 @@ internal class OpenBotWorkspace(
                     throw e
                 } catch (e: Exception) {
                     if (live.rpc !== rpc) continue
-                    if (e is ConnectionFailure && e.error != ConnectionError.RPC) {
-                        connect()
-                        break
+                    val failure = sendFailure(e)
+                    if (failure == SendFailure.LINK) break
+                    if (failure == SendFailure.LATER) {
+                        if (e is ConnectionFailure) live.resumed(0)
+                        if (deliveries.hold(item.sendId, System.nanoTime() / 1_000_000, (e as? RpcFailure.Http)?.status == 429)) continue
                     }
                     failed.add(item.sendId)
                     optimisticWorking.remove(item.threadId)
@@ -591,17 +667,7 @@ internal class OpenBotWorkspace(
         platform.refreshTurn(thread)
         scope.launch {
             try {
-                if (bot != null) {
-                    peer.http(Routes.stop(bot), buildJsonObject { put("turnId", id) }, capabilities)
-                } else {
-                    peer.http(channelCommand, buildJsonObject {
-                        put("type", "stop")
-                        put("channelId", room)
-                        put("taskId", id)
-                        put("operationId", UUID.randomUUID().toString())
-                        put("recipientAgentId", JsonNull)
-                    }, capabilities)
-                }
+                peer.stopTurn(ChatKey(if (bot != null) TargetKind.AGENT else TargetKind.CHANNEL, thread.substringAfter(':')), id)
                 if (live.rpc === peer && stops.hides(thread, id)) replies.stop(thread, id)
             } catch (e: CancellationException) {
                 throw e
@@ -656,16 +722,17 @@ internal class OpenBotWorkspace(
         }
     }
 
-    fun answerPrompt(bot: String, message: Message, input: Map<String, List<String>>, done: (Boolean) -> Unit, skipVault: Boolean = false) {
+    /** Answers with what [body] makes of the prompt as it stands now. Null means that it no longer fits. */
+    fun answerPrompt(bot: String, message: Message, done: (Boolean) -> Unit, body: (TeamPrompt) -> JsonObject?) {
         scope.launch {
             val accepted = try {
                 val peer = remote()
-                val current = live.sync.state.home().bots.single { it.text("id") == bot }
+                // A prompt inside a thread is not part of the main chat's copy. The host still refuses one that is no longer open.
+                val current = if (message.raw["taskId"] != null) message.raw else live.sync.state.home().bots.single { it.text("id") == bot }
                     .objects("messages").single { it.text("id") == message.id }
                 check(current == message.raw)
                 val prompt = checkNotNull(TeamPrompt.from(current["card"] as? JsonObject))
-                val body = if (skipVault) prompt.skipVault() else prompt.answer(input)
-                peer.http(Routes.PROMPT, checkNotNull(body), capabilities)
+                peer.http(Routes.PROMPT, checkNotNull(body(prompt)), capabilities)
                 live.sync.reconcileTurns()
                 true
             } catch (e: CancellationException) {
@@ -676,6 +743,8 @@ internal class OpenBotWorkspace(
     }
 }
 
+
+private const val BACKGROUND_GRACE = 120_000L
 
 internal enum class ArchiveStep { Send, Wait, Settled }
 

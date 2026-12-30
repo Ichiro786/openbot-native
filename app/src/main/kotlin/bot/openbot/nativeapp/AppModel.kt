@@ -19,6 +19,7 @@ import bot.openbot.nativeapp.protocol.openbot.EmailSession
 import bot.openbot.nativeapp.protocol.openbot.MobileCredential
 import bot.openbot.nativeapp.protocol.openbot.RemoteHost
 import bot.openbot.nativeapp.protocol.openbot.decodeStoredSession
+import bot.openbot.nativeapp.protocol.openbot.follow
 import kotlinx.coroutines.NonCancellable
 import bot.openbot.nativeapp.protocol.openbot.AccountClient as MobileAccount
 import bot.openbot.nativeapp.protocol.openbot.RemoteDirectory
@@ -85,7 +86,9 @@ import kotlinx.coroutines.launch
 
 data class SharedDraft(val text: String, val files: List<android.net.Uri>, val destination: String? = null)
 
-data class OpenTarget(val botId: String? = null, val roomId: String? = null, val threadId: String? = null, val pluginId: String? = null, val openAccount: Boolean = false, val installUrl: String? = null, val environmentId: String? = null, val panelTarget: String? = null) {
+data class OpenTarget(val botId: String? = null, val roomId: String? = null, val threadId: String? = null, val pluginId: String? = null, val openAccount: Boolean = false, val installUrl: String? = null, val environmentId: String? = null, val panelTarget: String? = null,
+    /** The hashed name of a thread inside the opened chat, from an alert about it. */
+    val task: String? = null) {
     fun resolve(snapshot: bot.openbot.nativeapp.data.WorkspaceState): OpenTarget? {
         if (!snapshot.loaded) return null
         if (threadId == null || botId != null || roomId != null) return this
@@ -182,6 +185,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun takeShared(draft: SharedDraft? = _shared.value) = _shared.compareAndSet(draft, null)
     fun opened() { _open.resetReplayCache() }
 
+    /** The thread an alert was about, until its chat has opened it. */
+    val openTask = MutableStateFlow<Pair<String, String>?>(null)
+
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
     private val joined = mutableMapOf<String, Workspace>()
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -197,17 +203,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
     @Volatile private var inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    private var leftAt = 0L
     private val foreground = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             inFront = true
+            StayConnected.start(getApplication())
+            if (BuildConfig.BUILD_TYPE == "release") bot.openbot.nativeapp.data.Updater.checkDaily(getApplication())
             DevicePush.away.value = false
+            val away = if (leftAt == 0L) 0L else android.os.SystemClock.elapsedRealtime() - leftAt
+            joined.values.forEach { it.foreground(away) }
             nudgeAll(false)
             _workspace.value?.resumePresence()
         }
 
         override fun onStop(owner: LifecycleOwner) {
             inFront = false
+            leftAt = android.os.SystemClock.elapsedRealtime()
             DevicePush.away.value = true
+            joined.values.forEach { it.background(it === _workspace.value) }
             _workspace.value?.away()
         }
     }
@@ -259,6 +272,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
+        StayConnected.appOpen.value = true
+        NoticeAction.handler = { scope, thread, text ->
+            val ws = joined[scope]
+            val room = thread.startsWith("CHANNEL:")
+            val id = thread.substringAfter(':')
+            val link = ws?.state?.value?.link
+            when {
+                ws == null || link is bot.openbot.nativeapp.data.Link.SignedOut || link is bot.openbot.nativeapp.data.Link.Removed -> false
+                // A reply waits in the outbox when the link is down. Stopping only makes sense while it is up.
+                text != null -> { ws.send(id.takeUnless { room }, id.takeIf { room }, thread, text); true }
+                link is bot.openbot.nativeapp.data.Link.Online -> { ws.interrupt(id.takeUnless { room }, id.takeIf { room }, thread); true }
+                else -> false
+            }
+        }
         runCatching { connectivity?.registerDefaultNetworkCallback(network) }
         ProcessLifecycleOwner.get().lifecycle.addObserver(foreground)
         watchNotices(application)
@@ -324,7 +351,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     if (next?.sessions?.get(id) == updated) record = upgraded
                 }
                 if (joined[id] === ws) {
-                    ws.startOpenBot(getApplication(), record) { if (joined[id] === ws) forget(id) }
+                    ws.startOpenBot(getApplication(), record, revoked = {
+                        if (joined[id] === ws) _problems.tryEmit("You were signed out of ${saved.shown}. Sign in again to keep using it.")
+                    }) { next -> if (joined[id] === ws) rekey(saved, encoded, next) }
+                    if (!inFront) ws.background(_workspace.value === ws)
                     ws.selectMobile(_workspace.value === ws)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -336,6 +366,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return ws
+    }
+
+    /** The server's old key signed for its new one. Keep the pairing, and connect again with the new key. */
+    private fun rekey(saved: SavedPlace, previous: String?, next: io.github.ichiro786.openbotnative.data.openbot.StoredSession) {
+        val id = saved.place.id
+        viewModelScope.launch {
+            val encoded = withContext(Dispatchers.Default) { next.encode() }
+            val kept = save { v -> if (v.sessions[id] == previous) v.copy(sessions = v.sessions + (id to encoded)) else v }
+            if (kept?.sessions?.get(id) != encoded) return@launch
+            val old = joined.remove(id)
+            old?.stop()
+            if (_workspace.value === old) activate(saved) else join(saved)
+        }
     }
 
     private fun activate(saved: SavedPlace) {
@@ -447,6 +490,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     suspend fun saveVoiceCall(config: bot.openbot.nativeapp.data.VoiceCallConfig?): Boolean =
         save { it.copy(voiceCall = config) } != null
 
+    internal val speech: StateFlow<bot.openbot.nativeapp.data.SpeechConfig> =
+        _vault.map { it?.speech ?: bot.openbot.nativeapp.data.SpeechConfig() }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, bot.openbot.nativeapp.data.SpeechConfig())
+
+    internal suspend fun saveSpeech(change: (bot.openbot.nativeapp.data.SpeechConfig) -> bot.openbot.nativeapp.data.SpeechConfig): Boolean =
+        save { it.copy(speech = change(it.speech ?: bot.openbot.nativeapp.data.SpeechConfig())) } != null
+
     private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** One-line problems the app says once, in a snackbar. */
     val problems = _problems.asSharedFlow()
@@ -553,15 +602,22 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     internal fun platformAction(intent: android.content.Intent): Boolean {
         val action = intent.action?.takeIf { it.startsWith(ACTION) }?.removePrefix(ACTION) ?: return false
         val parts = intent.data?.pathSegments
-        if (action == "OPEN" && parts?.size == 2 && intent.data?.scheme == "openbot-panel") {
-            _open.tryEmit(OpenTarget(environmentId = parts[0].takeUnless { it == "-" }, panelTarget = parts[1]))
+        if (action == "OPEN" && parts != null && parts.size in 2..3 && intent.data?.scheme == "openbot-panel") {
+            _open.tryEmit(OpenTarget(environmentId = parts[0].takeUnless { it == "-" }, panelTarget = parts[1], task = parts.getOrNull(2)))
         } else if (action in setOf("NEW", "NEEDS", "ROUTINES")) {
             _open.tryEmit(OpenTarget(panelTarget = action))
         }
         return true
     }
 
+    /** An invitation that was opened, scanned or pasted, until the person joins or closes it. */
+    val invite = MutableStateFlow<bot.openbot.nativeapp.protocol.openbot.InviteLink?>(null)
+
     fun handleLink(text: String, external: Boolean = false): Boolean {
+        bot.openbot.nativeapp.protocol.openbot.InviteLink.parse(text)?.let {
+            invite.value = it
+            return true
+        }
         if (io.github.ichiro786.openbotnative.data.openbot.templateLink(text) != null) {
             _open.tryEmit(OpenTarget(installUrl = text))
             return true
@@ -781,11 +837,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val record = withContext(Dispatchers.IO) {
-                    pairOpenBot({ accountForHost().also { uncommitted = it } }) { account ->
-                        val host = selected ?: RemoteDirectory(account).listHosts().singleOrNull { it.hostId == account.binding.hostId }
+                    var found: RemoteHost? = selected
+                    pairOpenBot({
+                        val account = accountForHost().also { uncommitted = it }
+                        val host = found ?: RemoteDirectory(account).listHosts().singleOrNull { it.hostId == account.binding.hostId }
                             ?: throw TransportError.IdentityMismatch()
-                        HostKey(host.hostId,host.name,host.devicePublicKey)
-                    }
+                        found = host
+                        // An older code can carry the key from before a signed change.
+                        account.follow(host)
+                    }) { checkNotNull(found).let { HostKey(it.hostId, it.name, it.devicePublicKey) } }
                 }
                 val id = record.id
                 val saved = SavedPlace(Place(id, id, record.host.name, "OpenBot", "openbot",
@@ -866,7 +926,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 } ?: return@launch
                 val context = getApplication<Application>()
                 context.clearNotices(placeId)
-                context.widgets().edit().remove("seen:$placeId").remove("preview:$placeId").remove("push:$placeId").remove("chief:$placeId").apply()
+                context.widgets().edit().remove("seen:$placeId").remove("preview:$placeId").remove("push:$placeId").remove("chief:$placeId")
+                    .remove("level:$placeId").remove("sound:$placeId").remove("alerted:$placeId").apply()
+                DevicePush.keepRules(context, placeId, null)
                 val removed = joined.remove(placeId)
                 if (removed != null) {
                     try { removed.unregisterMobile() } finally { removed.stop() }
@@ -903,6 +965,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        NoticeAction.handler = null
+        StayConnected.appOpen.value = false
         Push.activeId = null
         runCatching { connectivity?.unregisterNetworkCallback(network) }
         ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)

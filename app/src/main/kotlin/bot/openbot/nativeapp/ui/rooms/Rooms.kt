@@ -259,7 +259,7 @@ fun RoomSheet(
     GlassSheet(onDismiss, tag = "room.sheet") { sheet ->
         Column(Modifier.fillMaxWidth().heightIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
             Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoomAvatar(members, 52.dp)
+                RoomAvatar(members, 52.dp, room = room)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(room.name.ifBlank { members.joinToString { it.name } }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

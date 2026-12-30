@@ -108,6 +108,7 @@ internal fun CredentialDialog(
                     catch (e: Exception) {
                         problem = when (e) {
                             is CredentialProblem -> e.description
+                            is bot.openbot.nativeapp.data.SpeechFailure -> e.message
                             is bot.openbot.nativeapp.data.VerifyIdentity -> { value = ""; verify = e; null }
                             is SealTrustError -> "Could not verify the workspace identity. Check with its owner before pairing again."
                             is HttpError -> when {

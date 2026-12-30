@@ -26,12 +26,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.data.Preset
 import bot.openbot.nativeapp.data.Workspace
 import bot.openbot.nativeapp.data.WorkspaceState
+import bot.openbot.nativeapp.protocol.Attachment
 import bot.openbot.nativeapp.protocol.ReadyBots
+import bot.openbot.nativeapp.protocol.long
 import bot.openbot.nativeapp.ui.Routes
 import bot.openbot.nativeapp.ui.avatar.BloubTileFill
 import bot.openbot.nativeapp.ui.avatar.PixelSprite
 import bot.openbot.nativeapp.ui.theme.BotColors
 import bot.openbot.nativeapp.ui.theme.mix
+import bot.openbot.nativeapp.ui.chat.MediaViewer
 import bot.openbot.nativeapp.ui.common.*
 import bot.openbot.nativeapp.ui.settings.*
 import bot.openbot.nativeapp.ui.theme.LocalHaze
@@ -359,6 +362,10 @@ private fun Artifacts(
         } + attachments).distinctBy { it.id }
     }
     val matches = entries.filter { it.matches(filter, query) }
+    val details = remember(files) { files.associateBy { it.text("id") } }
+    var viewing by remember(session) { mutableStateOf<Attachment?>(null) }
+    fun attachment(entry: BrowseItem) = Attachment("openbot", entry.id, details[entry.id]?.text("mimeType").orEmpty(), entry.name, details[entry.id]?.long("size"))
+    viewing?.let { file -> MediaViewer(remember(file) { matches.filter { it.category == "Images" }.map(::attachment).takeIf { file in it } ?: listOf(file) }, file) { viewing = null } }
     LazyVerticalGrid(GridCells.Adaptive(112.dp), modifier.fillMaxWidth(), state = gridState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 128.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -376,7 +383,7 @@ private fun Artifacts(
                         entry.category, tint = MaterialTheme.colorScheme.primary)
                     Text(entry.name, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(entry.detail, style = MaterialTheme.typography.labelSmall)
-                    if (session != null && !session.offline) SaveDocument(entry.name) { session.download(entry.id) }
+                    if (session != null && !session.offline) TextButton({ viewing = attachment(entry) }) { Text("Open") }
                 }
             }
         }

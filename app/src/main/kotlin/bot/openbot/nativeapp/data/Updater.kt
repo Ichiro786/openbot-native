@@ -38,17 +38,32 @@ sealed interface UpdateState {
  * signed by anyone else). Lives as long as the process so a download carries on while the person looks elsewhere.
  */
 object Updater {
-    private val http by lazy { OkHttpClient.Builder().callTimeout(5, TimeUnit.MINUTES).build() }
+    private val http by lazy { OkHttpClient.Builder().addInterceptor(bot.openbot.nativeapp.protocol.LocalCleartext).callTimeout(5, TimeUnit.MINUTES).build() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state
 
-    val installed: String get() = BuildConfig.VERSION_NAME.substringBefore('-')
+    val installed: String get() = BuildConfig.VERSION_NAME.removeSuffix("-${BuildConfig.BUILD_TYPE}")
 
-    fun check() {
+    private fun prefs(context: Context) = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    fun daily(context: Context) = prefs(context).getBoolean("daily", true)
+    fun setDaily(context: Context, on: Boolean) = prefs(context).edit().putBoolean("daily", on).apply()
+
+    /** At most one look a day, when the app opens. A failure stays quiet, because nobody asked. */
+    fun checkDaily(context: Context) {
+        val prefs = prefs(context)
+        val now = System.currentTimeMillis()
+        if (!daily(context) || now - prefs.getLong("checked", 0) < 24 * 3_600_000L || _state.value != UpdateState.Idle) return
+        prefs.edit().putLong("checked", now).apply()
+        look(quiet = true)
+    }
+
+    fun check() = look(quiet = false)
+
+    private fun look(quiet: Boolean) {
         if (job?.isActive == true) return
-        _state.value = UpdateState.Checking
+        if (!quiet) _state.value = UpdateState.Checking
         job = scope.launch {
             _state.value = try {
                 val newest = Releases.fetch(http, BuildConfig.BUILD_TYPE, Build.SUPPORTED_ABIS.toList())
@@ -57,7 +72,7 @@ object Updater {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                UpdateState.Failed("Couldn't reach GitHub: ${e.message ?: e.javaClass.simpleName}")
+                if (quiet) UpdateState.Idle else UpdateState.Failed("Couldn't reach GitHub: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }

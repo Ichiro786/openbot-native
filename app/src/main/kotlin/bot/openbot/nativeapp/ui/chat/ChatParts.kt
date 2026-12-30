@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
@@ -69,6 +70,16 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import bot.openbot.nativeapp.data.PcmPlayer
+import bot.openbot.nativeapp.data.ReadWith
+import bot.openbot.nativeapp.data.SpeechClient
+import bot.openbot.nativeapp.data.SpeechConfig
+import bot.openbot.nativeapp.data.spokenText
+import bot.openbot.nativeapp.ui.settings.speechProblem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -175,11 +186,14 @@ fun StepsChip(steps: List<Message>, running: Boolean = false) {
     }
 }
 
-private val TTS_STRIP = Regex("[#>*_`~|]+")
-
-/** Reads one message at a time through the phone's text-to-speech engine; [speaking] is the id being read. */
+/**
+ * Reads one message at a time, with the phone's voice or the speech service that was chosen; [speaking] is the id being
+ * read. When a service fails, the phone's voice takes over and [onProblem] says why.
+ */
 @Stable
-class Reader(private val appContext: android.content.Context) {
+class Reader internal constructor(private val appContext: android.content.Context, private val speech: () -> SpeechConfig = { SpeechConfig() }, private val speed: () -> Float = { 1f }, private val onProblem: (String) -> Unit = {}) {
+    private val scope = kotlinx.coroutines.MainScope()
+    private var service: kotlinx.coroutines.Job? = null
     var speaking by mutableStateOf<String?>(null)
         private set
     private var tts: TextToSpeech? = null
@@ -218,17 +232,39 @@ class Reader(private val appContext: android.content.Context) {
     }
 
     private fun speakNow(engine: TextToSpeech, message: Message) {
-        engine.speak(splitAttachments(message.text).text.replace(TTS_STRIP, " "), TextToSpeech.QUEUE_FLUSH, null, message.id)
+        engine.setSpeechRate(speed())
+        engine.speak(spokenText(splitAttachments(message.text).text).take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, message.id)
     }
 
     fun toggle(message: Message) {
         if (speaking == message.id) {
             pending = null
             tts?.stop()
+            service?.cancel()
             speaking = null
             return
         }
+        pending = null
+        tts?.stop()
+        service?.cancel()
         speaking = message.id
+        val config = speech()
+        if (config.reader() == ReadWith.Phone) byPhone(message) else service = scope.launch {
+            try {
+                PcmPlayer().use { player ->
+                    player.speed = speed()
+                    SpeechClient().speak(config, spokenText(splitAttachments(message.text).text), player::play)
+                    player.finish()
+                }
+                finished(message.id)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                onProblem("${speechProblem(e)} Reading with this phone's voice instead.")
+                if (speaking == message.id) byPhone(message)
+            }
+        }
+    }
+
+    private fun byPhone(message: Message) {
         val engine = ensureTts()
         if (ready) speakNow(engine, message) else pending = message
     }
@@ -241,15 +277,19 @@ class Reader(private val appContext: android.content.Context) {
         pending = null
         ready = false
         speaking = null
+        scope.cancel()
         tts?.shutdown()
         tts = null
     }
 }
 
 @Composable
-fun rememberReader(): Reader {
+internal fun rememberReader(speech: SpeechConfig = SpeechConfig(), speed: Float = 1f, onProblem: (String) -> Unit = {}): Reader {
     val context = LocalContext.current.applicationContext
-    val reader = remember(context) { Reader(context) }
+    val config by rememberUpdatedState(speech)
+    val rate by rememberUpdatedState(speed)
+    val report by rememberUpdatedState(onProblem)
+    val reader = remember(context) { Reader(context, { config }, { rate }, { report(it) }) }
     DisposableEffect(reader) { onDispose { reader.shutdown() } }
     return reader
 }
@@ -278,6 +318,7 @@ fun ChatBar(
     members: List<Bot>,
     onBack: () -> Unit,
     openProfile: () -> Unit,
+    room: bot.openbot.nativeapp.protocol.Room? = null,
     openTasks: () -> Unit,
     newTask: () -> Unit,
     openComputer: (() -> Unit)? = null,
@@ -287,6 +328,7 @@ fun ChatBar(
     activeSpeakers: List<Bot> = emptyList(),
     roomWorking: Boolean = false,
     openBot: Boolean = false,
+    more: List<MenuAction> = emptyList(),
 ) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -305,7 +347,7 @@ fun ChatBar(
             Modifier.clip(if (openBot) RoundedCornerShape(12.dp) else CircleShape).clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile).testTag("chat.header"),
         ) { RoundFace(bot, state, listening, openBot) }
         else Box(Modifier.clip(RoundedCornerShape(15.dp)).clickable(role = Role.Button, onClickLabel = "Room settings", onClick = openProfile).testTag("chat.header")) {
-            RoomAvatar(members, 44.dp)
+            RoomAvatar(members, 44.dp, room = room)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -318,7 +360,7 @@ fun ChatBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (openBot) "Tasks" else bot.task?.title?.takeIf { it.isNotBlank() } ?: "New conversation", style = MaterialTheme.typography.bodyMedium,
+                    if (openBot) "Threads" else bot.task?.title?.takeIf { it.isNotBlank() } ?: "New conversation", style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
@@ -354,6 +396,10 @@ fun ChatBar(
             }
             if (live) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(8.dp).background(Color(0xFF34C759), CircleShape))
         }
+        if (bot == null && more.isNotEmpty()) Box {
+            androidx.compose.material3.FilledTonalIconButton(onClick = { menu = true }, modifier = Modifier.testTag("chat.more")) { Icon(Icons.Rounded.MoreVert, "Channel options") }
+            GlassDropdown(menu, { menu = false }, tag = "chat.menu") { more + MenuAction("Channel settings", Icons.Rounded.Settings, "chat.menu.room") { openProfile() } }
+        }
         if (bot != null) Box {
             if (openBot) androidx.compose.material3.FilledTonalIconButton(
                 onClick = { menu = true }, modifier = Modifier.testTag("chat.more")
@@ -362,11 +408,11 @@ fun ChatBar(
             GlassDropdown(menu, { menu = false }, tag = "chat.menu") {
                 listOfNotNull(
                     if (openBot) null else MenuAction("New conversation", Icons.Rounded.Add, "chat.new") { newTask() },
-                    MenuAction(if (openBot) "Tasks" else "Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
+                    MenuAction(if (openBot) "Threads" else "Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
                     MenuAction("Bot profile", Icons.Rounded.Person, "chat.menu.profile") { openProfile() },
                     openComputer?.let { MenuAction(if (openBot) "Browser" else "Watch its computer", Icons.Rounded.Monitor, "chat.menu.computer") { it() } },
                     shareChat?.let { MenuAction("Share this conversation", Icons.Rounded.Share, "chat.menu.share") { it() } },
-                )
+                ) + more
             }
         }
     }

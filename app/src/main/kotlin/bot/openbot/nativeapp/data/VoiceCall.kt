@@ -2,17 +2,12 @@ package bot.openbot.nativeapp.data
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
-import android.os.Build
 import bot.openbot.nativeapp.protocol.GeminiLive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -67,16 +62,16 @@ class VoiceCall(
     private val botId: String,
     private val botName: String,
     private val config: VoiceCallConfig,
-) : ServiceCall {
-    private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+) : LiveCall {
+    private val audio = CallAudio(context) { end("Call interrupted by another app") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _ui = MutableStateFlow(CallUi())
     override val ui: StateFlow<CallUi> = _ui
 
     /** Microphone and playback loudness, 0..1, for the waveform; written from audio threads. */
-    @Volatile var micLevel = 0f
+    @Volatile override var micLevel = 0f
         private set
-    @Volatile var outLevel = 0f
+    @Volatile override var outLevel = 0f
         private set
 
     private var socket: WebSocket? = null
@@ -87,34 +82,13 @@ class VoiceCall(
     private val playback = Channel<ByteArray>(Channel.UNLIMITED)
     private val asks = linkedMapOf<String, Pair<String, Job>>()
     @Volatile private var ready = false
-    private val attributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .build()
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(attributes)
-        .setOnAudioFocusChangeListener { change ->
-            if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                end("Call interrupted by another app")
-            }
-        }.build()
-    private var previousMode: Int? = null
-
     @Synchronized
     override fun start() {
-        if (previousMode != null || _ui.value.phase == CallUi.Phase.Ended) return
+        if (audio.held || _ui.value.phase == CallUi.Phase.Ended) return
         try {
-            val mode = audio.mode
-            if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                end("Another app is using audio")
-                return
-            }
-            previousMode = mode
-            audio.mode = AudioManager.MODE_IN_COMMUNICATION
-            val speaker = headset() == null
-            route(speaker)
+            val speaker = audio.take() ?: return end("Another app is using audio")
             _ui.update { it.copy(speaker = speaker) }
-            val http = OkHttpClient.Builder().followRedirects(false).pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+            val http = OkHttpClient.Builder().addInterceptor(bot.openbot.nativeapp.protocol.LocalCleartext).followRedirects(false).pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
             socket = http.newWebSocket(GeminiLive.socketRequest(config.geminiKey), Listener())
             startPlayback()
         } catch (_: RuntimeException) {
@@ -128,10 +102,10 @@ class VoiceCall(
     }
 
     @Synchronized
-    fun setSpeaker(on: Boolean) {
+    override fun setSpeaker(on: Boolean) {
         if (_ui.value.phase == CallUi.Phase.Ended) return
         try {
-            route(on)
+            audio.route(on)
             _ui.update { it.copy(speaker = on) }
         } catch (_: RuntimeException) { end("Couldn’t change call audio output") }
     }
@@ -146,37 +120,8 @@ class VoiceCall(
         runCatching { record?.stop() }; record?.release(); record = null
         echo?.release(); noise?.release()
         runCatching { track?.stop() }; track?.release(); track = null
-        previousMode?.let { mode ->
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.clearCommunicationDevice()
-                else @Suppress("DEPRECATION") { audio.isSpeakerphoneOn = false }
-            }
-            runCatching { audio.mode = mode }
-            audio.abandonAudioFocusRequest(focus)
-            previousMode = null
-        }
+        audio.release()
         micLevel = 0f; outLevel = 0f
-    }
-
-    private fun headset(): AudioDeviceInfo? {
-        val devices = if (Build.VERSION.SDK_INT >= 31) audio.availableCommunicationDevices
-            else audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
-        return devices.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                (Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
-        }
-    }
-
-    private fun route(speaker: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val wanted = if (speaker) AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-            val device = (if (speaker) null else headset()) ?: audio.availableCommunicationDevices.firstOrNull { it.type == wanted }
-            if (device == null || !audio.setCommunicationDevice(device)) audio.clearCommunicationDevice()
-        } else {
-            @Suppress("DEPRECATION")
-            audio.isSpeakerphoneOn = speaker
-        }
     }
 
     @SuppressLint("MissingPermission") // The call screen asks for RECORD_AUDIO before it starts a call.
@@ -213,7 +158,7 @@ class VoiceCall(
         val rate = GeminiLive.OUTPUT_RATE
         val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val player = AudioTrack.Builder()
-            .setAudioAttributes(attributes)
+            .setAudioAttributes(CallAudio.attributes)
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
             .setBufferSizeInBytes(min * 2)
             .setTransferMode(AudioTrack.MODE_STREAM)
@@ -308,7 +253,7 @@ class VoiceCall(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val why = when (response?.code) {
-                400, 403 -> "Gemini refused the key or the model: check Voice calls in Settings"
+                400, 403 -> "Gemini refused the key or the model: check Voice in Settings"
                 429 -> "Gemini's rate limit for this key was reached"
                 else -> "The call dropped"
             }
@@ -318,7 +263,7 @@ class VoiceCall(
 
     companion object {
         fun closeReason(code: Int): String = when {
-            code == 1008 -> "Gemini refused the key or the model: check Voice calls in Settings"
+            code == 1008 -> "Gemini refused the key or the model: check Voice in Settings"
             else -> "The call ended ($code)"
         }
 

@@ -246,7 +246,7 @@ fun AppRoot(model: AppModel) {
         val appContext = androidx.compose.ui.platform.LocalContext.current
         val budget = remember { bot.openbot.nativeapp.ui.theme.GlassBudget.of(appContext) }
         val nav = rememberNavController()
-        CompositionLocalProvider(LocalSnackbar provides snackbar, LocalModel provides model, LocalMenus provides menus, LocalBackdrop provides backdrop, bot.openbot.nativeapp.ui.theme.LocalGlassBudget provides budget) {
+        CompositionLocalProvider(bot.openbot.nativeapp.ui.chat.LocalDashboardPage provides { page -> nav.navigate(Routes.editors("dashboard", page)) }, LocalSnackbar provides snackbar, LocalModel provides model, LocalMenus provides menus, LocalBackdrop provides backdrop, bot.openbot.nativeapp.ui.theme.LocalGlassBudget provides budget) {
             // Test tags double as resource ids, so UiAutomator (the Macrobenchmark) can find rows and the transcript.
             Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag("app"), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
             Box(Modifier.fillMaxSize()) {
@@ -318,6 +318,8 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
             PairReview(model, review, places?.places.orEmpty())
         }
     }
+    val invite by model.invite.collectAsStateWithLifecycle()
+    invite?.let { link -> bot.openbot.nativeapp.ui.pair.EmailSheet(model, link) { model.invite.value = null } }
     prompt?.let { pending ->
         val dismiss = { model.linkPrompt.value = null }
         val online = if (pending.slack) workspace?.state?.collectAsStateWithLifecycle()?.value?.link is bot.openbot.nativeapp.data.Link.Online else true
@@ -403,6 +405,7 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
                         model.unavailableLink()
                         return@collectLatest
                     }
+                    incoming.task?.let { model.openTask.value = thread to it }
                     openThread(thread)
                 }
                 model.opened()
@@ -670,6 +673,11 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 },
                 openBot = { nav.navigate(Routes.chat(it)) },
                 openRoom = { nav.navigate(Routes.room(it)) },
+                openThread = { agent, task ->
+                    model.workspace.value?.state?.value?.bots?.find { it.id == agent }?.let { model.openTask.value = it.threadId to task }
+                    nav.navigate(Routes.chat(agent))
+                },
+                openPage = { nav.navigate(it) },
             )
         }
         screen(Routes.CHAT, arguments = listOf(navArgument("thread") { type = NavType.StringType; nullable = true; defaultValue = null }, navArgument("message") { type = NavType.StringType; nullable = true; defaultValue = null })) { nav, entry ->
@@ -696,7 +704,7 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
             val roomId = entry.arguments?.getString("roomId") ?: return@screen
             CompositionLocalProvider(LocalScreenScope provides this) {
                 ChatScreen(
-                    model, botId = null, roomId = roomId, thread = entry.arguments?.getString("thread"), focusMessage = entry.arguments?.getString("message"), onBack = { nav.popBackStack() }, openProfile = {},
+                    model, botId = null, roomId = roomId, thread = entry.arguments?.getString("thread"), focusMessage = entry.arguments?.getString("message"), onBack = { nav.popBackStack() }, openProfile = { nav.navigate(Routes.editors("channel", roomId)) },
                     openPlugin = { appId -> nav.navigate(Routes.pluginDetail(appId)) },
                     openMcp = { nav.navigate(Routes.MCP_SERVERS) },
                     openBotChat = { id -> nav.navigate(Routes.chat(id)) },
@@ -845,8 +853,8 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
         screen(Routes.CHAT_APPS) { nav, entry ->
             bot.openbot.nativeapp.ui.settings.ChatAppsScreen(model, entry.arguments?.getString("botId").orEmpty(), onBack = { nav.popBackStack() })
         }
-        screen(Routes.ABOUT) { nav, _ -> AboutScreen(allowUpdates = !model.openBotActive, onBack = { nav.popBackStack() }) }
-        screen(Routes.ACCOUNT) { nav, _ -> AccountScreen(model, onBack = { nav.popBackStack() }) }
+        screen(Routes.ABOUT) { nav, _ -> AboutScreen(allowUpdates = true, onBack = { nav.popBackStack() }) }
+        screen(Routes.ACCOUNT) { nav, _ -> AccountScreen(model, onBack = { nav.popBackStack() }, navigate = { nav.navigate(it) }) }
         screen(
             Routes.BROWSER,
             arguments = listOf(

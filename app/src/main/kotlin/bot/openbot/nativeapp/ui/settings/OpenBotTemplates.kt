@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -327,7 +328,7 @@ internal fun ListingSheet(session: IntegrationSession, market: Marketplace, ref:
 
 @Composable
 internal fun SkillManager(session: IntegrationSession, agents: List<MarketAgent>, revision: Long,
-    openBot: (String) -> Unit, listing: JsonObject? = null, browse: (() -> Unit)? = null) {
+    openBot: (String) -> Unit, listing: JsonObject? = null, create: (() -> Unit)? = null, browse: (() -> Unit)? = null) {
     var selected by remember { mutableStateOf<String?>(null) }
     val agent = agents.find { it.id == selected } ?: agents.first()
     var skills by remember(agent.id) { mutableStateOf<AgentSkills?>(null) }
@@ -349,6 +350,7 @@ internal fun SkillManager(session: IntegrationSession, agents: List<MarketAgent>
         }
     }
     if (browse != null) {
+        create?.let { SettingRow("Make a new skill", "${agent.name} asks what it should do, and writes it", Icons.Rounded.Add, it) }
         SettingRow("Browse skills", "Find playbooks for ${agent.name}", Icons.Rounded.AutoAwesome, browse)
     } else LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(agents) { row ->

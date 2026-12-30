@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.protocol.*
+import bot.openbot.nativeapp.protocol.openbot.InviteLink
 import bot.openbot.nativeapp.ui.common.GlassIconButton
 
 @Composable
@@ -44,14 +45,20 @@ fun CodeScreen(model: AppModel, onBack: () -> Unit, onScan: () -> Unit, onAccoun
         if (!model.pair.value.editing) return
         model.resetPairing()
         if (input?.pairing?.binding == null) {
-            problem = "Enter the full openbot://mobile-connect link from your host."
+            problem = "Enter the full openbot://mobile-connect link from your host, or an invitation link."
             return
         }
         problem = null
         link = ""
         model.pairingInput(input, paste = true)
     }
-    fun connect() = submit(Links.readScanned(link) as? Scanned.OpenBot)
+    fun connect() {
+        val invite = InviteLink.parse(link)
+        if (invite == null) return submit(Links.readScanned(link) as? Scanned.OpenBot)
+        problem = null
+        link = ""
+        model.invite.value = invite
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         .testTag("pair.manual"), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.weight(1f).widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -67,7 +74,7 @@ fun CodeScreen(model: AppModel, onBack: () -> Unit, onScan: () -> Unit, onAccoun
                 problem = null
                 if (it.length <= MAX_RETURN_LENGTH) link = it
             }, Modifier.fillMaxWidth().testTag("pair.link").focusRequester(focus),
-                enabled = state.editing, singleLine = true, label = { Text("OpenBot mobile link") },
+                enabled = state.editing, singleLine = true, label = { Text("OpenBot mobile or invitation link") },
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { connect() }))

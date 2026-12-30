@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import bot.openbot.nativeapp.data.HOST_RETURNS
 import bot.openbot.nativeapp.data.Link
 import bot.openbot.nativeapp.protocol.WakeStage
 import bot.openbot.nativeapp.ui.avatar.PlushFace
@@ -131,7 +132,7 @@ fun Link.dot(): Color {
         is Link.Online -> Color(0xFF1E9E5A)
         Link.Connecting, is Link.Waking, Link.Syncing -> scheme.tertiary
         Link.Asleep, is Link.Limited -> scheme.outline
-        is Link.Offline, Link.Removed, Link.Gone -> scheme.error
+        is Link.Offline, Link.Removed, Link.Gone, is Link.SignedOut -> scheme.error
     }
 }
 
@@ -145,6 +146,7 @@ fun Link.words(place: String): String? = when (this) {
     is Link.Limited -> "$place was woken too often"
     is Link.Offline -> reason
     Link.Removed -> "This phone was removed from $place"
+    is Link.SignedOut -> "Signed out of $place"
     Link.Gone -> "$place was deleted"
 }
 
@@ -162,7 +164,7 @@ fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, onWake: () 
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(link) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
         val scheme = MaterialTheme.colorScheme
-        val trouble = link is Link.Offline || link is Link.Removed || link is Link.Gone
+        val trouble = link is Link.Offline || link is Link.Removed || link is Link.Gone || link is Link.SignedOut
         val ground = if (trouble) scheme.errorContainer else scheme.secondaryContainer
         val ink = if (trouble) scheme.onErrorContainer else scheme.onSecondaryContainer
         Row(
@@ -175,7 +177,7 @@ fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, onWake: () 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (link) {
-                Link.Removed, Link.Gone, is Link.Offline -> Icon(Icons.Rounded.LinkOff, null, tint = ink)
+                Link.Removed, Link.Gone, is Link.Offline, is Link.SignedOut -> Icon(Icons.Rounded.LinkOff, null, tint = ink)
                 Link.Asleep, is Link.Limited -> Icon(Icons.Rounded.Bedtime, null, tint = ink)
                 else -> CircularProgressIndicator(Modifier.size(24.dp), color = ink, trackColor = ink.copy(alpha = 0.2f), strokeWidth = 3.dp)
             }
@@ -183,8 +185,9 @@ fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, onWake: () 
             Column(Modifier.weight(1f)) {
                 Text(link.words(place).orEmpty(), style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("connection.title"))
                 val detail = when (link) {
-                    is Link.Offline -> if (link.retryAt == 0L) "Retry after checking the server" else ((link.retryAt - now) / 1000).coerceAtLeast(0).let { s -> if (s > 0) "Still linked. Trying again in ${duration(s)}" else "Still linked. Trying again" }
+                    is Link.Offline -> if (link.retryAt == HOST_RETURNS) "Connects by itself when the server is back. Your messages wait here" else if (link.retryAt == 0L) "Retry after checking the server" else ((link.retryAt - now) / 1000).coerceAtLeast(0).let { s -> if (s > 0) "Still linked. Trying again in ${duration(s)}" else "Still linked. Trying again" }
                     Link.Removed -> "Pair again from the computer to keep using it"
+                    is Link.SignedOut -> if (link.waiting.isEmpty()) "Sign in again to keep using it" else "${link.waiting.size} unsent ${if (link.waiting.size == 1) "message is" else "messages are"} kept on this phone"
                     Link.Gone -> "Forget it in Settings, or pair a new one"
                     Link.Asleep -> "Wakes when you message. Your chats are here meanwhile"
                     is Link.Limited -> ((link.until - now) / 1000).coerceAtLeast(0).let { s -> if (s > 0) "It can wake again in ${duration(s)}" else "It can wake again now" }

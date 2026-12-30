@@ -21,3 +21,20 @@ fun browserFrame(bytes: ByteArray, stream: String): BrowserFrame? {
     if (width !in 1..4096 || height !in 1..4096) return null
     return BrowserFrame(width, height, ByteArray(wire.remaining()).also { wire.get(it) }, sequence)
 }
+
+/** The bytes in a remote-stream-v1 message for [stream], or null when they are for another. */
+fun screenBytes(bytes: ByteArray, stream: String): ByteArray? {
+    if (bytes.size < 6) return null
+    val wire = ByteBuffer.wrap(bytes)
+    if (wire.int != 0x4f424431) return null
+    val idLength = wire.get().toInt() and 0xff
+    if (idLength !in 1..64 || wire.remaining() < idLength) return null
+    if (ByteArray(idLength).also { wire.get(it) }.decodeToString() != stream) return null
+    return ByteArray(wire.remaining()).also { wire.get(it) }
+}
+
+fun screenFrame(stream: String, bytes: ByteArray): ByteArray {
+    val id = stream.encodeToByteArray()
+    require(id.size in 1..64 && bytes.size <= 1024 * 1024)
+    return ByteBuffer.allocate(5 + id.size + bytes.size).putInt(0x4f424431).put(id.size.toByte()).put(id).put(bytes).array()
+}

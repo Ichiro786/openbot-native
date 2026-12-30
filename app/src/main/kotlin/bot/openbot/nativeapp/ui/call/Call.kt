@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,8 +72,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import bot.openbot.nativeapp.AppModel
 import bot.openbot.nativeapp.data.CallUi
+import bot.openbot.nativeapp.data.HostVoiceCall
+import bot.openbot.nativeapp.data.LiveCall
 import bot.openbot.nativeapp.data.VoiceCall
 import bot.openbot.nativeapp.data.CallService
 import bot.openbot.nativeapp.data.VoiceCallConfig
@@ -87,23 +91,26 @@ import bot.openbot.nativeapp.ui.common.Loading
 import bot.openbot.nativeapp.ui.common.LoadingIndicator
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
+import bot.openbot.nativeapp.ui.settings.SpeechSettings
 import bot.openbot.nativeapp.ui.theme.BotColors
 import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.glass
+import io.github.ichiro786.openbotnative.data.openbot.can
+import io.github.ichiro786.openbotnative.data.openbot.LIVE_VOICE
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 // The navigation entry survives activity recreation and is cleared on a committed pop.
 private class CallSession : androidx.lifecycle.ViewModel() {
-    var call by mutableStateOf<VoiceCall?>(null)
+    var call by mutableStateOf<LiveCall?>(null)
     var refused by mutableStateOf(false)
     override fun onCleared() { call?.end() }
 }
 
 /**
- * A live voice call with a bot. With a Gemini key set up on this phone, the call runs here: the bot's mascot is the
- * caller's picture and listens, thinks and speaks with the call. Without one, the screen says how to set calls up and
+ * A live voice call with a bot, through the server's own voice service or with a Gemini key kept on this phone. The bot's
+ * mascot is the caller's picture and listens, thinks and speaks with the call. Without either, the screen says how to set calls up and
  * offers dictation instead; a call running on the workspace (from the desktop) can be seen and ended either way.
  */
 @Composable
@@ -112,6 +119,12 @@ fun LiveCallScreen(model: AppModel, botId: String, onBack: () -> Unit, openSetup
     val ws = workspace ?: return Loading(Modifier.fillMaxSize())
     val state by ws.state.collectAsStateWithLifecycle()
     val config by model.voiceCall.collectAsStateWithLifecycle()
+    val speech by model.speech.collectAsStateWithLifecycle()
+    val peer by ws.integrations.collectAsStateWithLifecycle()
+    val offered = ws.isOpenBot && peer?.can(LIVE_VOICE) == true
+    val byServer = offered && (speech.hostCalls ?: (config == null))
+    val ready = byServer || config != null
+    val scope = rememberCoroutineScope()
     val bot = state.bots.firstOrNull { it.id == botId } ?: return Loading(Modifier.fillMaxSize())
     val context = LocalContext.current
     val session = androidx.lifecycle.viewmodel.compose.viewModel<CallSession> { CallSession() }
@@ -127,17 +140,24 @@ fun LiveCallScreen(model: AppModel, botId: String, onBack: () -> Unit, openSetup
     }
     fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     fun begin() {
-        val c = config ?: return
+        if (!ready) return
         if (!granted(Manifest.permission.RECORD_AUDIO)) {
             session.refused = true
             return
         }
         if (session.call?.ui?.value?.phase?.let { it != CallUi.Phase.Ended } == true) return
-        session.call = VoiceCall(context.applicationContext, ws, bot.id, bot.name, c).also { CallService.begin(context, it) }
+        val server = peer.takeIf { byServer }
+        val gemini = config
+        val call: LiveCall = if (server != null) HostVoiceCall(context.applicationContext, server, bot.id, speech.callVoice) { words ->
+            // They were said, but the agent never got them, so they wait in the chat to be sent.
+            model.viewModelScope.launch { model.composer(ws.saved.place.id, bot.id, null, bot.threadId).insert(words) }
+        } else VoiceCall(context.applicationContext, ws, bot.id, bot.name, gemini ?: return)
+        session.call = call
+        CallService.begin(context, call)
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { begin() }
     fun startCall() {
-        if (config == null) return
+        if (!ready) return
         session.refused = false
         val missing = buildList {
             if (!granted(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
@@ -147,7 +167,7 @@ fun LiveCallScreen(model: AppModel, botId: String, onBack: () -> Unit, openSetup
         }
         if (missing.isEmpty()) begin() else permission.launch(missing.toTypedArray())
     }
-    LaunchedEffect(config != null) { if (config != null && session.call == null && !session.refused) startCall() }
+    LaunchedEffect(ready) { if (ready && session.call == null && !session.refused) startCall() }
     val active = session.call
     val ui by (active?.ui ?: remember { kotlinx.coroutines.flow.MutableStateFlow(CallUi(phase = CallUi.Phase.Ended)) }).collectAsStateWithLifecycle()
 
@@ -185,13 +205,13 @@ fun LiveCallScreen(model: AppModel, botId: String, onBack: () -> Unit, openSetup
         Text(bot.name, style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(6.dp))
         val status = when {
-            config == null -> "Voice calls aren't set up on this phone"
+            !ready -> "Voice calls aren't set up on this phone"
             session.refused -> "Calls need the microphone"
             active == null -> "Ready"
             else -> when (ui.phase) {
                 CallUi.Phase.Connecting -> "Connecting…"
                 CallUi.Phase.Listening -> if (ui.muted) "Muted" else "Listening"
-                CallUi.Phase.Thinking -> "Asking ${bot.name}…"
+                CallUi.Phase.Thinking -> if (byServer) "Thinking…" else "Asking ${bot.name}…"
                 CallUi.Phase.Speaking -> "Speaking"
                 CallUi.Phase.Ended -> ui.ended ?: "Call ended"
             }
@@ -219,10 +239,16 @@ fun LiveCallScreen(model: AppModel, botId: String, onBack: () -> Unit, openSetup
         }
         Spacer(Modifier.weight(1f))
         when {
-            config == null -> NotSetUp(openSetup, onBack)
-            active == null || ui.phase == CallUi.Phase.Ended -> Button(
-                onClick = ::startCall, shape = CircleShape, modifier = Modifier.size(72.dp).testTag("call.start"),
-            ) { Icon(Icons.Rounded.Hearing, "Call ${bot.name}") }
+            !ready -> NotSetUp(openSetup, onBack)
+            active == null || ui.phase == CallUi.Phase.Ended -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (offered && config != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(true to "Server's voice", false to "Gemini").forEach { (server, label) ->
+                        FilterChip(byServer == server, { scope.launch { model.saveSpeech { it.copy(hostCalls = server) } } }, { Text(label) }, Modifier.testTag("call.by.$server"))
+                    }
+                }
+                Button(onClick = ::startCall, shape = CircleShape, modifier = Modifier.size(72.dp).testTag("call.start")) { Icon(Icons.Rounded.Hearing, "Call ${bot.name}") }
+                TextButton(openSetup) { Text("Voice settings") }
+            }
             else -> CallControls(ui, active::setMuted, active::setSpeaker) { active.end(); onBack() }
         }
         Spacer(Modifier.height(40.dp))
@@ -248,7 +274,7 @@ internal fun CallControls(ui: CallUi, mute: (Boolean) -> Unit, speaker: (Boolean
 
 /** Mirrored bars from the live levels: the reply's when it speaks, the person's otherwise. Draw phase only. */
 @Composable
-private fun Waveform(call: VoiceCall, tint: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+private fun Waveform(call: LiveCall, tint: androidx.compose.ui.graphics.Color, modifier: Modifier) {
     val bars = remember { FloatArray(24) }
     val tick = remember { mutableFloatStateOf(0f) }
     val still = LocalOpenBot.current.reducedMotion
@@ -318,7 +344,7 @@ private fun WorkspaceCall(model: AppModel, botName: String) {
 }
 
 /**
- * Settings → Voice calls: the person's Gemini API key (sealed in this phone's vault, sent only to Gemini), checked by
+ * Settings → Voice: who reads aloud, takes dictation and speaks on calls, then the person's Gemini API key (sealed in this phone's vault, sent only to Gemini), checked by
  * listing the Live models it may use, then the model and voice.
  */
 @Composable
@@ -333,7 +359,7 @@ fun VoiceCallSettingsScreen(model: AppModel, onBack: () -> Unit) {
     var checking by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val http = remember { OkHttpClient.Builder().followRedirects(false).build() }
+    val http = remember { OkHttpClient.Builder().addInterceptor(bot.openbot.nativeapp.protocol.LocalCleartext).followRedirects(false).build() }
     fun check() {
         checking = true; problem = null
         scope.launch {
@@ -351,9 +377,11 @@ fun VoiceCallSettingsScreen(model: AppModel, onBack: () -> Unit) {
     LaunchedEffect(saved?.geminiKey) { if (saved != null && models == null) check() }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().testTag("voice.settings")) {
-        GlassTopBar("Voice calls", onBack)
+        GlassTopBar("Voice", onBack)
+        SpeechSettings(model)
+        SectionLabel("Calls with your own Gemini key")
         Text(
-            "Calls use Gemini Live with your own API key as the voice, and your bot as the brain: what you ask goes to the bot, " +
+            "These calls use Gemini Live with your own API key as the voice, and your bot as the brain: what you ask goes to the bot, " +
                 "and its answer is spoken back and kept in the chat. The key is sealed on this phone and sent only to Google. " +
                 "Create one at aistudio.google.com.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -419,11 +447,5 @@ fun VoiceCallSettingsScreen(model: AppModel, onBack: () -> Unit) {
                 Text("Remove key", color = MaterialTheme.colorScheme.error)
             }
         }
-        Text(
-            "Calls through the workspace's own OpenAI or Azure live session (set up on the desktop) need a WebRTC audio stack " +
-                "this phone app doesn't include yet; a call running there shows on the call screen and can be ended from it.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-        )
     }
 }

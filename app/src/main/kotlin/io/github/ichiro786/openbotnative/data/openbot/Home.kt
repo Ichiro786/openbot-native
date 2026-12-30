@@ -93,7 +93,7 @@ internal fun JsonObject.connectionCard(): JsonObject? {
     }
 }
 
-private fun LogState.messages(chat: ChatKey, active: String?, pending: List<JsonObject>,
+internal fun LogState.messages(chat: ChatKey, active: String?, pending: List<JsonObject>,
     live: MutableMap<String, JsonObject>?): List<JsonObject> {
     val ordered = rows.values.sortedBy { it.order }
     val traces = ordered.mapNotNull { row ->
@@ -106,18 +106,31 @@ private fun LogState.messages(chat: ChatKey, active: String?, pending: List<Json
     val cards = mutableMapOf<String, Int>()
     val retired = mutableSetOf<Int>()
     val seenPrompts = HashSet<JsonPrimitive>()
+    val newest = HashMap<String, String>()
+    val learned = mutableListOf<Pair<Long, String>>()
+    if (chat.kind == TargetKind.AGENT) ordered.forEachIndexed { at, row ->
+        val value = row.value as? JsonObject ?: return@forEachIndexed
+        eventKey(value)?.let { newest[it] = row.key }
+        value.text("itemType")?.takeIf { it.startsWith("skill-event:") }?.let { learned += at.toLong() to it }
+    }
     return buildList {
-        for (row in ordered) {
+        for ((position, row) in ordered.withIndex()) {
             val outer = row.value as? JsonObject ?: continue
             if (outer.text("id") != row.key) continue
             if (chat.kind == TargetKind.AGENT) {
                 val turn = outer.text("turnId")
-                val connection = outer.connectionCard() ?: outer.memoryReceipt()
+                if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
+                if (eventKey(outer)?.let { newest[it] != row.key } == true) continue
+                val connection = outer.connectionCard() ?: outer.memoryReceipt() ?: outer.workCard() ?: outer.eventCard()?.let { card ->
+                    if (card.text("kind") != "skill-suggestion") return@let card
+                    val skill = outer.text("itemType")!!.substringAfter("update:", "")
+                    val kept = learned.any { (at, item) -> at > position && if (skill.isEmpty()) item.startsWith("skill-event:created:") else ":$skill:" in item }
+                    JsonObject(card + ("saved" to JsonPrimitive(kept)))
+                }
                 if (connection != null) {
                     add(promptRow(row.key, turn, outer.text("createdAt").millis(), connection))
                     continue
                 }
-                if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
                 val prompt = (outer["questionPrompt"] as? JsonObject)
                     ?.takeIf { outer.text("author") in setOf("agent", "assistant", "system") }
                 val block = outer["uiBlock"] as? JsonObject
@@ -182,14 +195,14 @@ private fun LogRow.message(chat: ChatKey): JsonObject? {
     val author = outer["author"] as? JsonObject
     val message = if (channel) outer["message"] as? JsonObject ?: return null else outer
     if (!message.visibleChatMessage()) return null
-    val text = message.text("text") ?: return null
+    val text = message.text("text")?.let(::readTags) ?: return null
     return buildJsonObject {
         put("id", row.key)
         if (channel) outer["sequence"]?.let { put("sequence", it) }
         put("role", if (message.text("author") == "user") "user" else "bot")
         put("text", text)
         putJsonArray("attachments") {
-            for (file in message.objects("attachments")) {
+            for (file in message.objects("attachments") + message.objects("moreAttachments")) {
                 val id = file.text("id")?.takeIf(identifier::matches) ?: continue
                 val name = file.text("name")?.take(255) ?: continue
                 addJsonObject {
@@ -248,10 +261,11 @@ internal fun approvalDetails(request: JsonObject): String? {
         "command" -> if (request.text("command").isNullOrBlank()) return null
         "file-change" -> if (request["grantRoot"] == JsonNull) details += "Files · Agent workspace"
             else if (request.text("grantRoot").isNullOrBlank()) return null
-        "permissions" -> if (permissions !is JsonObject && !request.toolRequest()) return null
+        // A request for one app, tool, payment, report or skill has no folders or network to list. Its reason and text say it all.
+        "permissions" -> if (permissions !is JsonObject && request.text("reason").isNullOrBlank()) return null
         else -> return null
     }
-    if (permissions != JsonNull) {
+    if (permissions != null && permissions != JsonNull) {
         if (permissions !is JsonObject || permissions.keys != setOf("fileSystem", "network")) return null
         val fs = permissions["fileSystem"] as? JsonObject ?: return null
         if (fs.keys != setOf("read", "write")) return null
@@ -304,6 +318,15 @@ internal fun approvalCard(request: JsonObject, canApprove: Boolean): JsonObject?
             request.text("turnId")?.let { put("turnId", it) }
             request.text("threadId")?.let { put("threadId", it) }
             put("title", "Approval requested · $kind")
+            putJsonObject("approval") {
+                put("kind", kind)
+                for (key in listOf("command", "cwd", "reason", "grantRoot")) request.text(key)?.take(100_000)?.let { put(key, it) }
+                (request["permissions"] as? JsonObject)?.let { asked ->
+                    put("network", asked["network"] == JsonPrimitive(true))
+                    for (mode in listOf("read", "write")) put(mode, JsonArray(((asked["fileSystem"] as? JsonObject)?.get(mode) as? JsonArray).orEmpty()
+                        .mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString) }))
+                }
+            }
             put("subtitle", if (complete) review else listOfNotNull(request.text("command"), request.text("cwd"), request.text("reason"),
                 "Open on the host to review and allow.").joinToString("\n"))
             putJsonArray("options") {
@@ -368,6 +391,7 @@ internal fun ServerState.home(canApprove: Boolean = false, live: MutableMap<Stri
             val read = if (agent) collections[SyncNames.READS]?.get(id)?.value as? JsonObject else null
             put("unread", (((read ?: item)["unreadCount"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
             put("working", ((item["activeTasks"] as? JsonPrimitive)?.intOrNull ?: 0) > 0)
+            if (!agent) for (key in listOf("icon", "imageUrl")) item[key]?.takeIf { it != JsonNull }?.let { put(key, it) }
             putJsonArray("memberIds") {
                 item.objects("members").forEach { member -> (member.text("agentId") ?: member.text("botId"))?.let { add(it) } }
             }
@@ -386,4 +410,5 @@ internal fun ServerState.home(canApprove: Boolean = false, live: MutableMap<Stri
 internal fun queuedDeliveries(messages: List<bot.openbot.nativeapp.protocol.Message>, turn: String?) =
     messages.filter { it.isUser && it.raw["queuedDelivery"] != null }
         .sortedBy { (it.raw["queuePosition"] as? JsonPrimitive)?.intOrNull ?: Int.MAX_VALUE }
-        .map { bot.openbot.nativeapp.protocol.QueuedItem(it.raw.string("queuedDelivery"), it.text, null, turn) }
+        .map { bot.openbot.nativeapp.protocol.QueuedItem(it.raw.string("queuedDelivery"), it.text, null, turn,
+            it.attachments.map { file -> file.path }) }

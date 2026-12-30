@@ -1,5 +1,8 @@
 package bot.openbot.nativeapp.ui.chat
 
+import io.github.ichiro786.openbotnative.data.openbot.isChartLanguage
+import io.github.ichiro786.openbotnative.data.openbot.isDiagramLanguage
+
 /**
  * The generative layer over a reply's markdown: shapes an agent already writes (task lists, comparison tables,
  * "**Label:** value" lists, unified diffs, long code, closing offers of what to do next) are recognised and drawn as
@@ -71,6 +74,8 @@ object GenUi {
                 block is Block.Code && block.language.lowercase() in setOf("a2ui", "a2ui-express") ->
                     ExpressParser.parse(block.code)?.let { Gen.Express(it) } ?: Gen.Plain(block)
                 block is Block.Table && compares(block) -> Gen.Compare(block.header, block.rows.map { pad(it, block.header.size) })
+                // A chart is drawn from its text, so it is never folded up as long code.
+                block is Block.Code && (isChartLanguage(block.language) || isDiagramLanguage(block.language) || block.language.equals("stats", true)) -> Gen.Plain(block)
                 block is Block.Code && isDiff(block) -> diff(block.code)
                 block is Block.Code && block.code.lines().size > FOLD_LINES -> Gen.LongCode(block.language, block.code, block.code.lines().size)
                 else -> Gen.Plain(block)
