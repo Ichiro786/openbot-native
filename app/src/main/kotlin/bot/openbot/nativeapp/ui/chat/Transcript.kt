@@ -164,6 +164,8 @@ import androidx.compose.ui.platform.LocalContext
 import bot.openbot.nativeapp.protocol.Attachment
 import bot.openbot.nativeapp.protocol.Message
 import io.github.ichiro786.openbotnative.data.openbot.isChartLanguage
+import io.github.ichiro786.openbotnative.data.openbot.isDiagramLanguage
+import io.github.ichiro786.openbotnative.data.openbot.parseDiagram
 import io.github.ichiro786.openbotnative.data.openbot.parseChart
 import io.github.ichiro786.openbotnative.data.openbot.parseStats
 import kotlinx.coroutines.delay
@@ -318,7 +320,8 @@ fun MarkdownText(
             is Block.Code -> {
                 val chart = remember(block) { if (isChartLanguage(block.language)) parseChart(block.code, block.language) else null }
                 val stats = remember(block) { if (block.language.equals("stats", true)) parseStats(block.code) else emptyList() }
-                if (chart != null) ChartCard(chart) else if (stats.isNotEmpty()) StatTiles(stats) else CodeBlock(block.language, block.code)
+                val diagram = remember(block) { if (isDiagramLanguage(block.language)) parseDiagram(block.code) else null }
+                if (diagram != null) DiagramCard(diagram, block.code) else if (chart != null) ChartCard(chart) else if (stats.isNotEmpty()) StatTiles(stats) else CodeBlock(block.language, block.code)
             }
             is Block.Table -> TableBlock(block, color)
             Block.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))

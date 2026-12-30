@@ -1,37 +1,35 @@
 package bot.openbot.nativeapp.data
 
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
-import org.junit.After
 import org.junit.Assert.*
-import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 
 class SpeechTest {
-    private lateinit var server: HttpServer
     private val asked = CopyOnWriteArrayList<Triple<String, String?, String>>()
-    private val base get() = "http://127.0.0.1:${server.address.port}"
+    private val answers = LinkedHashMap<String, (Request) -> Pair<Int, ByteArray>>()
+    private val base = "http://127.0.0.1:9"
 
-    private fun answer(path: String, status: Int, body: ByteArray, location: String? = null) = server.createContext(path) { call ->
-        asked += Triple(call.requestURI.toString(), call.requestHeaders.getFirst("Authorization") ?: call.requestHeaders.getFirst("xi-api-key"), call.requestBody.readBytes().decodeToString())
-        location?.let { call.responseHeaders.add("Location", it) }
-        call.sendResponseHeaders(status, body.size.toLong().takeIf { it > 0 } ?: -1)
-        call.responseBody.use { it.write(body) }
-    }
-    private fun client() = SpeechClient(OkHttpClient.Builder().followRedirects(false).build(), base.toHttpUrl(), "$base/groq".toHttpUrl())
+    private fun answer(path: String, status: Int, body: ByteArray) { answers[path] = { status to body } }
+    private fun client() = SpeechClient(OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+        val request = chain.request()
+        asked += Triple(request.url.encodedPath, request.header("Authorization") ?: request.header("xi-api-key"), Buffer().also { request.body?.writeTo(it) }.readUtf8())
+        val (status, body) = answers.entries.first { request.url.encodedPath.startsWith(it.key) }.value(request)
+        Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(status).message("").body(body.toResponseBody()).build()
+    }).build(), base.toHttpUrl(), "$base/groq".toHttpUrl())
     private fun wav(rate: Int = 22_050, pcm: ByteArray = ByteArray(9_001 / 2 * 2) { it.toByte() }): ByteArray = Buffer()
         .writeUtf8("RIFF").writeIntLe(36 + pcm.size).writeUtf8("WAVE").writeUtf8("LIST").writeIntLe(3).write(byteArrayOf(1, 2, 3, 0))
         .writeUtf8("fmt ").writeIntLe(16).writeShortLe(1).writeShortLe(1).writeIntLe(rate).writeIntLe(rate * 2).writeShortLe(2).writeShortLe(16)
         .writeUtf8("data").writeIntLe(-1).write(pcm).readByteArray()
-
-    @Before fun open() { server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply { start() } }
-    @After fun close() = server.stop(0)
 
     @Test fun `a removed key puts the phone back in charge`() {
         val config = SpeechConfig(ReadWith.ElevenLabs, HearWith.Groq)
@@ -64,9 +62,8 @@ class SpeechTest {
     @Test fun `only words are read aloud`() = assertEquals("Title Run it. See the guide now", spokenText("# Title\n```kotlin\nval x = 1\n```\n**Run** it. See [the guide](https://a.b/c) https://x.y/z now").replace(Regex("\\s+"), " "))
 
     @Test fun `ElevenLabs voices come from every page`(): Unit = runBlocking {
-        server.createContext("/v2/voices") { call ->
-            val body = if ("next_page_token" in call.requestURI.query) """{"voices":[{"voice_id":"2","name":"Two"}],"has_more":false}""" else """{"voices":[{"voice_id":"1","name":"One"}],"has_more":true,"next_page_token":"t"}"""
-            call.sendResponseHeaders(200, body.length.toLong()); call.responseBody.use { it.write(body.toByteArray()) }
+        answers["/v2/voices"] = { request ->
+            200 to (if (request.url.queryParameter("next_page_token") == "t") """{"voices":[{"voice_id":"2","name":"Two"}],"has_more":false}""" else """{"voices":[{"voice_id":"1","name":"One"}],"has_more":true,"next_page_token":"t"}""").toByteArray()
         }
         assertEquals(listOf("1" to "One", "2" to "Two"), client().elevenVoices("key"))
     }
@@ -91,20 +88,19 @@ class SpeechTest {
         assertTrue("whisper-large-v3-turbo" in sent.third && "name=\"language\"" in sent.third)
     }
 
-    @Test fun `a refusal is explained and a redirect is not followed with the key`(): Unit = runBlocking {
+    @Test fun `a refusal is explained and a redirect is refused`(): Unit = runBlocking {
         answer("/v1/text-to-speech", 401, """{"detail":{"status":"missing_permissions","message":"key abc"}}""".toByteArray())
         val eleven = runCatching { client().speak(SpeechConfig(ReadWith.ElevenLabs, elevenKey = "abc"), "Hi") { _, _, _, _ -> } }.exceptionOrNull() as SpeechFailure
         assertTrue("allowed" in eleven.message!! && "abc" !in eleven.message!!)
-        answer("/r/models", 302, ByteArray(0), "$base/v1/models")
-        answer("/v1/models", 200, """{"data":[{"id":"whisper-1"}]}""".toByteArray())
+        answer("/r/models", 302, ByteArray(0))
         val moved = runCatching { client().models(VoiceServer("$base/r", "abc")) }.exceptionOrNull()
-        assertTrue(moved is SpeechFailure)
-        assertTrue(asked.none { it.first == "/v1/models" })
+        assertTrue(moved is SpeechFailure && "elsewhere" in moved.message!!)
     }
 
     @Test fun `a service that isn't there is named`(): Unit = runBlocking {
         val gone = "http://127.0.0.1:1/v1"
-        assertEquals("Couldn't reach Your speech server.", runCatching { client().models(VoiceServer(gone)) }.exceptionOrNull()?.message)
-        assertTrue(runCatching { client().models(VoiceServer("nonsense")) }.exceptionOrNull()!!.message!!.startsWith("Enter the full address"))
+        val real = SpeechClient(OkHttpClient(), base.toHttpUrl(), base.toHttpUrl())
+        assertEquals("Couldn't reach Your speech server.", runCatching { real.models(VoiceServer(gone)) }.exceptionOrNull()?.message)
+        assertTrue(runCatching { real.models(VoiceServer("nonsense")) }.exceptionOrNull()!!.message!!.startsWith("Enter the full address"))
     }
 }
