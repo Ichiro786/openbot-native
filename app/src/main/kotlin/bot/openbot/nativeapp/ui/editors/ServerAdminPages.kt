@@ -30,13 +30,16 @@ private val directory = listOf(
         Door("storage", "Storage", "What takes up space, and clean-up", Icons.Rounded.Storage, "storage-v1"),
         Door("sites", "Published sites", "Web pages that agents put online", Icons.Rounded.Public, "hosted-sites-v1"),
         Door("browser-profiles", "Browser profiles", "Separate sign-ins for agents, and proxies", Icons.Rounded.Language, "browser-profiles-v1"),
+        Door("screen-control", "Screen control", "Who may see and control the server’s screen", Icons.Rounded.ScreenShare, "host-remote-control-policy-v1"),
         Door("transfer-server", "Copy or import", "Save agents to a file, or bring them in", Icons.Rounded.ImportExport, "instance-transfer-v1", "agent-import-v1")),
     "Agents" to listOf(
         Door("behavior", "Shared behavior", "Instructions, style, time zone and limits", Icons.Rounded.Psychology, "host-shared-instructions-v1", "host-personality-v1", "host-timezone-v1", "host-turn-limits-v1", "host-agent-limit-v1", "retention-v1"),
         Door("new-agents", "Defaults for agents", "Model and permissions of agents without their own", Icons.Rounded.SmartToy, "agent-defaults-v1", "default-model-v1"),
+        Door("skill-defaults", "Skills", "How many each agent may hold, and which new agents get", Icons.Rounded.AutoAwesome, "agent-skill-limit-v1", "new-agent-skills-v1"),
         Door("voice-models", "Voice messages", "The model that turns speech into text", Icons.Rounded.Mic, "host-voice-model-v1"),
         Door("agent-programs", "Agent programs", "Other coding agents that OpenBot can run", Icons.Rounded.Apps, "acp-registry-v1", "custom-agents-v1"),
         Door("provider-environment", "Provider variables", "Settings that provider programs start with", Icons.Rounded.DataObject, "provider-environment-v1"),
+        Door("provider-accounts", "Provider accounts", "Usage left, speed and downloaded programs", Icons.Rounded.DataUsage, "member-account-usage-v1", "provider-account-speeds-v1", "provider-download-v1", "custom-provider-unreadable-v1"),
         Door("account-sharing", "Sharing accounts", "Use several accounts of one provider together", Icons.Rounded.SwapHoriz, "provider-account-pool-v1", "provider-usage-reset-v1")),
     "Connections" to listOf(
         Door("google-apps", "Google apps", "Use this month and a spending limit", Icons.Rounded.Mail, "google-apps-usage-v1"),

@@ -135,7 +135,10 @@ internal fun ModelChips(peer: IntegrationSession, current: ModelChoice?, pick: (
     var models by remember(peer) { mutableStateOf<List<ModelChoice>?>(null) }
     var failure by remember(peer) { mutableStateOf<String?>(null) }
     LaunchedEffect(peer) {
-        try { models = peer.call(Route("GET", "/v1/agents/models")).rows().filterNot { it.text("listing") == "kept" }.mapNotNull { runCatching { modelChoice(it) }.getOrNull() }.distinctBy { it.provider to it.model } }
+        try {
+            val fixed = if ("agent-model-fixed-effort-v1" in peer.offered) runCatching { peer.callFor(Route("POST", "/v1/agent-model-fixed-effort/list"), emptyBody, 30_000, "agent-model-fixed-effort-v1").obj().fixedEffort() }.getOrDefault(emptySet()) else emptySet()
+            models = peer.call(Route("GET", "/v1/agents/models")).rows().filterNot { it.text("listing") == "kept" }.mapNotNull { runCatching { modelChoice(it).withoutEffortIn(fixed) }.getOrNull() }.distinctBy { it.provider to it.model }
+        }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { failure = integrationError(e) }
     }

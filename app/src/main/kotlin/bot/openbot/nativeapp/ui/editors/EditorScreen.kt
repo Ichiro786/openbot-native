@@ -138,6 +138,9 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "library" -> "Library"
             "vault" -> "Vault"
             "server" -> "Server settings"
+            "screen-control" -> "Screen control"
+            "skill-defaults" -> "Skills"
+            "provider-accounts" -> "Provider accounts"
             "member-roles" -> "Roles of this member"
             "openbot-mcp" -> "OpenBot for other apps"
             "google-apps" -> "Google apps"
@@ -197,7 +200,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             // Keep the original expected content/revision for forms with conflict checks.
             if (ui != null && page in setOf("library", "calendar", "workflows", "agent-routines", "channel-routines",
                     "editors", "dashboard", "usage", "vault", "models", "backups", "runs", "run", "workflow", "workflow-queue", "tables", "memories", "channel-folders",
-                    "updates", "programs", "machine", "server", "agent-folders", "deleted-chats", "browser-profiles"))
+                    "updates", "programs", "machine", "server", "agent-folders", "deleted-chats", "browser-profiles", "provider-accounts"))
                 SideEffect { ui.updates = updates ?: 0L }
             val message = failure ?: ui?.error
             if (message != null) SettingRow(message, if (page == "new-agent") "Retry connection" else "Reload and discard local edits",
@@ -233,6 +236,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "role" -> rolePage(id)
                             "member-roles" -> memberRoles(id)
                             "server", "identity", "updates", "audit", "programs", "sites", "machine", "storage", "behavior", "voice-models", "browser-profiles" -> serverAdminPage(page)
+                            "screen-control", "skill-defaults", "provider-accounts" -> hostSettingPage(page)
                             "new-agents", "agent-programs", "provider-environment", "google-apps", "openbot-mcp", "github-repositories", "account-sharing" -> providerAdminPage(page, id)
                             "activity" -> activityPage()
                             "agent-advanced" -> agentAdvancedPage(id)

@@ -77,6 +77,9 @@ internal data class ModelChoice(val provider: String, val model: String, val acc
         effort?.let { put("reasoningEffort", it) }
     }
 }
+/** A model that thinks at one fixed effort offers no effort choice. */
+internal fun ModelChoice.withoutEffortIn(fixed: Set<Pair<String, String>>) = if (provider to model in fixed) copy(effort = null, levels = emptyList()) else this
+
 internal class ColorSaveFailed(val agentId: String, val color: String?) : java.io.IOException("Agent saved without colour")
 internal data class Backups(val automatic: Boolean, val order: List<ModelChoice>)
 internal data class Usage(val tokens: Long, val sessions: Long, val turns: Long)
@@ -152,8 +155,9 @@ internal class Editors private constructor(
         val models = call(Route("GET", "/v1/agents/models")).rows()
         val kept = if (has(KEPT)) post(KEPT, "model-visibility/kept").obj().rows("models")
             .map { it.string("provider") to it.string("id") }.toSet() else emptySet()
+        val fixed = fixedEffort()
         return models.filterNot { it.text("listing") == "kept" || (it.string("provider") to it.string("id")) in kept }
-            .map(::modelChoice).distinctBy { it.provider to it.model }
+            .map(::modelChoice).map { it.withoutEffortIn(fixed) }.distinctBy { it.provider to it.model }
     }
 
     suspend fun fastMode(id: String, choice: ModelChoice): Boolean? {
