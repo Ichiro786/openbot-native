@@ -143,6 +143,10 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "github-repositories" -> "GitHub repositories"
             "transfer-server" -> "Copy or import"
             "import-hermes" -> "Import from Hermes"
+            "workflow-edit" -> "Edit workflow"
+            "workflow-step" -> "Step"
+            "workflow-ask" -> "Change by asking"
+            "workflow-queue" -> "Waiting starts"
             in memberPages -> if (page == "mail-thread") id.ifBlank { "No subject" } else memberPages.getValue(page)
             in accountPages -> accountPages.getValue(page)
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
@@ -191,7 +195,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             val ui = panel
             // Keep the original expected content/revision for forms with conflict checks.
             if (ui != null && page in setOf("library", "calendar", "workflows", "agent-routines", "channel-routines",
-                    "editors", "dashboard", "usage", "vault", "models", "backups", "runs", "run", "tables", "memories", "channel-folders",
+                    "editors", "dashboard", "usage", "vault", "models", "backups", "runs", "run", "workflow", "workflow-queue", "tables", "memories", "channel-folders",
                     "updates", "programs", "machine", "server", "agent-folders", "deleted-chats"))
                 SideEffect { ui.updates = updates ?: 0L }
             val message = failure ?: ui?.error
@@ -239,7 +243,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                             "deleted-chats" -> deletedChatsPage()
                             "transfer-server" -> serverCopyPage()
                             "import-hermes" -> hermesPage()
-                            "workflows","workflow","versions","version","runs","run","github-events" -> workflowPage(page,id,child)
+                            "workflows","workflow","workflow-edit","workflow-step","workflow-ask","workflow-queue","versions","version","runs","run","github-events" -> workflowPage(page,id,child)
                             else -> Empty("Nothing here","This page is not part of this workspace.",action = { FilledTonalButton(onClick = back) { Text("Go back") } })
                         }
                     }

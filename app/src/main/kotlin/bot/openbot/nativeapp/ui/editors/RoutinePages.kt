@@ -21,7 +21,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-private val scheduleKinds = listOf("daily" to "Every day", "weekdays" to "Weekdays", "weekly" to "Weekly", "monthly" to "Monthly", "hourly" to "Hourly", "interval" to "Repeating",
+internal val scheduleKinds = listOf("daily" to "Every day", "weekdays" to "Weekdays", "weekly" to "Weekly", "monthly" to "Monthly", "hourly" to "Hourly", "interval" to "Repeating",
     "once" to "Once", "custom" to "Cron", "webhook" to "Webhook")
 
 @Composable
@@ -139,22 +139,7 @@ private fun Panel.routineEditor(owner: RoutineOwner, before: RoutineRow?, close:
         else if (next == "advanced") draft else draft.copy(webhook = null, schedule = blankSchedule(next, schedule?.text("time") ?: "09:00")) }
     fun put(key: String, value: JsonElement) { draft = draft.copy(schedule = JsonObject(checkNotNull(draft.schedule) + (key to value))) }
     if (schedule != null) {
-        if (kind == "once") DateRow("Day", schedule.text("date")) { put("date", JsonPrimitive(it)) }
-        if (kind == "weekly") ChoiceChips((listOf(1, 2, 3, 4, 5, 6, 0)).map { it to java.time.DayOfWeek.of(if (it == 0) 7 else it).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) },
-            (schedule["weekday"] as? JsonPrimitive)?.intOrNull) { put("weekday", JsonPrimitive(it)) }
-        if (kind == "monthly") number("Day of the month", schedule, "day", 1..31, ::put)
-        if (kind == "hourly") number("Minute of the hour", schedule, "minute", 0..59, ::put)
-        if (kind == "interval") {
-            number("Every", schedule, "amount", 1..100_000, ::put)
-            ChoiceChips(listOf("minutes" to "Minutes", "hours" to "Hours", "days" to "Days"), schedule.text("unit")) { put("unit", JsonPrimitive(it)) }
-            Hint("The shortest interval is 3 minutes.")
-        }
-        if (kind == "custom") {
-            field("Cron expression", schedule.text("expression").orEmpty(), 255) { put("expression", JsonPrimitive(it)) }
-            Hint("Five parts: minute, hour, day of month, month and day of week. For example, 30 8 * * 1-5 is 8:30 on weekdays.")
-        }
-        if (schedule.text("time") != null) TimeRow("Time", schedule.string("time")) { put("time", JsonPrimitive(it)) }
-        if (schedule.validSchedule()) Hint(schedule.scheduleText() + ", in ${draft.zone}")
+        ScheduleFields(schedule, draft.zone, ::put)
     }
     draft.webhook?.let { hook ->
         field("Only this event type (optional)", hook.event.orEmpty(), 256) { draft = draft.copy(webhook = hook.copy(event = it)) }
@@ -201,6 +186,28 @@ private fun Panel.routineEditor(owner: RoutineOwner, before: RoutineRow?, close:
     TextButton(close, enabled = !busy) { Text("Cancel") }
 }
 
+/** The parts of one schedule: its day, its time, or how often. */
+@Composable
+internal fun ScheduleFields(schedule: JsonObject, zone: String, put: (String, JsonElement) -> Unit) {
+    val kind = schedule.text("kind")
+    if (kind == "once") DateRow("Day", schedule.text("date")) { put("date", JsonPrimitive(it)) }
+    if (kind == "weekly") ChoiceChips((listOf(1, 2, 3, 4, 5, 6, 0)).map { it to java.time.DayOfWeek.of(if (it == 0) 7 else it).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) },
+        (schedule["weekday"] as? JsonPrimitive)?.intOrNull) { put("weekday", JsonPrimitive(it)) }
+    if (kind == "monthly") number("Day of the month", schedule, "day", 1..31, put)
+    if (kind == "hourly") number("Minute of the hour", schedule, "minute", 0..59, put)
+    if (kind == "interval") {
+        number("Every", schedule, "amount", 1..100_000, put)
+        ChoiceChips(listOf("minutes" to "Minutes", "hours" to "Hours", "days" to "Days"), schedule.text("unit")) { put("unit", JsonPrimitive(it)) }
+        Hint("The shortest interval is 3 minutes.")
+    }
+    if (kind == "custom") {
+        field("Cron expression", schedule.text("expression").orEmpty(), 255) { put("expression", JsonPrimitive(it)) }
+        Hint("Five parts: minute, hour, day of month, month and day of week. For example, 30 8 * * 1-5 is 8:30 on weekdays.")
+    }
+    if (schedule.text("time") != null) TimeRow("Time", schedule.string("time")) { put("time", JsonPrimitive(it)) }
+    if (schedule.validSchedule()) Hint(schedule.scheduleText() + ", in ${zone}")
+}
+
 @Composable
 private fun number(label: String, schedule: JsonObject, key: String, range: IntRange, put: (String, JsonElement) -> Unit) {
     var text by remember(key) { mutableStateOf((schedule[key] as? JsonPrimitive)?.contentOrNull.orEmpty()) }
@@ -209,7 +216,7 @@ private fun number(label: String, schedule: JsonObject, key: String, range: IntR
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
 }
 
-private fun blankSchedule(kind: String, time: String) = buildJsonObject {
+internal fun blankSchedule(kind: String, time: String) = buildJsonObject {
     put("kind", kind)
     if (kind in setOf("daily", "weekdays", "weekly", "monthly", "once")) put("time", time)
     when (kind) {
