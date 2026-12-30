@@ -317,12 +317,13 @@ private fun DrawScope.tip(kind: Tip, from: Offset, to: Offset, pen: Pen) {
     val angle = atan2(to.y - from.y, to.x - from.x); val long = 9.dp.toPx()
     fun back(far: Float, side: Float) = Offset(to.x - cos(angle) * far - sin(angle) * side, to.y - sin(angle) * far + cos(angle) * side)
     val line = Stroke(1.5.dp.toPx())
-    fun shape(vararg points: Offset) = Path().apply { points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }; close() }
+    // Offset is a value class, which Kotlin forbids as a vararg type.
+    fun shape(points: List<Offset>) = Path().apply { points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }; close() }
     when (kind) {
-        Tip.Arrow -> drawPath(shape(to, back(long, long * 0.45f), back(long, -long * 0.45f)), pen.line)
-        Tip.Hollow -> shape(to, back(long * 1.3f, long * 0.65f), back(long * 1.3f, -long * 0.65f)).let { drawPath(it, pen.panel); drawPath(it, pen.line, style = line) }
-        Tip.Diamond -> drawPath(shape(to, back(long * 0.8f, long * 0.45f), back(long * 1.6f, 0f), back(long * 0.8f, -long * 0.45f)), pen.line)
-        Tip.Open -> shape(to, back(long * 0.8f, long * 0.45f), back(long * 1.6f, 0f), back(long * 0.8f, -long * 0.45f)).let { drawPath(it, pen.panel); drawPath(it, pen.line, style = line) }
+        Tip.Arrow -> drawPath(shape(listOf(to, back(long, long * 0.45f), back(long, -long * 0.45f))), pen.line)
+        Tip.Hollow -> shape(listOf(to, back(long * 1.3f, long * 0.65f), back(long * 1.3f, -long * 0.65f))).let { drawPath(it, pen.panel); drawPath(it, pen.line, style = line) }
+        Tip.Diamond -> drawPath(shape(listOf(to, back(long * 0.8f, long * 0.45f), back(long * 1.6f, 0f), back(long * 0.8f, -long * 0.45f))), pen.line)
+        Tip.Open -> shape(listOf(to, back(long * 0.8f, long * 0.45f), back(long * 1.6f, 0f), back(long * 0.8f, -long * 0.45f))).let { drawPath(it, pen.panel); drawPath(it, pen.line, style = line) }
         Tip.Cross -> { drawLine(pen.line, back(long * 0.9f, long * 0.4f), back(0f, -long * 0.4f), line.width); drawLine(pen.line, back(long * 0.9f, -long * 0.4f), back(0f, long * 0.4f), line.width) }
         Tip.Dot -> drawCircle(pen.line, long * 0.35f, back(long * 0.35f, 0f))
         Tip.None -> Unit
