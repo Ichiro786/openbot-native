@@ -54,14 +54,14 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
         }
 
     internal suspend fun browserView(tab: String, options: BrowserViewOptions, ready: (suspend (JsonObject) -> Unit) -> Unit,
-        frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
+        note: (String) -> Unit = {}, frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
         val peer = connection ?: throw RpcFailure.Unsupported()
         val result = http(Route("POST", "/v1/browser/view/sessions"), ref("tabId", tab), capabilities).obj()
         val id = segment(result.checked().string("id"))
         val path = "/v1/browser/view/sessions/$id"
         try {
             if (result.string("tabId") != tab || result.string("streamPath") != "$path/stream") malformed()
-            peer.browserStream("$path/stream" + options.query(), options.acks, ready, frame)
+            peer.browserStream("$path/stream" + options.query(), options.acks, ready, note, frame)
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 try { http(Route("DELETE", path), JsonNull, capabilities, 3_000) }

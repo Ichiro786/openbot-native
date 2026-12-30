@@ -40,42 +40,7 @@ internal fun Panel.directory() {
         "workflows" to Icons.Rounded.AccountTree, "local-servers" to Icons.Rounded.Dns, "deleted-chats" to Icons.Rounded.RestoreFromTrash)) {
         SettingRow(page.replace('-',' ').replaceFirstChar { it.uppercase() }, icon = icon, onClick = { open(page) })
     }
-    if (api.has("email-v1")) {
-        SectionLabel("Email · Experimental")
-        load({
-            val folders = post("email-v1", "email/overview").obj().rows("folders")
-            val sent = folders.filter { it.text("role") == "sent" }.flatMap { folder ->
-                runCatching {
-                    post("email-v1", "email/list", buildJsonObject {
-                        put("accountId", folder.string("accountId")); put("folderPath", folder.string("path"))
-                    }).obj().rows("threads")
-                }.getOrDefault(emptyList())
-            }
-            folders to sent
-        }) { (folders, sent) ->
-            if (folders.isEmpty()) {
-                SettingRow("No mail folders", icon = Icons.Rounded.Mail)
-            } else {
-                records(folders) { folder ->
-                    SettingRow(folder.string("name"), "${folder.count("unread")} unread · ${folder.count("total")} messages",
-                        Icons.Rounded.Folder)
-                }
-            }
-            if (sent.isNotEmpty()) {
-                SectionLabel("Sent")
-                records(sent) { thread ->
-                    val recipients = listOf("to", "recipients", "cc").flatMap { key ->
-                        (thread[key] as? JsonArray).orEmpty().mapNotNull { person ->
-                            (person as? JsonObject)?.let { it.text("name") ?: it.text("address") }
-                                ?: (person as? JsonPrimitive)?.contentOrNull
-                        }
-                    }.distinct()
-                    SettingRow(thread.text("subject")?.ifBlank { "(no subject)" } ?: "(no subject)",
-                        if (recipients.isEmpty()) thread.text("preview") else "To ${recipients.joinToString(", ")}")
-                }
-            }
-        }
-    }
+    if (api.has("email-v1")) SettingRow("Mail", icon = Icons.Rounded.Mail, onClick = { open("mail") })
     SectionLabel("Agents")
     load({ agents() to colors() }) { (agents, colors) ->
         if (api.has("context-reset-v1") && agents.isNotEmpty()) {

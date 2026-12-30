@@ -18,7 +18,13 @@ internal fun browserUrl(address: String): String? {
     return candidate.toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }?.toString()
 }
 
-internal fun browserKey(key: String, character: Boolean = false): List<JsonObject> {
+/** The host's own numbers for the keys that are held down. */
+internal const val ALT = 1
+internal const val CONTROL = 2
+internal const val META = 4
+internal const val SHIFT = 8
+
+internal fun browserKey(key: String, character: Boolean = false, modifiers: Int = 0): List<JsonObject> {
     val code = when {
         !character -> key
         key == " " -> "Space"
@@ -26,7 +32,7 @@ internal fun browserKey(key: String, character: Boolean = false): List<JsonObjec
         key.length == 1 && key[0] in '0'..'9' -> "Digit$key"
         else -> ""
     }
-    val actions = if (character) listOf("down", "char", "up") else listOf("down", "up")
+    val actions = if (character) if (modifiers and (CONTROL or META or ALT) == 0) listOf("down", "char", "up") else listOf("down", "up") else listOf("down", "up")
     return actions.map { action ->
         buildJsonObject {
             put("type", "key")
@@ -34,7 +40,7 @@ internal fun browserKey(key: String, character: Boolean = false): List<JsonObjec
             put("key", key)
             put("code", code)
             put("text", if (action == "char") key else "")
-            put("modifiers", 0)
+            put("modifiers", modifiers)
         }
     }
 }
@@ -199,14 +205,16 @@ internal fun browserViewport(width: Float, height: Float): BrowserViewport? {
     return BrowserViewport((width * scale).toInt().coerceIn(320, 2560), (height * scale).toInt().coerceIn(240, 2560))
 }
 
-internal data class BrowserViewOptions(val viewport: BrowserViewport? = null, val acks: Boolean = false) {
-    fun query(): String = listOfNotNull("frameAck=1".takeIf { acks }, viewport?.let { "viewport=${it.width}x${it.height}" })
+internal data class BrowserViewOptions(val viewport: BrowserViewport? = null, val acks: Boolean = false, val asks: List<String> = emptyList()) {
+    fun query(): String = listOfNotNull("frameAck=1".takeIf { acks }, viewport?.let { "viewport=${it.width}x${it.height}" }, *asks.map { "$it=1" }.toTypedArray())
         .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
 }
 
 /** An older host closes the view when it is sent an ack it does not know, so ask only for what it has. */
-internal fun browserViewOptions(viewport: BrowserViewport?, absent: Set<String>) = BrowserViewOptions(
-    viewport.takeIf { "browser-view-viewport" !in absent }, "browser-view-frame-point" !in absent)
+internal fun browserViewOptions(viewport: BrowserViewport?, absent: Set<String>, offered: Set<String> = emptySet()) = BrowserViewOptions(
+    viewport.takeIf { "browser-view-viewport" !in absent }, "browser-view-frame-point" !in absent,
+    listOf("browser-view-context-menu" to "menu", "browser-view-page-copy-v1" to "pageCopy", "browser-view-dialog-v1" to "dialog", "browser-view-file-chooser-v1" to "files")
+        .filter { hostHas(it.first, offered, absent) }.map { it.second })
 
 /** One bounded line of the host's own error text. */
 internal fun String.hostText(): String? =
@@ -226,3 +234,104 @@ internal fun browserError(e: Exception): String = when {
     e is bot.openbot.nativeapp.data.openbot.ConnectionFailure -> "The connection to the server dropped. Try again when it is back."
     else -> integrationError(e)
 }
+
+/** What the page tells the person who uses it, beside its picture. */
+internal sealed interface BrowserNote {
+    class Copied(val text: String) : BrowserNote
+    data object TooLong : BrowserNote
+    class Menu(val items: List<String>, val link: String?, val image: String?) : BrowserNote
+    /** Null when the dialog is gone. */
+    class Dialog(val id: String?, val message: String, val asks: Boolean) : BrowserNote
+    class Files(val id: String?, val many: Boolean, val accept: String, val failed: Boolean) : BrowserNote
+}
+
+internal fun browserNote(text: String): BrowserNote? = runCatching {
+    val note = Json.parseToJsonElement(text).obj()
+    when (note.text("type")) {
+        "copied", "pageCopied" -> BrowserNote.Copied(note.string("text"))
+        "copyTooLarge" -> BrowserNote.TooLong
+        "context-menu" -> BrowserNote.Menu((note["items"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }, note.text("link"), note.text("image"))
+        "dialog" -> (note["dialog"] as? JsonObject).let { BrowserNote.Dialog(it?.string("id"), it?.text("message").orEmpty(), it?.text("type") == "confirm") }
+        "fileChooser" -> (note["chooser"] as? JsonObject).let { BrowserNote.Files(it?.string("id"), it?.get("multiple") == JsonPrimitive(true), it?.text("accept").orEmpty(), note["failed"] == JsonPrimitive(true)) }
+        else -> null
+    }
+}.getOrNull()
+
+/** The kinds a page takes, as Android names them. Everything when the page names none, or one this phone doesn't know. */
+internal fun chooserTypes(accept: String, known: (String) -> String?): Array<String> {
+    val asked = accept.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    val types = asked.map { if (it.startsWith(".")) known(it.drop(1)) else it.takeIf { type -> '/' in type } }
+    return if (types.isEmpty() || null in types) arrayOf("*/*") else types.filterNotNull().distinct().toTypedArray()
+}
+
+internal fun browserPaste(text: String): JsonObject? = text.take(100_000).takeIf { it.isNotEmpty() }?.let { buildJsonObject { put("type", "paste"); put("text", it) } }
+
+// browser-permissions-v1.ts and browser-http-sign-in-v1.ts
+internal const val BROWSER_PLACES = "browser-permissions"
+internal const val BROWSER_SIGN_IN = "browser-http-sign-in"
+internal class PlaceAsk(val tab: String, val id: String, val site: String)
+internal class SignInAsk(val tab: String, val origin: String, val refused: Boolean)
+internal class BrowserAsks(val places: List<PlaceAsk>, val signIns: List<SignInAsk>)
+internal suspend fun IntegrationSession.browserAsks() = BrowserAsks(
+    if (can(BROWSER_PLACES)) ask(BROWSER_PLACES, "browser/permissions").obj().rows("requests").map { PlaceAsk(it.string("tabId"), it.string("id"), browserHost(it.string("origin")) ?: it.string("origin")) } else emptyList(),
+    if (can(BROWSER_SIGN_IN)) ask(BROWSER_SIGN_IN, "browser/http-sign-in").obj().rows("tabs").map { SignInAsk(it.string("tabId"), it.string("origin"), it.flag("refused")) } else emptyList())
+/** [place] is latitude, longitude and how many metres that can be off. Null says no. */
+internal suspend fun IntegrationSession.answerPlace(request: PlaceAsk, place: Triple<Double, Double, Double?>?, always: Boolean = false) = ask(BROWSER_PLACES, "browser/permissions/answer", buildJsonObject {
+    put("tabId", request.tab); put("requestId", request.id); put("allow", place != null)
+    if (place != null) {
+        if (always) put("always", true)
+        putJsonObject("location") { put("latitude", place.first); put("longitude", place.second); put("accuracyMeters", place.third?.takeIf { it in 0.0..100_000.0 }) }
+    }
+}, true)
+internal suspend fun IntegrationSession.answerSignIn(request: SignInAsk, name: String, password: String) = ask(BROWSER_SIGN_IN, "browser/http-sign-in/answer", buildJsonObject {
+    put("tabId", request.tab); put("username", name); put("password", password)
+    // A page without encryption gets the password only when the answer names it.
+    if (request.origin.startsWith("http:")) put("origin", request.origin)
+}, true)
+internal suspend fun IntegrationSession.cancelSignIn(request: SignInAsk) = ask(BROWSER_SIGN_IN, "browser/http-sign-in/answer", buildJsonObject { put("tabId", request.tab); put("cancel", true) }, true)
+internal suspend fun IntegrationSession.clearSite(tab: String, url: String) {
+    val site = url.toHttpUrlOrNull() ?: throw BrowserFailure("This page has no data to clear.")
+    val port = if (site.port == (if (site.scheme == "https") 443 else 80)) "" else ":${site.port}"
+    ask("browser-site-data-v1", "browser/site-data/clear", buildJsonObject { put("tabId", tab); put("origin", "${site.scheme}://${site.host}$port") }, true)
+}
+
+// ipc-browser-profiles.ts and ipc-browser-proxies.ts: who is signed in where in the server's browser, and how it reaches the web.
+internal const val BROWSER_PROFILES = "browser-profiles-v1"
+internal const val BROWSER_PROXIES = "browser-proxies-v1"
+internal class BrowserProfile(val id: String, val name: String, val hue: Int, val agents: List<String>, val tabs: Long)
+internal class BrowserProxy(val id: String, val title: String, val address: String?, val hasPassword: Boolean, val profiles: List<String>, val failure: String?, val online: Boolean)
+internal class BrowserSetup(val profiles: List<BrowserProfile>, val shared: List<String>, val proxies: List<BrowserProxy>)
+private fun JsonObject.names(key: String) = (get(key) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+/** The host compares this text with its own, so it has to be written the way JavaScript writes it. */
+private fun webEncoded(text: String) = listOf("+" to "%20", "%21" to "!", "%27" to "'", "%28" to "(", "%29" to ")", "%7E" to "~").fold(URLEncoder.encode(text, "UTF-8")) { all, (from, to) -> all.replace(from, to) }
+private fun proxyProblem(code: String?) = when (code) { null -> null; "signIn" -> "It refused the sign-in."; else -> "It can't be reached." }
+
+internal suspend fun Editors.browserSetup(): BrowserSetup {
+    val all = post(BROWSER_PROFILES, "admin/browser-profiles").obj()
+    val proxies = if (has(BROWSER_PROXIES)) post(BROWSER_PROXIES, "admin/browser-proxies").obj() else null
+    return BrowserSetup(all.rows("profiles").map { BrowserProfile(it.string("id"), it.string("name"), it.count("hue").toInt(), it.names("agentIds"), it.count("tabCount")) }, all.names("sharedAgentIds"),
+        proxies?.rows("proxies").orEmpty().map {
+            val address = "${it.string("scheme")}://${it.text("username")?.let { name -> webEncoded(name) + "@" }.orEmpty()}${it.string("host")}:${it.count("port")}"
+            BrowserProxy(it.string("id"), "${it.string("host")}:${it.count("port")}", address, it.flag("hasPassword"), it.names("profileIds"), proxyProblem(it.text("failure")), true)
+        } + proxies?.rows("computers").orEmpty().map { BrowserProxy(it.string("id"), "${it.text("name") ?: "A member"}'s computer", null, false, it.names("profileIds"), proxyProblem(it.text("failure")), it.flag("online")) })
+}
+internal suspend fun Editors.addBrowserProfile(name: String) = post(BROWSER_PROFILES, "admin/browser-profiles/create", buildJsonObject { put("name", name.trim()) }, true)
+internal suspend fun Editors.renameBrowserProfile(id: String, name: String) = post(BROWSER_PROFILES, "admin/browser-profiles/update", buildJsonObject { put("profileId", id); put("name", name.trim()) }, true)
+internal suspend fun Editors.clearBrowserProfile(id: String) = post(BROWSER_PROFILES, "admin/browser-profiles/clear", buildJsonObject { put("profileId", id) }, true)
+internal suspend fun Editors.deleteBrowserProfile(id: String) = post(BROWSER_PROFILES, "admin/browser-profiles/delete", buildJsonObject { put("profileId", id) }, true)
+internal suspend fun Editors.useProxy(profile: String, proxy: String?) = post(BROWSER_PROXIES, "admin/browser-profiles/proxy", buildJsonObject { put("profileId", profile); put("proxyId", proxy) }, true)
+/** An empty password with [keep] leaves the one the server has. The server never sends it back. */
+internal suspend fun Editors.saveProxy(address: String, old: BrowserProxy? = null, keep: Boolean = false) = post(BROWSER_PROXIES, "admin/browser-proxies/save", buildJsonObject {
+    put("address", address.trim())
+    if (old != null) { put("proxyId", old.id); old.address?.let { put("previousAddress", it) }; if (keep) put("keepPassword", true) }
+}, true)
+/** The host deletes it only when the profiles that use it are the ones shown here. */
+internal suspend fun Editors.deleteProxy(proxy: BrowserProxy) = post(BROWSER_PROXIES, "admin/browser-proxies/delete", buildJsonObject { put("proxyId", proxy.id); put("profileIds", JsonArray(proxy.profiles.map(::JsonPrimitive))) }, true)
+
+/** `shared`, `agent`, or a profile's ID. */
+internal suspend fun Editors.agentBrowser(agent: String): String = post(BROWSER_PROFILES, "admin/agents/browser-profile", ref("agentId", agent)).obj().let { if (it.string("kind") == "profile") it.string("profileId") else it.string("kind") }
+internal suspend fun Editors.setAgentBrowser(agent: String, choice: String) = post(BROWSER_PROFILES, "admin/agents/browser-profile/update", buildJsonObject {
+    put("agentId", agent)
+    putJsonObject("profile") { if (choice == "shared" || choice == "agent") put("kind", choice) else { put("kind", "profile"); put("profileId", choice) } }
+}, true)
+internal suspend fun Editors.clearAgentBrowser(agent: String) = post(BROWSER_PROFILES, "admin/browser-profiles/clear", ref("agentId", agent), true)

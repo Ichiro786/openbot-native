@@ -19,7 +19,7 @@ internal val capabilities = required + dashboardExtras + setOf("large-agent-list
     "sidebar-pins-v1", "agent-hidden-v1", "channel-picture-v1", "channel-parallel-limit-v1", "channel-assignment-limit-v1", "channel-isolation-v1", "conversation-unread", "conversation-unread-from-v1", "attention-queue-v1",
     "provider-account-code-v1", "antigravity-account-code-sign-in-v1", "provider-account-pool-v1",
     "provider-account-keys-v1", "provider-account-api-keys-v1", "provider-many-accounts-v1", "provider-many-accounts-v2",
-    "browser-view", "browser-user-control", "browser-navigation", "installed-skills", "github-skills-v1", "password-managers-v1",
+    "browser-view", BROWSER_PLACES, BROWSER_SIGN_IN, "browser-local-http-sign-in", "browser-view-dialog-v1", "browser-view-file-chooser-v1", "browser-site-data-v1", "browser-profiles-v1", "browser-profiles-events-v1", "browser-proxies-v1", "browser-user-control", "browser-navigation", "installed-skills", "github-skills-v1", "password-managers-v1",
     "antigravity-code-sign-in-v1", "providers-v1", "providers-v3", "providers-v4", "mistral-code-sign-in-v1", "providers-v5", "providers-v8", "claude-api-key-v1", "codex-api-key-v1",
     "custom-provider-edit-v1", "custom-provider-harness-v1", "provider-default-v1", "model-visibility-v1",
     "model-visibility-kept-v1", "provider-use-v1", "provider-accounts-v1", "provider-accounts-events-v1",

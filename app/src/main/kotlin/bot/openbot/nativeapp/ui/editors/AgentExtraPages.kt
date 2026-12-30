@@ -43,6 +43,7 @@ internal fun Panel.agentAdvancedPage(id: String) {
         val sizes = (listOf(100_000L, 150_000, 200_000, 300_000, 400_000, 500_000, 700_000, 1_000_000) + listOfNotNull(tokens)).distinct().sorted()
         PickRow("Shorten long chats at", listOf<Pair<Long?, String>>(null to "Server default") + sizes.map { it to "${it / 1000}K tokens" }, tokens, "A smaller size costs less, and the agent forgets details sooner.") { change { setCompactAt(id, it) } }
     }
+    if (api.has(BROWSER_PROFILES)) agentBrowserRows(id)
     if (api.has("agent-email-send-v1")) load({ mailWithoutAsking(id) }) { (mail, on) ->
         if (mail) {
             SectionLabel("Mail")

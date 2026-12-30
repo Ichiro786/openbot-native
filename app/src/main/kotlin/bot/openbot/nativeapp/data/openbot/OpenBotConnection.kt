@@ -326,14 +326,14 @@ class OpenBotConnection internal constructor(
         }
 
     internal suspend fun browserStream(path: String, acks: Boolean, ready: (suspend (JsonObject) -> Unit) -> Unit,
-        frame: suspend (BrowserFrame) -> Unit) {
+        note: (String) -> Unit = {}, frame: suspend (BrowserFrame) -> Unit) {
         val stream = TeamAuth.randomNonce(16)
         val opened = CompletableDeferred<Unit>()
         val frames = Mailbox<BrowserFrame>(Mailbox.CONFLATED)
         val attempt = withContext(dispatcher) {
             val current = active?.takeIf { it.authenticated && !closed.get() }
                 ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
-            current.browserStreams[stream] = BrowserStream(opened, frames)
+            current.browserStreams[stream] = BrowserStream(opened, frames, note)
             current.desktop(stream, "open", "path", path)
             current
         }
@@ -363,7 +363,7 @@ class OpenBotConnection internal constructor(
         }
     }
 
-    private class BrowserStream(val opened: CompletableDeferred<Unit>, val frames: Mailbox<BrowserFrame>) {
+    private class BrowserStream(val opened: CompletableDeferred<Unit>, val frames: Mailbox<BrowserFrame>, val note: (String) -> Unit) {
         fun close(reason: String? = null) {
             val error = if (reason.isNullOrBlank()) ConnectionFailure(ConnectionError.CLOSED) else BrowserViewEnded(reason)
             opened.completeExceptionally(error)
@@ -1088,6 +1088,7 @@ class OpenBotConnection internal constructor(
                 val stream = (signal["streamId"] as? JsonPrimitive)?.content?.let(browserStreams::get) ?: return
                 when ((signal["type"] as? JsonPrimitive)?.content) {
                     "opened" -> stream.opened.complete(Unit)
+                    "text" -> (signal["data"] as? JsonPrimitive)?.contentOrNull?.let(stream.note)
                     "close" -> stream.close((signal["reason"] as? JsonPrimitive)?.contentOrNull)
                     "error" -> stream.close((signal["message"] as? JsonPrimitive)?.contentOrNull)
                 }

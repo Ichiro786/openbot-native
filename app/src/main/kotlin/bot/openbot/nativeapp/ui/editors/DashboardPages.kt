@@ -136,7 +136,7 @@ private fun TabMenu(peer: IntegrationSession, desk: Desk<Board>, tab: Pair<Strin
 private fun CardGrid(ws: Workspace, peer: IntegrationSession, desk: Desk<Board>, cards: List<DashCard>, tabs: List<Pair<String, String>>, navigate: (String) -> Unit) {
     var menu by remember { mutableStateOf<String?>(null) }
     // A phone has room for two columns: a card of one column takes half, any other takes the whole width.
-    val lines = remember(cards) { buildList { for (card in cards) { val last = lastOrNull(); if (card.cols == 1 && last?.size == 1 && last[0].cols == 1) { removeAt(lastIndex); add(last + card) } else add(listOf(card)) } } }
+    val lines = remember(cards) { buildList<List<DashCard>> { for (card in cards) { val last = lastOrNull(); if (card.cols == 1 && last?.size == 1 && last[0].cols == 1) { removeAt(lastIndex); add(last + card) } else add(listOf(card)) } } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(), Arrangement.spacedBy(10.dp)) {
         if (cards.isEmpty()) Hint("No cards here yet. A card’s menu can move it to this tab.")
         for (line in lines) key(line[0].id) { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

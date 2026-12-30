@@ -18,6 +18,8 @@ internal class IntegrationSession(
     val hostVersion: String? = null,
 ) {
     val adminChecked = MutableStateFlow<Boolean?>(null)
+    /** What websites wait for: a yes to share a place, or a name and password. Read again after each event. */
+    val browserAsks = MutableStateFlow(0L)
     val browserHolds = MutableStateFlow<Set<String>>(emptySet())
     val browserRequests = MutableStateFlow<List<JsonObject>>(emptyList())
     val creditRevision = MutableStateFlow(0L)
@@ -98,10 +100,10 @@ internal class IntegrationSession(
     suspend fun editors() = Editors.open(rpc, offered, absent, changed) { active }
 
     internal suspend fun browserView(tab: String, viewport: BrowserViewport?, ready: (suspend (JsonObject) -> Unit) -> Unit,
-        frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
+        note: (BrowserNote) -> Unit = {}, frame: suspend (bot.openbot.nativeapp.protocol.openbot.BrowserFrame) -> Unit) {
         if (offline || "browser-view" in absent) throw RpcFailure.Unsupported()
         checkActive()
-        rpc.browserView(tab, browserViewOptions(viewport, absent), ready, frame)
+        rpc.browserView(tab, browserViewOptions(viewport, absent, offered), ready, { text -> browserNote(text)?.let(note) }, frame)
     }
 
     internal val cached: IntegrationSession?
@@ -200,11 +202,12 @@ internal class IntegrationHub {
             "notification-rules-changed" -> current.value?.noticeRevision?.update { it + 1 }
             "sidebar-folders-changed" -> current.value?.sidebarRevision?.update { it + 1 }
             "agent-tasks-changed", "agent-task-conversation" -> current.value?.taskRevision?.update { it + 1 }
+            "browser-permissions-changed", "browser-http-sign-in-changed" -> current.value?.browserAsks?.update { it + 1 }
             "vault-changed", "usage-limit-reached", "agent-session-settings-changed", "dashboard-pages-changed",
             "status", "bots-changed", "agents-changed", "channels-changed", "message-pins-changed", "dashboard-changed",
             "channel-memories-changed", "provider-accounts-changed", "skills-changed", "library-folders-changed",
             "agent-access-changed", "workflows-changed", "routines-changed", "channel-routines-changed",
-            "workflow-folders-changed", "email-changed", "email-templates-changed", "email-sync-changed", "follow-ups-changed", "proactive-assistance-changed", "usage-changed", "usage-credits-changed" -> invalidate()
+            "workflow-folders-changed", "browser-profiles-changed", "browser-proxies-changed", "email-changed", "email-templates-changed", "email-sync-changed", "follow-ups-changed", "proactive-assistance-changed", "usage-changed", "usage-credits-changed" -> invalidate()
         }
     }
 

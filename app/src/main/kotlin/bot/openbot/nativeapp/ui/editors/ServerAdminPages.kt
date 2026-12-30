@@ -29,6 +29,7 @@ private val directory = listOf(
         Door("programs", "Background programs", "What agents left running", Icons.Rounded.Terminal, "background-processes-v1"),
         Door("storage", "Storage", "What takes up space, and clean-up", Icons.Rounded.Storage, "storage-v1"),
         Door("sites", "Published sites", "Web pages that agents put online", Icons.Rounded.Public, "hosted-sites-v1"),
+        Door("browser-profiles", "Browser profiles", "Separate sign-ins for agents, and proxies", Icons.Rounded.Language, "browser-profiles-v1"),
         Door("transfer-server", "Copy or import", "Save agents to a file, or bring them in", Icons.Rounded.ImportExport, "instance-transfer-v1", "agent-import-v1")),
     "Agents" to listOf(
         Door("behavior", "Shared behavior", "Instructions, style, time zone and limits", Icons.Rounded.Psychology, "host-shared-instructions-v1", "host-personality-v1", "host-timezone-v1", "host-turn-limits-v1", "host-agent-limit-v1", "retention-v1"),
@@ -71,6 +72,7 @@ internal fun Panel.serverAdminPage(page: String) {
                 }
             }
         }
+        "browser-profiles" -> browserProfilesPage()
         "sites" -> sitesPage()
         "machine" -> machinePage()
         "storage" -> storagePage()
