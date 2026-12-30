@@ -34,6 +34,8 @@ internal suspend fun Editors.routines(owner: RoutineOwner): List<JsonObject> {
     return (rows + once).onEach { it.checked().string("name"); it.record("trigger").record("schedule").string("kind") }
 }
 
+private const val ONCE_ZONE = "routines-once-timezone-v1"
+
 internal suspend fun Editors.saveRoutine(owner: RoutineOwner, id: String?, name: String, instruction: String,
     active: Boolean, zone: String, schedule: JsonObject) {
     require(name.trim().length in 1..80 && instruction.isNotBlank() && instruction.length <= 100000 && zone.length in 1..128)
@@ -44,13 +46,15 @@ internal suspend fun Editors.saveRoutine(owner: RoutineOwner, id: String?, name:
     val body = buildJsonObject {
         if (once) put("owner",owner.owner) else put(owner.key,owner.id)
         if (id == null) put("timezone",zone) else put(if (once) "id" else "routineId",segment(id))
+        // routines-once-timezone-v1: a host that has it also moves a one-time routine to another time zone.
+        if (id != null && once && has(ONCE_ZONE)) put("timezone",zone)
         put("name",name.trim())
         put("instruction",instruction)
         put("active",active)
         put("schedule",schedule)
     }
     val saved = when {
-        once -> post("routines-once-v1","routines-once/$action",body,true).obj().record("routine")
+        once -> post(if (id != null && has(ONCE_ZONE)) ONCE_ZONE else "routines-once-v1","routines-once/$action",body,true).obj().record("routine")
         owner.channel -> post("channel-chats-v1","channels/routines/$action",body,true).obj()
         id == null -> call(Route("POST",owner.path),body,true).obj()
         else -> call(Route("PATCH","${owner.path}/$id"),body,true).obj()

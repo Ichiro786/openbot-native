@@ -4,7 +4,7 @@
 
 Branch `feat/reliability-and-parity` against host **v0.97.0** ([606f267](https://github.com/openbot-hub/openbot/tree/606f2670008288262328b3b6584d5b6f9b01c6d0)) and official Android **v1.4.19** ([3030d0c](https://github.com/openbot-hub/openbot/tree/3030d0c0346354f26f9e30e570bd22090025aabb/apps/mobile)), which is still the newest Android tag on 30 December 2026.
 
-194 rows · **44 Done** · **90 Shallow** · **51 Missing** · **4 Host-blocked** · **5 Not for Android**
+194 rows · **61 Done** · **91 Shallow** · **33 Missing** · **4 Host-blocked** · **5 Not for Android**
 
 Grades follow the rc22 matrix. **Done** means the route, model and screen exist and a unit test with a host-shaped fixture covers the contract. **Shallow** means it works in part, or has no such test. **Missing** means no verified flow. **Host-blocked** means v0.97.0 has no contract for it. **Not for Android** means the official Android app has no such feature either. No row is verified against a live host or a phone.
 
@@ -12,7 +12,7 @@ Grades follow the rc22 matrix. **Done** means the route, model and screen exist 
 
 The session that wrote PR #40's first 20 commits reported 153 of 174 features done and 21 left. That list was never committed, so it can't be checked row by row. This ledger is rebuilt from sources instead: the 114 rc22 slices plus the 80 capability names that host v0.96.0 to v0.97.0 added. That gives 194 rows, not 174.
 
-The counts also differ. The earlier session counted a feature as done once code for it existed. This ledger needs a fixture test for Done, so many rows that the earlier count called done are Shallow here. Section A alone: 28 Done, 80 Shallow, 2 Missing, 4 Host-blocked of 114.
+The counts also differ. The earlier session counted a feature as done once code for it existed. This ledger needs a fixture test for Done, so many rows that the earlier count called done are Shallow here. Section A alone: 30 Done, 78 Shallow, 2 Missing, 4 Host-blocked of 114.
 
 ## What is left, one by one
 
@@ -22,45 +22,24 @@ Rows that are Missing or Host-blocked, and Shallow rows with a named part that i
 |---|---|---|---|
 | 27 | Delivered message edit | Host-blocked | Needs a host route that edits a delivered user message by messageId with a revision check |
 | 30 | Silent assistant reactions | Host-blocked | Needs a reaction field that tells the host not to start a turn |
-| 35 | Failure retry and compaction | Shallow | agents/{id}/failures/acknowledge is not wired |
-| 36 | Channel waits and background work | Shallow | agent-background-work/stop is not wired |
 | 40 | Vault form and receipt | Host-blocked | No atomic redeem route in v0.97.0 (prompts/redeem-vault does not exist) |
 | 77 | Profiles, proxies and teaching | Shallow | browser/teach/start and stop are not wired |
 | 86 | Dashboards, custom widgets and spreadsheet cells | Shallow | DashboardTest; custom-widgets and spreadsheet-cells are not wired |
 | 94 | Workflow builder, media and follow-ups | Shallow | FollowUpsTest · WorkflowGraphTest; /v1/recap not wired |
-| 102 | History erasure | Shallow | agent-history/delete and channels/history/delete are not wired |
 | 103 | Chief delegation | Host-blocked | Needs a Team route that names the delegating agent per workspace |
 | 105 | Host extras | Shallow | admin/meet/model and the NEAR wallet routes are not wired |
 | 108 | Push preferences and live activity | Shallow | NotificationRulesTest; live-activity/android-registration not wired |
 | 112 | Wear OS | Missing | watch/setup and a Wear module |
 | 113 | Android Auto | Missing | A CarAppService with voice-safe replies and notifications |
-| 141 | Switch to a backup model at a usage percent | Missing | `agent-backup-switch-percent-v1` |
-| 142 | Models whose effort can't change | Missing | `agent-model-fixed-effort-v1` |
-| 143 | Most skills per agent | Missing | `agent-skill-limit-v1` |
 | 144 | Open app links from the server browser | Missing | `browser-app-links` |
 | 145 | Bring one site's sign-in into the server browser | Missing | `browser-sign-in-site-v1` |
 | 146 | Settings for all models of a custom provider | Missing | `custom-provider-all-models-v1` |
-| 147 | Custom providers whose models can't be read | Missing | `custom-provider-unreadable-v1` |
-| 148 | Mail an agent may not send | Missing | `email-send-refusals-v1` |
 | 149 | File size and ranges before download | Missing | `file-ranges-v1` |
-| 150 | Follow-up controls | Missing | `follow-up-controls-v1` |
 | 151 | Gemini call answers before the turn ends | Missing | `gemini-live-voice-early-answers-v1` |
-| 152 | GitHub access per agent | Missing | `github-agent-access-v1` |
-| 153 | Who may control the server's screen | Missing | `host-remote-control-policy-v1` |
 | 154 | Choose the call model | Missing | `live-voice-model-v1` |
-| 155 | Usage of each member's provider accounts | Missing | `member-account-usage-v1` |
-| 156 | Skills that new agents start with | Missing | `new-agent-skills-v1` |
-| 157 | Speed of each provider account | Missing | `provider-account-speeds-v1` |
-| 158 | Size of downloaded provider programs, and removal | Missing | `provider-download-v1` |
-| 159 | Time zone of a one-time routine | Missing | `routines-once-timezone-v1` |
-| 160 | Refresh a provider's usage now | Missing | `usage-refresh-v1` |
-| 161 | Language of WhatsApp failure notices | Missing | `whatsapp-notice-language-v1` |
-| 162 | Unlink WhatsApp | Missing | `whatsapp-unlink-v1` |
-| 163 | Find a path in an agent's workspace | Missing | `workspace-path-find-v1` |
 | 164 | Queue hold while a backup model takes over | Missing | `agent-backup-hold-v1` |
 | 165 | Requests of agents inside channels | Missing | `agent-channel-requests-v1` |
 | 166 | Working turns of agents in channels | Missing | `agent-channel-turns-v1` |
-| 167 | Delete the provider's own history with the chat | Missing | `agent-delete-provider-history-v1` |
 | 168 | First request of a new agent with files and speed | Missing | `agent-first-request-v1` |
 | 169 | Shared account pool in rooms | Missing | `agent-pool-room-v1` |
 | 170 | A task's continued answer | Missing | `agent-task-continued-answer-v1` |
@@ -135,8 +114,8 @@ Rows that are Missing or Host-blocked, and Shallow rows with a named part that i
 | 32 | Message pins | message-pins/list and set agentId, messageId, taskId, pinned | [ConversationActions](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/ConversationActions.kt) · [Chat](../app/src/main/kotlin/bot/openbot/nativeapp/ui/chat/Chat.kt) | Shallow | **Shallow** | [ConversationActionsTest](../app/src/test/kotlin/io/github/ichiro786/openbotnative/data/openbot/ConversationActionsTest.kt) | Not changed by PR #40. Root taskId null only. Task-scoped pins need task views. |
 | 33 | Search | GET messages/search?q=…&limit=50, messages/search-threads | [ConversationActions](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/ConversationActions.kt) · [Search](../app/src/main/kotlin/bot/openbot/nativeapp/ui/search/Search.kt) | Shallow | **Done** | SearchScrollTest · ConversationUiTest | 3a9f771: search across threads, pagination, agent filter, files |
 | 34 | Tasks and secondary threads | agent-tasks/list, read, start, send, close, reopen. agent-threads and side-questions | [ConversationActions](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/ConversationActions.kt) · [OpenBotTasks](../app/src/main/kotlin/bot/openbot/nativeapp/ui/chat/OpenBotTasks.kt) | Shallow | **Done** | ThreadsTest | 13b54c2: threads as own chats, files, per-thread model, rename, archive, delete, pages |
-| 35 | Failure retry and compaction | agents/{id}/retry-turn/model, failures/acknowledge, agent-context/compact | [Editors](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/Editors.kt) | Missing | **Shallow** | agents/{id}/failures/acknowledge is not wired | 13b54c2: retry a stopped answer, also on another model; compact a chat |
-| 36 | Channel waits and background work | agent-waits/list and cancel, agent-background-work/stop, agent-active-queues/list | [Home](../app/src/main/kotlin/bot/openbot/nativeapp/ui/home/Home.kt) | Missing | **Shallow** | agent-background-work/stop is not wired | 13b54c2: channel waits, queue and context in ChannelWork |
+| 35 | Failure retry and compaction | agents/{id}/retry-turn/model, failures/acknowledge, agent-context/compact | [Editors](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/Editors.kt) | Missing | **Shallow** | No fixture test for retry or acknowledge | 13b54c2: retry a stopped answer, also on another model; compact a chat. Dismiss now acknowledges the failure on the server |
+| 36 | Channel waits and background work | agent-waits/list and cancel, agent-background-work/stop, agent-active-queues/list | [Home](../app/src/main/kotlin/bot/openbot/nativeapp/ui/home/Home.kt) | Missing | **Done** | TurnNoticesTest | 13b54c2: channel waits, queue and context; background work with Stop |
 | 37 | Step trace and reasoning | Conversation tool items, startedAt, endedAt, turnId, runtime work | [ConversationUi](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/ConversationUi.kt) · [ChatParts](../app/src/main/kotlin/bot/openbot/nativeapp/ui/chat/ChatParts.kt) | Shallow | **Shallow** | TurnNoticesTest | 13b54c2: thinking, plans, subagents and memory rows can be hidden |
 
 ### Approvals
@@ -247,7 +226,7 @@ Rows that are Missing or Host-blocked, and Shallow rows with a named part that i
 | 99 | Members, permissions and ownership | team/members, team/invites, agent-access and set, remote transfer expiry | [Administration](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/Administration.kt) · [RemoteDirectory](../protocol/src/main/kotlin/bot/openbot/nativeapp/protocol/openbot/RemoteDirectory.kt) · [OpenBotAdministration](../app/src/main/kotlin/bot/openbot/nativeapp/ui/settings/OpenBotAdministration.kt) | Shallow | **Done** | ServerAdminTest · AdministrationTest | 4d5d689: members, invites, ownership, roles per agent, audit log |
 | 100 | Server settings and updates | admin/host/local-servers/create, admin/host/restart, host/release/check, admin/host/update/start | [Editors](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/Editors.kt) · [ServerPages](../app/src/main/kotlin/bot/openbot/nativeapp/ui/editors/ServerPages.kt) | Shallow | **Shallow** | ServerAdminTest | 4d5d689: updates, restart, load warnings, retention, voice models |
 | 101 | Vault administration | admin/vault/list, v4/list, reveal, codes, reset, import | [Administration](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/Administration.kt) · [OpenBotAdministration](../app/src/main/kotlin/bot/openbot/nativeapp/ui/settings/OpenBotAdministration.kt) | Shallow | **Done** | VaultAndApprovalsTest | d4bf2d8: full vault CRUD, TOTP, card limits, per-agent grants |
-| 102 | History erasure | agent-history/delete agentId, channels/history/delete channelId, channels/context/clear | [Editors](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/Editors.kt) · [ConversationActions](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/ConversationActions.kt) | Missing | **Shallow** | agent-history/delete and channels/history/delete are not wired | 13b54c2: clear a channel's context |
+| 102 | History erasure | agent-history/delete agentId, channels/history/delete channelId, channels/context/clear | [Editors](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/Editors.kt) · [ConversationActions](../app/src/main/kotlin/io/github/ichiro786/openbotnative/data/openbot/ConversationActions.kt) | Missing | **Done** | HostSettingsTest | 13b54c2: clear a channel's context; delete an agent's or a channel's history, also at the provider |
 | 103 | Chief delegation | No Team chiefOfStaff setting found. Messaging orchestrator accepts platform and workspaceId | [Profile](../app/src/main/kotlin/bot/openbot/nativeapp/ui/profile/Profile.kt) · [Workspace](../app/src/main/kotlin/bot/openbot/nativeapp/data/Workspace.kt) · [AppModel](../app/src/main/kotlin/bot/openbot/nativeapp/AppModel.kt) | Host-blocked | **Host-blocked** | Needs a Team route that names the delegating agent per workspace | No chief-of-staff setting in v0.97.0 contracts |
 | 104 | Export, backup and migration | instance-transfer/export, chunks, stage and apply, agent-import/v2/open and chunk, workflows/export | [OpenBotAdministration](../app/src/main/kotlin/bot/openbot/nativeapp/ui/settings/OpenBotAdministration.kt) | Missing | **Done** | ServerAdminTest | 4d5d689: server copy export and import, checked part by part |
 | 105 | Host extras | admin/acp-registry, admin/background-processes, admin/meet, admin/near-wallet, crm, feedback, hermes-import | [ServerPages](../app/src/main/kotlin/bot/openbot/nativeapp/ui/editors/ServerPages.kt) | Missing | **Shallow** | admin/meet/model and the NEAR wallet routes are not wired | 4d5d689: background programs, agent programs (ACP) |
@@ -298,33 +277,33 @@ The rc22 base was host v0.95.0. Comparing the `*_CAPABILITY` names in `packages/
 | 138 | `shared-table-rows-v1` | Rows of shared tables | contract file of the same name | AgentExtras · AgentExtraPages | **Done** | ServerAdminTest |
 | 139 | `thread-models-v1` | Model per thread | contract file of the same name | Threads · OpenBotTasks | **Done** | ThreadsTest |
 | 140 | `vault-v5` | Vault items, newest shape | contract file of the same name | VaultItems · VaultPages | **Done** | VaultAndApprovalsTest |
-| 141 | `agent-backup-switch-percent-v1` | Switch to a backup model at a usage percent | admin/agents/backup-models | - | **Missing** | Route, model, screen and fixture test |
-| 142 | `agent-model-fixed-effort-v1` | Models whose effort can't change | agent-model-fixed-effort/list | - | **Missing** | Route, model, screen and fixture test |
-| 143 | `agent-skill-limit-v1` | Most skills per agent | admin/host/agent-skill-limit | - | **Missing** | Route, model, screen and fixture test |
+| 141 | `agent-backup-switch-percent-v1` | Switch to a backup model at a usage percent | admin/agents/backup-models | Editors · Profiles | **Done** | HostSettingsTest |
+| 142 | `agent-model-fixed-effort-v1` | Models whose effort can't change | agent-model-fixed-effort/list | HostSettings · Editors · OpenBotTasks | **Done** | HostSettingsTest |
+| 143 | `agent-skill-limit-v1` | Most skills per agent | admin/host/agent-skill-limit | HostSettings · HostSettingPages | **Done** | HostSettingsTest |
 | 144 | `browser-app-links` | Open app links from the server browser | browser/app-links | - | **Missing** | Route, model, screen and fixture test |
 | 145 | `browser-sign-in-site-v1` | Bring one site's sign-in into the server browser | browser/sign-in/site | - | **Missing** | Route, model, screen and fixture test |
 | 146 | `custom-provider-all-models-v1` | Settings for all models of a custom provider | admin/providers/custom-all-models/* | - | **Missing** | Route, model, screen and fixture test |
-| 147 | `custom-provider-unreadable-v1` | Custom providers whose models can't be read | admin/providers/custom-unreadable/* | - | **Missing** | Route, model, screen and fixture test |
-| 148 | `email-send-refusals-v1` | Mail an agent may not send | email/settings | - | **Missing** | Route, model, screen and fixture test |
+| 147 | `custom-provider-unreadable-v1` | Custom providers whose models can't be read | admin/providers/custom-unreadable/* | HostSettings · HostSettingPages | **Done** | HostSettingsTest |
+| 148 | `email-send-refusals-v1` | Mail an agent may not send | email/settings | Mail | **Shallow** | Named on send so refusals keep their own words; no fixture test |
 | 149 | `file-ranges-v1` | File size and ranges before download | file-info | - | **Missing** | Route, model, screen and fixture test |
-| 150 | `follow-up-controls-v1` | Follow-up controls | follow-up-controls/list and change | - | **Missing** | Route, model, screen and fixture test |
+| 150 | `follow-up-controls-v1` | Follow-up controls | follow-up-controls/list and change | FollowUps · FollowUpPages | **Done** | FollowUpsTest |
 | 151 | `gemini-live-voice-early-answers-v1` | Gemini call answers before the turn ends | gemini-live-voice/* | - | **Missing** | Route, model, screen and fixture test |
-| 152 | `github-agent-access-v1` | GitHub access per agent | mcp-access/set | - | **Missing** | Route, model, screen and fixture test |
-| 153 | `host-remote-control-policy-v1` | Who may control the server's screen | admin/host/remote-control-policy | - | **Missing** | Route, model, screen and fixture test |
+| 152 | `github-agent-access-v1` | GitHub access per agent | mcp-access/set | Editors · Profiles | **Shallow** | GitHub row in agent permissions; no fixture test |
+| 153 | `host-remote-control-policy-v1` | Who may control the server's screen | admin/host/remote-control-policy | HostSettings · HostSettingPages | **Done** | HostSettingsTest |
 | 154 | `live-voice-model-v1` | Choose the call model | live-voice/start | - | **Missing** | Route, model, screen and fixture test |
-| 155 | `member-account-usage-v1` | Usage of each member's provider accounts | usage/accounts/list | - | **Missing** | Route, model, screen and fixture test |
-| 156 | `new-agent-skills-v1` | Skills that new agents start with | admin/host/new-agent-skills | - | **Missing** | Route, model, screen and fixture test |
-| 157 | `provider-account-speeds-v1` | Speed of each provider account | admin/providers/accounts/speeds | - | **Missing** | Route, model, screen and fixture test |
-| 158 | `provider-download-v1` | Size of downloaded provider programs, and removal | admin/provider-downloads/* | - | **Missing** | Route, model, screen and fixture test |
-| 159 | `routines-once-timezone-v1` | Time zone of a one-time routine | routines-once/* | - | **Missing** | Route, model, screen and fixture test |
-| 160 | `usage-refresh-v1` | Refresh a provider's usage now | usage/refresh | - | **Missing** | Route, model, screen and fixture test |
-| 161 | `whatsapp-notice-language-v1` | Language of WhatsApp failure notices | admin/connectors/whatsapp/failure-notices | - | **Missing** | Route, model, screen and fixture test |
-| 162 | `whatsapp-unlink-v1` | Unlink WhatsApp | admin/connectors/whatsapp/unlink | - | **Missing** | Route, model, screen and fixture test |
-| 163 | `workspace-path-find-v1` | Find a path in an agent's workspace | workspace-path/find | - | **Missing** | Route, model, screen and fixture test |
+| 155 | `member-account-usage-v1` | Usage of each member's provider accounts | usage/accounts/list | HostSettings · HostSettingPages | **Done** | HostSettingsTest |
+| 156 | `new-agent-skills-v1` | Skills that new agents start with | admin/host/new-agent-skills | HostSettings · HostSettingPages | **Done** | HostSettingsTest |
+| 157 | `provider-account-speeds-v1` | Speed of each provider account | admin/providers/accounts/speeds | HostSettings · HostSettingPages | **Done** | HostSettingsTest |
+| 158 | `provider-download-v1` | Size of downloaded provider programs, and removal | admin/provider-downloads/* | HostSettings · HostSettingPages | **Done** | HostSettingsTest |
+| 159 | `routines-once-timezone-v1` | Time zone of a one-time routine | routines-once/* | Routines | **Done** | RoutinesTest |
+| 160 | `usage-refresh-v1` | Refresh a provider's usage now | usage/refresh | HostSettings · HostSettingPages | **Done** | HostSettingsTest |
+| 161 | `whatsapp-notice-language-v1` | Language of WhatsApp failure notices | admin/connectors/whatsapp/failure-notices | AppConnectors · OpenBotConnectors | **Done** | WhatsAppSettingsTest |
+| 162 | `whatsapp-unlink-v1` | Unlink WhatsApp | admin/connectors/whatsapp/unlink | AppConnectors · OpenBotConnectors | **Done** | WhatsAppSettingsTest |
+| 163 | `workspace-path-find-v1` | Find a path in an agent's workspace | workspace-path/find | HostSettings | **Shallow** | Model and test; no screen asks for it yet |
 | 164 | `agent-backup-hold-v1` | Queue hold while a backup model takes over | synced data | - | **Missing** | Decode the new synced shape, then advertise the name. Until then the host keeps sending the older shape, so nothing breaks. |
 | 165 | `agent-channel-requests-v1` | Requests of agents inside channels | synced data | - | **Missing** | Decode the new synced shape, then advertise the name. Until then the host keeps sending the older shape, so nothing breaks. |
 | 166 | `agent-channel-turns-v1` | Working turns of agents in channels | synced data | - | **Missing** | Decode the new synced shape, then advertise the name. Until then the host keeps sending the older shape, so nothing breaks. |
-| 167 | `agent-delete-provider-history-v1` | Delete the provider's own history with the chat | synced data | - | **Missing** | Decode the new synced shape, then advertise the name. Until then the host keeps sending the older shape, so nothing breaks. |
+| 167 | `agent-delete-provider-history-v1` | Delete the provider's own history with the chat | synced data | HostSettings · Profiles | **Done** | HostSettingsTest |
 | 168 | `agent-first-request-v1` | First request of a new agent with files and speed | synced data | - | **Missing** | Decode the new synced shape, then advertise the name. Until then the host keeps sending the older shape, so nothing breaks. |
 | 169 | `agent-pool-room-v1` | Shared account pool in rooms | synced data | - | **Missing** | Decode the new synced shape, then advertise the name. Until then the host keeps sending the older shape, so nothing breaks. |
 | 170 | `agent-task-continued-answer-v1` | A task's continued answer | synced data | - | **Missing** | Decode the new synced shape, then advertise the name. Until then the host keeps sending the older shape, so nothing breaks. |

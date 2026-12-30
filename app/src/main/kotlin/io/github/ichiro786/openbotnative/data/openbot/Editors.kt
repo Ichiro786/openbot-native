@@ -81,7 +81,9 @@ internal data class ModelChoice(val provider: String, val model: String, val acc
 internal fun ModelChoice.withoutEffortIn(fixed: Set<Pair<String, String>>) = if (provider to model in fixed) copy(effort = null, levels = emptyList()) else this
 
 internal class ColorSaveFailed(val agentId: String, val color: String?) : java.io.IOException("Agent saved without colour")
-internal data class Backups(val automatic: Boolean, val order: List<ModelChoice>)
+/** [switchAt] is the percent of usage left at which agents move on early, 0 at the limit; null when the host has no such choice. */
+internal data class Backups(val automatic: Boolean, val order: List<ModelChoice>, val switchAt: Long? = null)
+internal const val SWITCH_PERCENT = "agent-backup-switch-percent-v1"
 internal data class Usage(val tokens: Long, val sessions: Long, val turns: Long)
 
 internal class Editors private constructor(
@@ -297,16 +299,18 @@ internal class Editors private constructor(
                 if (update.order.any { it.effort != null }) need("agent-backup-model-effort-v1")
                 put("automatic",update.automatic)
                 put("order",JsonArray(update.order.map { it.fields() }))
+                // A host that hears this name drops a percent that isn't sent, so the saved one always goes back.
+                if (has(SWITCH_PERCENT)) update.switchAt?.let { require(it in 0..50); put("switchAtPercentLeft", it) }
             }
         }
         val path = "admin/agents/backup-models" + if (update == null) "" else "/update"
-        val result = post("agent-backup-models-v1",path,body,update != null).obj()
+        val result = (if (has(SWITCH_PERCENT)) post(SWITCH_PERCENT,path,body,update != null) else post("agent-backup-models-v1",path,body,update != null)).obj()
         if (result["backupModels"] == JsonNull) return null
         val config = result.record("backupModels")
         return Backups(config.flag("automatic"),config.rows("order").map {
             ModelChoice(it.string("provider"),it.string("model"),it.text("providerAccountId"),it.text("reasoningEffort"))
                 .apply { validate() }
-        })
+        }, if (has(SWITCH_PERCENT)) (config["switchAtPercentLeft"] as? JsonPrimitive)?.longOrNull ?: 0 else null)
     }
 
     // channels-v1.ts and features/channels/screens/channel-form-screen.tsx.
@@ -541,12 +545,16 @@ internal suspend fun Editors.inclusion(id: String, memory: String, revision: Lon
     }, write = true)
 }
 
+internal const val GITHUB_ACCESS = "github-agent-access-v1"
+/** ipc-mcp-servers.ts GITHUB_CONNECTOR_MCP_SERVER_ID. */
+internal const val GITHUB_SERVER = "openbot-github"
+
 internal suspend fun Editors.grant(server: String, revision: Long, access: JsonObject, agent: String, allow: Boolean) {
     val ids = access.getValue("agents").jsonArray
     val bot = JsonPrimitive(segment(agent))
     require(revision >= 0 && (bot in ids) != allow)
     val next = JsonArray(if (allow) ids + bot else ids - bot)
-    post("mcp-access-v1", "mcp-access/set", buildJsonObject {
+    post(if (has(GITHUB_ACCESS)) GITHUB_ACCESS else "mcp-access-v1", "mcp-access/set", buildJsonObject {
         put("revision", revision)
         put("mcpServerId", segment(server))
         put("access", JsonObject(access + ("agents" to next)))

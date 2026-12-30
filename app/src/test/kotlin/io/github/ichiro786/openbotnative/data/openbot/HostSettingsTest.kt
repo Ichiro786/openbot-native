@@ -116,4 +116,17 @@ class HostSettingsTest {
         older.deleteHistory(agent = "agent-1", provider = true)
         assertEquals("""{"agentId":"agent-1"}""", sent().toString())
     }
+
+    @Test fun backupsKeepTheirSwitchPercent() = runTest {
+        val saved = """{"backupModels":{"automatic":true,"order":[{"provider":"claude","model":"sonnet"}],"switchAtPercentLeft":10},"usageLimitReturn":null}"""
+        val api = editors(offered + SWITCH_PERCENT, mapOf("/v1/admin/agents/backup-models" to saved, "/v1/admin/agents/backup-models/update" to saved))
+        val backups = api.backups("agent-1")!!
+        assertEquals(10L, backups.switchAt)
+        api.backups("agent-1", backups.copy(switchAt = 20))
+        assertEquals(20L, sent().record("backupModels").count("switchAtPercentLeft"))
+        // An older host neither reads nor gets the percent, and keeps its own.
+        val older = editors(offered, mapOf("/v1/admin/agents/backup-models/update" to saved))
+        older.backups("agent-1", backups.copy(switchAt = 20))
+        assertNull(sent().record("backupModels")["switchAtPercentLeft"])
+    }
 }

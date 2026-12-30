@@ -110,7 +110,8 @@ internal data class MailDraft(val account: String, val from: String, val to: Lis
 }
 /** Sent once. When the answer is lost the mail may be out, so it is never sent again by itself. */
 internal suspend fun IntegrationSession.sendMail(draft: MailDraft) {
-    val answer = try { ask(MAIL, "email/send", draft.send(), true, 120_000) }
+    // With email-send-refusals-v1 the host says which part the mail server refused, in place of a plain server error.
+    val answer = try { ask(if (can("email-send-refusals-v1")) "email-send-refusals-v1" else MAIL, "email/send", draft.send(), true, 120_000) }
         catch (e: java.io.IOException) { throw MailFailure("maybe-sent") }
     answer.obj().mailDone()
 }

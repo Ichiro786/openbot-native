@@ -82,6 +82,8 @@ class RoutinesTest {
         val once = RoutineRow("r", RoutineDraft("Check", "Look", schedule = schedule("09:00", "2027-01-05")), null)
         api.saveRoutine(owner, once, once.draft.copy(schedule = json("""{"kind":"weekly","weekday":1,"time":"09:00"}""")))
         assertEquals("weekly", calls.single().record("body").record("schedule").text("kind"))
+        // Before routines-once-timezone-v1 the host keeps its own zone on update, so none is sent.
+        assertNull(calls.single().record("body")["timezone"])
     }
 
     @Test fun calendarTimesAreGaps() {
@@ -90,5 +92,12 @@ class RoutinesTest {
         assertEquals(listOf(1000L, 1500L, 9000L), entries.map { it.at })
         assertEquals(listOf("succeeded", "failed", null), entries.map { it.status })
         assertEquals("Nova", entries.first().owner)
+    }
+
+    @Test fun aHostWithZonesMovesAOneTimeRoutine() = runTest {
+        val api = editors(setOf("routines-once-timezone-v1"), mapOf("/v1/routines-once/update" to """{"routine":$listed}"""))
+        val once = RoutineRow("r", RoutineDraft("Check", "Look", schedule = schedule("09:00", "2027-01-05")), null)
+        api.saveRoutine(owner, once, once.draft.copy(zone = "Asia/Kolkata"))
+        assertEquals("Asia/Kolkata", calls.single().record("body").text("timezone"))
     }
 }

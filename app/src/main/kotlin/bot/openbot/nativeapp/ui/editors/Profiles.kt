@@ -195,7 +195,11 @@ internal fun Panel.modelsPage(id: String, backup: Boolean) {
         } else {
             var order by remember { mutableStateOf(saved?.order.orEmpty()) }
             var automatic by remember { mutableStateOf(saved?.automatic == true) }
+            var switchAt by remember { mutableStateOf(saved?.switchAt ?: if (api.has(SWITCH_PERCENT)) 0L else null) }
             toggle("Switch automatically",automatic) { automatic = it }
+            switchAt?.let { at ->
+                if (automatic) PickRow("Move on", (listOf(0L, 5, 10, 20, 30, 50) + at).distinct().sorted().map { it to if (it == 0L) "At the limit" else "With $it% left" }, at) { switchAt = it }
+            }
             order.forEachIndexed { index, model ->
                 SettingRow("${index+1}. ${model.label()}",trailing = {
                     Row {
@@ -206,7 +210,7 @@ internal fun Panel.modelsPage(id: String, backup: Boolean) {
                     }
                 })
             }
-            action("Save backups",close=true) { backups(id,Backups(automatic,order)) }
+            action("Save backups",close=true) { backups(id,Backups(automatic,order,switchAt)) }
             if (order.size < 8) choices(options.filter { it != primary && it !in order }) { order = order + it }
         }
     }
@@ -501,11 +505,19 @@ internal fun Panel.agentPermissions(id: String, peer: IntegrationSession) {
     if (!api.has("agent-admin-v1") && !api.has("agent-host-settings-v1"))
         SettingRow("Permissions unavailable", "This server does not expose per-bot permissions.", Icons.Rounded.Lock)
     if (api.has("mcp-access-v1") && "mcp-servers-v1" !in peer.absent) load({
-        val snapshot = post("mcp-access-v1", "mcp-access").obj()
+        // github-agent-access-v1 adds the GitHub connector to the list, under the host's own id.
+        val snapshot = post(if (has(GITHUB_ACCESS)) GITHUB_ACCESS else "mcp-access-v1", "mcp-access").obj()
         snapshot.count("revision")
         snapshot to peer.mcpServers()
     }) { (snapshot, servers) ->
         val rules = snapshot["servers"] as? JsonObject
+        val github = (rules?.get(GITHUB_SERVER) as? JsonObject)?.takeIf { servers.none { it.id == GITHUB_SERVER } }
+        if (github != null) LookCard("GitHub") {
+            val bots = github["agents"] as? JsonArray
+            val granted = bots?.contains(JsonPrimitive(id)) ?: true
+            permission("GitHub repositories", Icons.Rounded.Code, granted, when { bots == null -> "All bots"; granted -> "Allowed"; else -> "Blocked" },
+                "Change this bot’s access to GitHub?", locked = bots == null) { grant(GITHUB_SERVER, snapshot.count("revision"), github, id, !granted) }
+        }
         if (servers.isEmpty()) SettingRow("No MCP servers", "Manage servers", Icons.Rounded.Dns,
             onClick = { navigate(bot.openbot.nativeapp.ui.Routes.MCP_SERVERS) })
         else LookCard("MCP access") {

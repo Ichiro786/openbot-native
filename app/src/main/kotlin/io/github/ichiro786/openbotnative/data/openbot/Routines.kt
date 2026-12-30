@@ -148,12 +148,16 @@ internal suspend fun Editors.saveRoutine(owner: RoutineOwner, before: RoutineRow
         policies(draft)
     }
     val saved = if (draft.webhook == null && (once || before?.once == true)) {
-        post("routines-once-v1", "routines-once/" + if (before == null) "create" else "update", buildJsonObject {
+        // Before routines-once-timezone-v1 the host keeps a one-time routine's time zone on update and drops a new one.
+        val zoned = before == null || has("routines-once-timezone-v1")
+        val body = buildJsonObject {
             basics()
             before?.let { put("id", it.id) }
             put("schedule", checkNotNull(draft.schedule))
             if (!owner.channel) draft.inThread?.let { put("runIn", if (it) "thread" else "chat") }
-        }, true).obj().record("routine")
+        }
+        post(if (before != null && zoned) "routines-once-timezone-v1" else "routines-once-v1", "routines-once/" + if (before == null) "create" else "update",
+            if (zoned) body else JsonObject(body - "timezone"), true).obj().record("routine")
     } else if (has("routine-recovery-v1")) {
         val answer = post("routine-recovery-v1", "admin/routine-recovery/routines/save", buildJsonObject {
             basics()

@@ -48,7 +48,7 @@ class FollowUpsTest {
         "cleared":{"count":2,"at":"2026-12-30T08:00:00.000Z"}}"""
 
     @Test fun followControlsSendTheShapesTheHostChecks() = runTest {
-        val peer = session(controls, controls, controls, controls)
+        val peer = session(controls, controls, controls, controls, controls)
         val read = peer.followControls()
         assertEquals("normal", read.attention)
         assertEquals(listOf(FollowSource("mb", "a")), read.mailboxes)
