@@ -455,6 +455,7 @@ private fun Conversation(
     var viewing by remember { mutableStateOf<String?>(null) }
     var openDoc by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     var tasksOpen by remember { mutableStateOf(false) }
+    var forward by remember(threadId) { mutableStateOf<String?>(null) }
     var threadOpen by remember(threadId) { mutableStateOf<AgentTask?>(null) }
     var channelThread by remember(threadId) { mutableStateOf<ChannelThread?>(null) }
     /** One of the sheets that only an OpenBot server fills. */
@@ -466,7 +467,7 @@ private fun Conversation(
         if (thread != threadId || bot == null) return@LaunchedEffect
         model.openTask.value = null
         try {
-            session.tasks(bot.id).find { targetId(ws.saved.place.id, it.thread) == target }?.let { threadOpen = it } ?: run { tasksOpen = true }
+            session.tasks(bot.id).find { it.id == target || targetId(ws.saved.place.id, it.thread) == target }?.let { threadOpen = it } ?: run { tasksOpen = true }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { tasksOpen = true }
     }
@@ -926,6 +927,19 @@ private fun Conversation(
             )
         }
 
+        forward?.let { text ->
+            GlassSheet({ forward = null }, tag = "message.forward") { sheet ->
+                Text("Send to a channel", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                state.rooms.filterNot { it.raw["archived"] == kotlinx.serialization.json.JsonPrimitive(true) }.forEach { target ->
+                    SettingRow(target.name, "Opens with the text ready to send", Icons.Rounded.Forum, onClick = {
+                        sheet.close {
+                            model.composer(ws.saved.place.id, null, target.id, target.threadId).insert(text)
+                            openThread(null, target.id, target.threadId)
+                        }
+                    })
+                }
+            }
+        }
         held?.let { (message, at) ->
             val split = remember(message.id, message.text, message.attachments) { messageMedia(message) }
             val full = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
@@ -980,6 +994,8 @@ private fun Conversation(
             val links = remember(full) { linksIn(full) }
             val code = remember(full) { codeIn(full) }
             val contextual = buildList {
+                val channels = if (ws.isOpenBot && bot != null && !local && split.text.isNotBlank()) state.rooms.filterNot { it.raw["archived"] == kotlinx.serialization.json.JsonPrimitive(true) } else emptyList()
+                if (channels.isNotEmpty()) add(MenuItem("Send to a channel", Icons.Rounded.Forum, "message.channel") { forward = split.text })
                 if (online && !local && bot != null && !message.isUser &&
                     peer?.absent?.contains("conversation-unread-from-v1") == false) {
                     add(MenuItem("Mark unread from here", Icons.Rounded.MarkChatUnread, "message.unread") {

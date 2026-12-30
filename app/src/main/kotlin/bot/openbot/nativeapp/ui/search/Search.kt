@@ -4,6 +4,7 @@ import io.github.ichiro786.openbotnative.data.openbot.searchMessages
 import io.github.ichiro786.openbotnative.data.openbot.integrationError
 import bot.openbot.nativeapp.ui.theme.tint
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,6 +63,26 @@ import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.whenText
 import bot.openbot.nativeapp.ui.theme.glass
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.rounded.ArrowOutward
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import bot.openbot.nativeapp.protocol.Attachment
+import bot.openbot.nativeapp.ui.Routes
+import bot.openbot.nativeapp.ui.chat.MediaViewer
+import bot.openbot.nativeapp.ui.common.SettingRow
+import io.github.ichiro786.openbotnative.data.openbot.FILE_SEARCH
+import io.github.ichiro786.openbotnative.data.openbot.FileHit
+import io.github.ichiro786.openbotnative.data.openbot.IntegrationSession
+import io.github.ichiro786.openbotnative.data.openbot.searchFiles
+import io.github.ichiro786.openbotnative.data.openbot.can
 
 /** Highlights all case-insensitive occurrences of [query] inside [text]. */
 fun highlightSearchMatch(text: String, query: String, highlightColor: Color): AnnotatedString {
@@ -82,7 +103,7 @@ fun highlightSearchMatch(text: String, query: String, highlightColor: Color): An
 private sealed interface Results {
     data object Idle : Results
     data object Searching : Results
-    data class Found(val query: String, val hits: List<SearchHit>) : Results
+    data class Found(val query: String, val hits: List<SearchHit>, val next: String? = null) : Results
     data class Failed(val reason: String) : Results
 }
 
@@ -93,6 +114,8 @@ fun SearchScreen(
     open: (SearchHit) -> Unit,
     openBot: (String) -> Unit = {},
     openRoom: (String) -> Unit = {},
+    openThread: (String, String) -> Unit = { _, _ -> },
+    openPage: (String) -> Unit = {},
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return Loading(Modifier.fillMaxSize())
@@ -107,7 +130,11 @@ fun SearchScreen(
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     val names = remember(ws, state.bots) { state.bots.associate { it.id to it.name } }
-    LaunchedEffect(ws, session, query, names) {
+    var agent by rememberSaveable { mutableStateOf<String?>(null) }
+    var files by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var more by remember { mutableStateOf(false) }
+    LaunchedEffect(ws, session, query, names, agent) {
         val q = query.trim()
         if (q.length < 2) { results = Results.Idle; return@LaunchedEffect }
         delay(280)
@@ -116,7 +143,7 @@ fun SearchScreen(
             if (ws.isOpenBot) {
                 val peer = session
                 if (peer == null) Results.Failed("Message search will resume when OpenBot reconnects.")
-                else Results.Found(q, peer.searchMessages(q, names))
+                else peer.searchMessages(q, names, agent).let { Results.Found(q, it.rows, it.next) }
             } else Results.Found(q, checkNotNull(ws.client).search(q))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -157,7 +184,18 @@ fun SearchScreen(
             }
         }
 
+        if (ws.isOpenBot) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (session?.can(FILE_SEARCH) == true) item { FilterChip(files, { files = !files }, { Text("Files") }) }
+            items(state.bots.filterNot { it.hidden }, key = { it.id }) { bot -> FilterChip(agent == bot.id, { agent = if (agent == bot.id) null else bot.id }, { Text(bot.name) }) }
+        }
+        val pages = if (ws.isOpenBot && needle.length >= 2) searchPages.filter { it.first.contains(needle, true) } else emptyList()
+        if (files && session != null) return@Column FileResults(checkNotNull(session), query.trim(), agent, names) { bot, message -> open(SearchHit(bot, null, "AGENT:$bot", message, "", "", 0, JsonObject(emptyMap()))) }
+
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (pages.isNotEmpty()) {
+                item(key = "hdr_pages") { SectionLabel("Go to") }
+                items(pages, key = { "page.${it.second}" }) { (title, route) -> SettingRow(title, icon = Icons.Rounded.ArrowOutward, onClick = { openPage(route) }) }
+            }
             if (needle.isEmpty() && recentBots.isNotEmpty()) {
                 item(key = "hdr_recent") { SectionLabel("Recent bots") }
                 items(recentBots, key = { "recent.${it.id}" }) { bot ->
@@ -218,7 +256,11 @@ fun SearchScreen(
                         items(r.hits, key = { "${it.threadId}/${it.messageId}" }) { hit ->
                             val bot = hit.botId?.let { id -> state.bots.firstOrNull { it.id == id } }
                             Row(
-                                Modifier.fillMaxWidth().clickable { open(hit) }.padding(horizontal = 20.dp, vertical = 12.dp).testTag("search.hit"),
+                                Modifier.fillMaxWidth().clickable {
+                                    val task = (hit.raw["taskId"] as? JsonPrimitive)?.contentOrNull
+                                    val owner = hit.botId
+                                    if (task != null && owner != null) openThread(owner, task) else open(hit)
+                                }.padding(horizontal = 20.dp, vertical = 12.dp).testTag("search.hit"),
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 if (bot != null) BotAvatar(bot.name, bot.body, bot.tint, 40.dp)
@@ -236,9 +278,51 @@ fun SearchScreen(
                                 }
                             }
                         }
+                        r.next?.let { next -> item(key = "more") {
+                            TextButton({
+                                scope.launch {
+                                    more = true
+                                    try { session?.searchMessages(r.query, names, agent, next)?.let { page -> if (results === r) results = Results.Found(r.query, (r.hits + page.rows).distinctBy { it.threadId to it.messageId }, page.next) } }
+                                    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { } finally { more = false }
+                                }
+                            }, Modifier.padding(horizontal = 12.dp), enabled = !more) { Text(if (more) "Loading…" else "Show more") }
+                        } }
                     }
                 }
             }
         }
+    }
+}
+
+
+private val searchPages = listOf("Settings" to Routes.SETTINGS, "Server settings" to Routes.editors("server"), "Members" to Routes.editors("members"), "Usage" to Routes.editors("usage"), "Calendar" to Routes.editors("calendar"), "Dashboard" to Routes.editors("dashboard"),
+    "Threads" to Routes.editors("threads"), "Deleted channels" to Routes.editors("deleted-chats"), "Library" to Routes.editors("library"), "Workflows" to Routes.editors("workflows"), "Vault" to Routes.VAULT, "Account" to Routes.ACCOUNT, "Account sessions" to Routes.PHONES,
+    "Marketplace" to Routes.TEMPLATES, "Notifications" to Routes.editors("notifications"), "Appearance" to Routes.APPEARANCE, "Tables" to Routes.editors("tables"), "Storage" to Routes.editors("storage"))
+
+@Composable
+private fun FileResults(session: IntegrationSession, query: String, agent: String?, names: Map<String, String>, open: (String, String) -> Unit) {
+    var page by remember(session, query) { mutableStateOf<io.github.ichiro786.openbotnative.data.openbot.Found<FileHit>?>(null) }
+    var problem by remember(session, query) { mutableStateOf<String?>(null) }
+    var viewing by remember { mutableStateOf<Attachment?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    suspend fun load(cursor: String?) {
+        try {
+            val next = session.searchFiles(query, cursor)
+            page = io.github.ichiro786.openbotnative.data.openbot.Found(page?.rows.orEmpty() + next.rows, next.next)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { problem = integrationError(e) }
+    }
+    LaunchedEffect(session, query) { delay(280); load(null) }
+    viewing?.let { MediaViewer(listOf(it), it) { viewing = null } }
+    val rows = page?.rows?.filter { agent == null || it.agent == agent }
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        problem?.let { item { Empty("Couldn't search files", it, Modifier.fillMaxWidth()) } }
+        if (rows == null && problem == null) item { Loading(Modifier.fillMaxWidth().padding(24.dp)) }
+        if (rows?.isEmpty() == true && page?.next == null) item { Empty("No files", if (query.isEmpty()) "Files from your chats show up here." else "No file has “$query” in its name.", Modifier.fillMaxWidth()) }
+        items(rows.orEmpty(), key = { it.message + it.file.path }) { hit ->
+            SettingRow(hit.file.name.orEmpty().ifEmpty { "File" }, "${names[hit.agent] ?: "Agent"} · ${whenText(hit.at)}", if (hit.file.mime.startsWith("image/")) Icons.Rounded.Image else Icons.Rounded.Description, onClick = { viewing = hit.file },
+                trailing = { TextButton({ open(hit.agent, hit.message) }) { Text("In chat") } })
+        }
+        page?.next?.let { next -> item { TextButton({ scope.launch { busy = true; load(next); busy = false } }, enabled = !busy) { Text(if (busy) "Loading…" else "Show more") } } }
     }
 }

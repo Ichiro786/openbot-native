@@ -175,6 +175,7 @@ internal fun ThreadPage(workspace: Workspace, settings: Settings, drafts: Corout
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var held by remember { mutableStateOf<Message?>(null) }
+    var deleting by remember { mutableStateOf<Message?>(null) }
     BackHandler { if (dialog != null) dialog = null else close() }
     LaunchedEffect(session, start.id, events, reload) {
         if (session == null) return@LaunchedEffect
@@ -272,6 +273,7 @@ internal fun ThreadPage(workspace: Workspace, settings: Settings, drafts: Corout
                 val text = splitAttachments(message.text).text
                 SettingRow("Copy", icon = Icons.Rounded.ContentCopy, onClick = { sheet.close { clipboard.setText(AnnotatedString(text)); scope.launch { snackbar.showSnackbar("Copied") } } })
                 if (session?.can("agent-thread-replies-v1") == true && !task.closed) SettingRow("Reply", icon = Icons.Rounded.Reply, onClick = { sheet.close { composer.replyTo = message } })
+                if (session?.can("message-delete-v1") == true) SettingRow("Delete", "From the server, for everyone", Icons.Rounded.Delete, onClick = { sheet.close { deleting = message } })
                 if (session?.can("agent-thread-branches-v1") == true) SettingRow("New thread from here", "It knows everything up to this message", Icons.Rounded.CallSplit, onClick = {
                     sheet.close { work.run {
                         val id = session.branchFrom(bot.id, start.id, message.id)
@@ -279,6 +281,17 @@ internal fun ThreadPage(workspace: Workspace, settings: Settings, drafts: Corout
                     } }
                 })
             }
+        }
+        deleting?.let { message ->
+            GlassDialog("Delete this message?", "It is deleted from the server and can’t be brought back.", { deleting = null }, DialogAction("Delete", destructive = true) {
+                deleting = null
+                work.run {
+                    checkNotNull(session).deleteMessage(bot.id, null, message.id, task.id)
+                    earlier = earlier.filterNot { it.id == message.id }
+                    recent = recent?.filterNot { it.id == message.id }
+                    reload++
+                }
+            }, DialogAction("Cancel") { deleting = null })
         }
         when (dialog) {
             "rename" -> TextDialog("Rename thread", task.title, "Title", 120, { dialog = null }) { title -> work.run { checkNotNull(session).renameThread(bot.id, task.id, title); task = task.copy(title = title) } }

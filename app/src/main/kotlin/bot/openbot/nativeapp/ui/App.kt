@@ -673,6 +673,11 @@ private fun Graph(root: NavHostController, model: AppModel, appearance: Appearan
                 },
                 openBot = { nav.navigate(Routes.chat(it)) },
                 openRoom = { nav.navigate(Routes.room(it)) },
+                openThread = { agent, task ->
+                    model.workspace.value?.state?.value?.bots?.find { it.id == agent }?.let { model.openTask.value = it.threadId to task }
+                    nav.navigate(Routes.chat(agent))
+                },
+                openPage = { nav.navigate(it) },
             )
         }
         screen(Routes.CHAT, arguments = listOf(navArgument("thread") { type = NavType.StringType; nullable = true; defaultValue = null }, navArgument("message") { type = NavType.StringType; nullable = true; defaultValue = null })) { nav, entry ->

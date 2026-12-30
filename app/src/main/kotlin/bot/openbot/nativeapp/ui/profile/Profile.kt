@@ -11,6 +11,7 @@ import io.github.ichiro786.openbotnative.data.openbot.AGENT_COLORS
 import io.github.ichiro786.openbotnative.data.openbot.Identity
 import io.github.ichiro786.openbotnative.data.openbot.integrationError
 import io.github.ichiro786.openbotnative.data.openbot.operationId
+import io.github.ichiro786.openbotnative.data.openbot.can
 import io.github.ichiro786.openbotnative.data.openbot.string
 import io.github.ichiro786.openbotnative.data.openbot.text
 import androidx.compose.material.icons.rounded.Language
@@ -254,12 +255,7 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
         ) { openAgent("apps") }
         AgentRow("Voice", bot.voiceId ?: "Default voice & voice notes", Icons.Rounded.RecordVoiceOver, "agent.row.voice") { openAgent("voice") }
         AgentRow("Tools & permissions", bot.cwdPath.ifBlank { "Working folder, tool scope, permissions" }, Icons.Rounded.Build, "agent.row.advanced") { openAgent("advanced") }
-        AgentRow("Files", "In chats and in its workspace", Icons.Rounded.Folder, "agent.row.files") { open("agent-files") }
-    if (peer?.can("agent-folders-v1") == true) AgentRow("Folders", "What it may use on the server’s computer", Icons.Rounded.FolderShared, "agent.row.folders") { open("agent-folders") }
-    AgentRow("Tables", "Records that it keeps", Icons.Rounded.TableChart, "agent.row.tables") { open("tables") }
-    AgentRow("Usage", "Tokens, models and cost", Icons.Rounded.BarChart, "agent.row.usage") { open("usage") }
-    AgentRow("Advanced", "Long work, limits and its own program", Icons.Rounded.Tune, "agent.row.more") { open("agent-advanced") }
-    AgentRow("Routines", "Scheduled and repeating work", Icons.Rounded.Schedule, "agent.row.routines", openRoutines)
+        AgentRow("Routines", "Scheduled and repeating work", Icons.Rounded.Schedule, "agent.row.routines", openRoutines)
 
         SectionLabel("Colour")
         ColorChoices(bot.color, bot.id) { patch { put("color", it) } }
@@ -518,6 +514,11 @@ private fun OpenBotProfile(
     AgentRow("Connected apps", "Server connections and chat accounts", Icons.Rounded.Apps, "agent.row.apps") { open("apps") }
     AgentRow("Voice", "Live voice preference", Icons.Rounded.RecordVoiceOver, "agent.row.voice") { open("agent-voice") }
     AgentRow("Tools & permissions", "Workspace access and computer use", Icons.Rounded.Build, "agent.row.advanced") { open("agent-permissions") }
+    AgentRow("Files", "In chats and in its workspace", Icons.Rounded.Folder, "agent.row.files") { open("agent-files") }
+    if (peer?.can("agent-folders-v1") == true) AgentRow("Folders", "What it may use on the server’s computer", Icons.Rounded.FolderShared, "agent.row.folders") { open("agent-folders") }
+    AgentRow("Tables", "Records that it keeps", Icons.Rounded.TableChart, "agent.row.tables") { open("tables") }
+    AgentRow("Usage", "Tokens, models and cost", Icons.Rounded.BarChart, "agent.row.usage") { open("usage") }
+    AgentRow("Advanced", "Long work, limits and its own program", Icons.Rounded.Tune, "agent.row.more") { open("agent-advanced") }
     AgentRow("Routines", "Scheduled and repeating work", Icons.Rounded.Schedule, "agent.row.routines", routines)
     AgentRow("Browser", "View this bot’s server tabs", Icons.Rounded.Language, "agent.row.browser") { browser(bot.threadId) }
 

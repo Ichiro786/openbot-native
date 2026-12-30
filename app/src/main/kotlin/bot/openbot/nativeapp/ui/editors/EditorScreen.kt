@@ -143,6 +143,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "github-repositories" -> "GitHub repositories"
             "transfer-server" -> "Copy or import"
             "import-hermes" -> "Import from Hermes"
+            in memberPages -> memberPages.getValue(page)
             in accountPages -> accountPages.getValue(page)
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
         }
@@ -157,12 +158,20 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             Empty("Reconnecting…","This page will open when the server connects.",action = {
                 FilledTonalButton(onClick = { original.retry() }) { Text("Reconnect now") }
             })
+        } else if (page in memberPages && peer != null) {
+            MemberPage(original, peer, page, updates ?: 0L, navigate)
         } else if (page == "agent-skills" && peer != null) {
+            val model = bot.openbot.nativeapp.ui.LocalModel.current
             val state by original.state.collectAsStateWithLifecycle()
             val name = state.bots.find { it.id == id }?.name ?: "this bot"
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 SkillManager(peer, listOf(MarketAgent(id, name, null, null)), updates ?: 0L,
-                    openBot = { back() }, browse = { navigate("${Routes.TEMPLATES}?skills=true") })
+                    openBot = { back() }, create = {
+                        state.bots.find { it.id == id }?.let { bot ->
+                            model.composer(original.saved.place.id, bot.id, null, bot.threadId).insert("Help me make a new skill. Ask me what it should do before you make it.")
+                            navigate(Routes.chat(bot.id))
+                        }
+                    }, browse = { navigate("${Routes.TEMPLATES}?skills=true") })
             }
         } else key(original, page, id, child, revision) {
             val scope = key(peer) { rememberCoroutineScope() }

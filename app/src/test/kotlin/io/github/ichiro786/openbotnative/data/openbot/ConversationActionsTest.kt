@@ -17,8 +17,9 @@ class ConversationActionsTest {
 
     @Test fun searchEncodesQueryAndMapsAgentResults() = runTest {
         val hits = session("""{"results":[{"agentId":"a","message":{"id":"m","text":"Reply"}}]}""")
-            .searchMessages("one & two", mapOf("a" to "Bot"))
-        assertEquals("/v1/messages/search?q=one+%26+two&limit=50", calls.single().text("path"))
+            .searchMessages("one & two", mapOf("a" to "Bot")).rows
+        assertEquals("/v1/messages/search-threads", calls.single().text("path"))
+        assertEquals("one & two", calls.single().record("body").text("query"))
         assertEquals("AGENT:a", hits.single().threadId)
         assertEquals("Bot", hits.single().title)
     }
@@ -35,12 +36,15 @@ class ConversationActionsTest {
 
     @Test fun pinsAreScopedAndDeleteTargetsOneMessage() = runTest {
         val pins = """{"agentId":"a","pins":[{"messageId":"m","taskId":null,"text":"Pinned"}]}"""
-        val peer = session(pins, pins, "{}", "{}")
+        val peer = session(pins, pins, "{}", "{}", "{}")
         assertEquals("m", peer.messagePins("a").single().id)
         peer.setMessagePin("a", "m", true)
         assertEquals(JsonNull, calls.last().record("body")["taskId"])
         peer.deleteMessage("a", null, "m")
         assertEquals("/v1/messages/delete", calls.last().text("path"))
+        peer.deleteMessage("a", null, "m", "t")
+        assertEquals("/v1/messages/delete-task", calls.last().text("path"))
+        assertEquals("t", calls.last().record("body").text("taskId"))
         peer.deleteMessage(null, "c", "m")
         assertEquals("/v1/channels/messages/delete", calls.last().text("path"))
         assertTrue(runCatching { session(pins).messagePins("b") }.isFailure)
