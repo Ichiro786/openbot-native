@@ -246,7 +246,7 @@ fun AppRoot(model: AppModel) {
         val appContext = androidx.compose.ui.platform.LocalContext.current
         val budget = remember { bot.openbot.nativeapp.ui.theme.GlassBudget.of(appContext) }
         val nav = rememberNavController()
-        CompositionLocalProvider(LocalSnackbar provides snackbar, LocalModel provides model, LocalMenus provides menus, LocalBackdrop provides backdrop, bot.openbot.nativeapp.ui.theme.LocalGlassBudget provides budget) {
+        CompositionLocalProvider(bot.openbot.nativeapp.ui.chat.LocalDashboardPage provides { page -> nav.navigate(Routes.editors("dashboard", page)) }, LocalSnackbar provides snackbar, LocalModel provides model, LocalMenus provides menus, LocalBackdrop provides backdrop, bot.openbot.nativeapp.ui.theme.LocalGlassBudget provides budget) {
             // Test tags double as resource ids, so UiAutomator (the Macrobenchmark) can find rows and the transcript.
             Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag("app"), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
             Box(Modifier.fillMaxSize()) {

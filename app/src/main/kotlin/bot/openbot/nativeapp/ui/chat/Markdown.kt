@@ -293,3 +293,22 @@ object Highlight {
         return out
     }
 }
+
+/** A table as it was written, ready for another Markdown reader. */
+internal fun tableMarkdown(table: Block.Table): String {
+    val wide = maxOf(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0)
+    fun line(cells: List<String>) = (0 until wide).joinToString(" | ", "| ", " |") { cells.getOrElse(it) { "" }.replace("\n", " ").replace(Regex("(?<!\\\\)\\|"), "\\\\|") }
+    return (listOf(line(table.header), line(List(wide) { "---" })) + table.rows.map(::line)).joinToString("\n")
+}
+
+/** A table for a spreadsheet: each cell's words without their Markdown marks. */
+internal fun tableCsv(table: Block.Table): String = (listOf(table.header) + table.rows).joinToString("\n") { row ->
+    row.joinToString(",") { cell -> plainCell(cell).let { if (it.any { c -> c in ",\"\r\n" }) "\"${it.replace("\"", "\"\"")}\"" else it } }
+}
+
+private fun plainCell(cell: String) = cell
+    .replace(Regex("""!?\[([^\]]*)]\([^)]*\)"""), "$1")
+    .replace(Regex("""(\*\*|__|~~|`)(.+?)\1"""), "$2")
+    .replace(Regex("""(?<![\w*])\*(\S(?:.*?\S)?)\*(?![\w*])"""), "$1")
+    .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), " ")
+    .replace(Regex("""\\([\\|*_`~\[\]])"""), "$1").trim()

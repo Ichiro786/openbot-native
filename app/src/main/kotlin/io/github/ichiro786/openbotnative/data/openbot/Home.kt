@@ -106,14 +106,27 @@ internal fun LogState.messages(chat: ChatKey, active: String?, pending: List<Jso
     val cards = mutableMapOf<String, Int>()
     val retired = mutableSetOf<Int>()
     val seenPrompts = HashSet<JsonPrimitive>()
+    val newest = HashMap<String, String>()
+    val learned = mutableListOf<Pair<Long, String>>()
+    if (chat.kind == TargetKind.AGENT) ordered.forEachIndexed { at, row ->
+        val value = row.value as? JsonObject ?: return@forEachIndexed
+        eventKey(value)?.let { newest[it] = row.key }
+        value.text("itemType")?.takeIf { it.startsWith("skill-event:") }?.let { learned += at.toLong() to it }
+    }
     return buildList {
-        for (row in ordered) {
+        for ((position, row) in ordered.withIndex()) {
             val outer = row.value as? JsonObject ?: continue
             if (outer.text("id") != row.key) continue
             if (chat.kind == TargetKind.AGENT) {
                 val turn = outer.text("turnId")
                 if (traces[turn ?: row.key] == row.key) addAll(outer.toolSteps(row.key, turn != null && turn == active))
-                val connection = outer.connectionCard() ?: outer.memoryReceipt() ?: outer.workCard()
+                if (eventKey(outer)?.let { newest[it] != row.key } == true) continue
+                val connection = outer.connectionCard() ?: outer.memoryReceipt() ?: outer.workCard() ?: outer.eventCard()?.let { card ->
+                    if (card.text("kind") != "skill-suggestion") return@let card
+                    val skill = outer.text("itemType")!!.substringAfter("update:", "")
+                    val kept = learned.any { (at, item) -> at > position && if (skill.isEmpty()) item.startsWith("skill-event:created:") else ":$skill:" in item }
+                    JsonObject(card + ("saved" to JsonPrimitive(kept)))
+                }
                 if (connection != null) {
                     add(promptRow(row.key, turn, outer.text("createdAt").millis(), connection))
                     continue
@@ -182,7 +195,7 @@ private fun LogRow.message(chat: ChatKey): JsonObject? {
     val author = outer["author"] as? JsonObject
     val message = if (channel) outer["message"] as? JsonObject ?: return null else outer
     if (!message.visibleChatMessage()) return null
-    val text = message.text("text") ?: return null
+    val text = message.text("text")?.let(::readTags) ?: return null
     return buildJsonObject {
         put("id", row.key)
         if (channel) outer["sequence"]?.let { put("sequence", it) }

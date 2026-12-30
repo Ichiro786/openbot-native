@@ -1146,7 +1146,7 @@ class Workspace(
     }
 
     private fun local(item: Outgoing) = Message(
-        id = "$LOCAL${item.sendId}", role = "user", kind = "text", at = item.at, text = item.text,
+        id = "$LOCAL${item.sendId}", role = "user", kind = "text", at = item.at, text = if (isOpenBot) io.github.ichiro786.openbotnative.data.openbot.readTags(item.text) else item.text,
         parentId = null, sendId = item.sendId, from = null, tool = null, card = null, attachments = item.attachments,
         raw = buildJsonObject {
             put("pending", true)

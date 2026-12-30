@@ -95,6 +95,7 @@ import bot.openbot.nativeapp.ui.settings.SpeechSettings
 import bot.openbot.nativeapp.ui.theme.BotColors
 import bot.openbot.nativeapp.ui.theme.LocalOpenBot
 import bot.openbot.nativeapp.ui.theme.glass
+import io.github.ichiro786.openbotnative.data.openbot.can
 import io.github.ichiro786.openbotnative.data.openbot.LIVE_VOICE
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

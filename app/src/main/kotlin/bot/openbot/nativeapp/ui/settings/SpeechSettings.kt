@@ -40,6 +40,7 @@ import bot.openbot.nativeapp.ui.common.SettingRow
 import bot.openbot.nativeapp.ui.editors.AskDialog
 import bot.openbot.nativeapp.ui.editors.Hint
 import bot.openbot.nativeapp.ui.editors.PickRow
+import io.github.ichiro786.openbotnative.data.openbot.can
 import io.github.ichiro786.openbotnative.data.openbot.HOST_HEARING
 import io.github.ichiro786.openbotnative.data.openbot.LIVE_VOICE
 import io.github.ichiro786.openbotnative.data.openbot.liveVoices

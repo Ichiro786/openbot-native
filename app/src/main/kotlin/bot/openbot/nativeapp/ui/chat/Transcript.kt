@@ -490,13 +490,29 @@ internal fun CodeBlock(language: String, code: String, copyText: String = code) 
 
 @Composable
 internal fun TableBlock(table: Block.Table, color: Color) {
-    Column(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(14.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))) {
-        (listOf(table.header) + table.rows).forEachIndexed { index, row ->
-            Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)) {
-                row.forEach { cell ->
-                    Text(inline(cell, color), style = if (index == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium, color = color,
-                        modifier = Modifier.width(140.dp).padding(horizontal = 10.dp, vertical = 8.dp))
+    var menu by remember { mutableStateOf(false) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val snackbar = bot.openbot.nativeapp.ui.LocalSnackbar.current
+    fun copy(kind: String, text: String) { scope.launch { clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Table", text))); snackbar.showSnackbar("Copied as $kind") } }
+    Column(horizontalAlignment = Alignment.End) {
+        Column(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(14.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))) {
+            (listOf(table.header) + table.rows).forEachIndexed { index, row ->
+                Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)) {
+                    row.forEach { cell ->
+                        Text(inline(cell, color), style = if (index == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium, color = color,
+                            modifier = Modifier.width(140.dp).padding(horizontal = 10.dp, vertical = 8.dp))
+                    }
                 }
+            }
+        }
+        Box {
+            androidx.compose.material3.TextButton({ menu = true }, Modifier.testTag("table.copy")) { Text("Copy table", style = MaterialTheme.typography.labelMedium) }
+            bot.openbot.nativeapp.ui.common.GlassDropdown(menu, { menu = false }, "table.menu") {
+                listOf(
+                    bot.openbot.nativeapp.ui.common.MenuAction("As Markdown", null, "table.markdown") { copy("Markdown", tableMarkdown(table)) },
+                    bot.openbot.nativeapp.ui.common.MenuAction("As CSV", null, "table.csv") { copy("CSV", tableCsv(table)) },
+                )
             }
         }
     }
@@ -574,6 +590,7 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
             MemoryReceipt(card)
             return
         }
+        if (card.str("kind") in setOf("notice", "usage", "dashboard-page", "skill-suggestion")) return EventCard(card, message.id, workspace, botId, threadId)
         if (card.str("kind") == "plan") return PlanCard(card)
         if (card.str("kind") == "subagents") return SubagentsCard(card)
         if (card.str("kind") == "a2ui") {

@@ -14,9 +14,15 @@ import bot.openbot.nativeapp.data.SpeechFailure
 import bot.openbot.nativeapp.data.SpeechRecorder
 import bot.openbot.nativeapp.ui.settings.speechProblem
 import bot.openbot.nativeapp.ui.settings.wrapPcmAsWav
+import io.github.ichiro786.openbotnative.data.openbot.can
 import io.github.ichiro786.openbotnative.data.openbot.HOST_HEARING
 import io.github.ichiro786.openbotnative.data.openbot.integrationError
+import io.github.ichiro786.openbotnative.data.openbot.ChatTag
+import io.github.ichiro786.openbotnative.data.openbot.TagChoice
+import io.github.ichiro786.openbotnative.data.openbot.tagChoices
+import io.github.ichiro786.openbotnative.data.openbot.tagName
 import io.github.ichiro786.openbotnative.data.openbot.transcribe
+import io.github.ichiro786.openbotnative.data.openbot.writeTag
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -109,7 +115,9 @@ import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Mic
@@ -356,6 +364,8 @@ fun ComposerBar(
     onCall: (() -> Unit)? = null,
     onSendAs: ((String) -> Unit)? = null,
     previewWorkspace: Workspace? = null,
+    /** More ways to attach, under Photos, Camera and Files. */
+    more: List<MenuAction> = emptyList(),
 ) {
     val haptic = rememberHaptic()
     val scheme = MaterialTheme.colorScheme
@@ -468,7 +478,7 @@ fun ComposerBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PlusButton(state = state, enabled = enabled && state.editing == null, compact = true, haptic = haptic, onPhotos, onCamera, onFiles)
+                    PlusButton(state = state, enabled = enabled && state.editing == null, compact = true, haptic = haptic, onPhotos, onCamera, onFiles, more)
                     ModelChip(
                         selection = model,
                         instances = instances,
@@ -485,7 +495,7 @@ fun ComposerBar(
             }
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
-                PlusButton(state = state, enabled = enabled && state.editing == null, compact = false, haptic = haptic, onPhotos, onCamera, onFiles)
+                PlusButton(state = state, enabled = enabled && state.editing == null, compact = false, haptic = haptic, onPhotos, onCamera, onFiles, more)
                 Spacer(Modifier.width(8.dp))
                 Row(
                     Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp), style = LocalOpenBot.current.chat).padding(start = 20.dp, end = 4.dp),
@@ -524,7 +534,7 @@ private fun Modifier.composerFocus(): Modifier {
 
 @Composable
 private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean, haptic: (Int) -> Unit,
-    onPhotos: () -> Unit, onCamera: () -> Unit, onFiles: () -> Unit) {
+    onPhotos: () -> Unit, onCamera: () -> Unit, onFiles: () -> Unit, more: List<MenuAction>) {
     val scheme = MaterialTheme.colorScheme
     val menus = bot.openbot.nativeapp.ui.common.LocalMenus.current
     val active = menus.open?.takeIf { it.tag == ComposerTags.PICKER && menus.closingId != it.id }
@@ -555,7 +565,7 @@ private fun PlusButton(state: ComposerState, enabled: Boolean, compact: Boolean,
                 MenuAction("Photos", Icons.Rounded.PhotoLibrary, "composer.photos", onClick = onPhotos),
                 MenuAction("Camera", Icons.Rounded.PhotoCamera, "composer.camera", onClick = onCamera),
                 MenuAction("Files", Icons.Rounded.Description, "composer.files", onClick = onFiles),
-            )
+            ) + more
         }
         Icon(
             painter = rememberVectorPainter(Icons.Rounded.Add),
@@ -838,20 +848,7 @@ private fun prepareImageBytesForUpload(bytes: ByteArray, mime: String, name: Str
     val needsTranscode = mime !in UploadMedia.DIRECT_IMAGE_MIMES || bytes.size.toLong() > UploadMedia.IMAGE_ATTACHMENT_MAX_BYTES
     if (!needsTranscode) return Triple(bytes, mime, name)
 
-    val bitmap = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-            decodePhoto(source)
-        } else {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            var sample = 1
-            while (maxDim / sample > MAX_IMAGE_DIMENSION) sample *= 2
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-                ?.let { upright(it, bytes) }
-        }
-    }.getOrNull() ?: return Triple(bytes, mime, name)
+    val bitmap = photoFrom(bytes) ?: return Triple(bytes, mime, name)
 
     var current: Bitmap = bitmap
     try {
@@ -876,6 +873,22 @@ private fun prepareImageBytesForUpload(bytes: ByteArray, mime: String, name: Str
     }
     return Triple(bytes, mime, name)
 }
+
+/** A picture the right way up, no larger than an upload may be. Null when the bytes are no picture. */
+internal fun photoFrom(bytes: ByteArray): Bitmap? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+        decodePhoto(source)
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        var sample = 1
+        while (maxDim / sample > MAX_IMAGE_DIMENSION) sample *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?.let { upright(it, bytes) }
+    }
+}.getOrNull()
 
 /**
  * BitmapFactory (used below API 28) ignores EXIF orientation, and the JPEG we re-encode carries none, so a portrait
@@ -1088,10 +1101,26 @@ fun Composer(
         refocus()
     }
     var shot by androidx.compose.runtime.saveable.rememberSaveable(key) { mutableStateOf<Uri?>(null) }
+    var scanning by androidx.compose.runtime.saveable.rememberSaveable(key) { mutableStateOf(false) }
+    var scanned by remember(state) { mutableStateOf<Uri?>(null) }
+    fun attachFile(file: File) = draftScope.attach(context.applicationContext, workspace, state, FileProvider.getUriForFile(context, "${context.packageName}.files", file), snackbar)
+    /** Keeps a copy: a keyboard or the clipboard lends its picture only for a moment. */
+    fun attachPicture(uri: Uri, type: String?, release: () -> Unit = {}) {
+        draftScope.launch {
+            try {
+                attachFile(withContext(Dispatchers.IO) {
+                    val kind = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "png"
+                    val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "picture-${System.currentTimeMillis()}.$kind")
+                    checkNotNull(context.contentResolver.openInputStream(uri)).use { from -> file.outputStream().use { from.copyTo(it) } }
+                    file
+                })
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { snackbar.showSnackbar("Couldn't paste that picture") } finally { release() }
+        }
+    }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = shot
-        if (ok && uri != null) draftScope.attach(context.applicationContext, workspace, state, uri, snackbar)
-        refocus()
+        if (scanning) { scanning = false; if (ok) scanned = uri else if (scanned == null) refocus() }
+        else { if (ok && uri != null) draftScope.attach(context.applicationContext, workspace, state, uri, snackbar); refocus() }
     }
     fun takePhoto() {
         runCatching {
@@ -1105,7 +1134,7 @@ fun Composer(
         }
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) takePhoto() else scope.launch { snackbar.showSnackbar("Camera permission is needed to take photos") }
+        if (granted) takePhoto() else { scanning = false; scope.launch { snackbar.showSnackbar("Camera permission is needed to take photos") } }
     }
     val prefs by settings.phase3.collectAsStateWithLifecycle(Phase3Prefs())
     var partial by remember(state) { mutableStateOf<String?>(null) }
@@ -1196,7 +1225,7 @@ fun Composer(
             }) { it.edit(botId, threadId, editing.id, full) }
         } else {
             val draft = if (workspace.isOpenBot) state.text.text.trim() else state.outgoing()
-            val outgoing = if (roomId != null) everyoneCommand(draft) else draft
+            val outgoing = if (roomId != null) everyoneCommand(draft) else if (workspace.isOpenBot) withTags(draft, state.activeRefs(draft)) else draft
             val attachments = if (workspace.isOpenBot) state.uploads.mapNotNull { upload ->
                 upload.path?.let { bot.openbot.nativeapp.protocol.Attachment("openbot", it, upload.mime, upload.name, upload.size) }
             } else emptyList()
@@ -1225,7 +1254,20 @@ fun Composer(
     val knownTagNames = remember(members, state.refs.toList(), madeInChat) {
         (members.map { it.name } + state.refs.map { it.label } + madeInChat.map { it.value.label }).distinct()
     }
-    val refSearch = if (referencesOffered && state.editing == null && query != null && !MessageRefs.queryAfterTag(query, knownTagNames)) query else null
+    val refSearch = if (referencesOffered && !workspace.isOpenBot && state.editing == null && query != null && !MessageRefs.queryAfterTag(query, knownTagNames)) query else null
+    val tagSearch = query?.takeIf { workspace.isOpenBot && botId != null && roomId == null && state.editing == null && !MessageRefs.queryAfterTag(it, knownTagNames) }
+    val tagSession by workspace.integrations.collectAsStateWithLifecycle()
+    var tagFinds by remember(threadId, tagSession) { mutableStateOf<List<TagChoice>>(emptyList()) }
+    LaunchedEffect(threadId, tagSession, tagSearch != null) {
+        val session = tagSession
+        if (tagSearch != null && session != null && botId != null) tagFinds = session.tagChoices(botId, threadId)
+    }
+    val tagChoices = remember(tagSearch, tagFinds, bots) {
+        if (tagSearch == null) emptyList() else {
+            val agents = workspace.state.value.bots.filter { it.id != botId && !it.hidden }.map { TagChoice(ChatTag("agent", tagName(it.name), it.id), "Agent") }
+            matchTags(agents + tagFinds, tagSearch)
+        }
+    }
     var remoteFiles by remember(threadId) { mutableStateOf<List<ReferenceFile>>(emptyList()) }
     LaunchedEffect(threadId, refSearch, referencesFiles, online) {
         if (refSearch == null || !referencesFiles || !online) {
@@ -1253,6 +1295,9 @@ fun Composer(
     Column(modifier) {
         partial?.let { Text(it, Modifier.padding(horizontal = 20.dp), maxLines = 2, style = MaterialTheme.typography.bodyMedium) }
         if (botId != null && roomId == null) QueuedStrip(workspace, botId, threadId, working)
+        AnimatedVisibility(tagChoices.isNotEmpty(), enter = fadeIn(motion.effects()) + expandVertically(motion.size), exit = fadeOut(motion.effectsFast()) + shrinkVertically(motion.sizeFast)) {
+            TagPanel(tagChoices) { state.insertRef(MessageRef(kind = it.tag.kind, id = it.tag.id, label = it.tag.name)) }
+        }
         AnimatedVisibility(refChoices.isNotEmpty(), enter = fadeIn(motion.effects()) + expandVertically(motion.size), exit = fadeOut(motion.effectsFast()) + shrinkVertically(motion.sizeFast)) {
             RefPickerPanel(
                 choices = refChoices,
@@ -1268,7 +1313,7 @@ fun Composer(
         AnimatedVisibility(activeRefs.isNotEmpty(), enter = fadeIn(motion.effects()) + expandVertically(motion.size), exit = fadeOut(motion.effectsFast()) + shrinkVertically(motion.sizeFast)) {
             ActiveRefsRow(refs = activeRefs, onRemove = { state.removeRef(it) })
         }
-        ComposerBar(
+        PicturesFromKeyboard(::attachPicture) { ComposerBar(
             state = state,
             working = working,
             enabled = online,
@@ -1295,6 +1340,7 @@ fun Composer(
                 }
             },
             onCamera = {
+                scanning = false
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
                 else cameraPermission.launch(Manifest.permission.CAMERA)
             },
@@ -1313,8 +1359,53 @@ fun Composer(
                 }
             }) else null,
             onCall = onCall,
-        )
+            more = buildList {
+                add(MenuAction("Scan a document", Icons.Rounded.DocumentScanner, "composer.scan") {
+                    scanning = true
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
+                    else cameraPermission.launch(Manifest.permission.CAMERA)
+                })
+                copiedPicture(context)?.let { (uri, type) -> add(MenuAction("Paste picture", Icons.Rounded.ContentPaste, "composer.pastePicture") { attachPicture(uri, type) }) }
+            },
+        ) }
+        scanned?.let { photo ->
+            ScanDialog(photo, { scanned = null; refocus() }, { scanning = true; takePhoto() }) { file -> scanned = null; attachFile(file); refocus() }
+        }
     }
+}
+
+/** The picture on the clipboard. Only its type is looked at here, so the phone shows no "pasted" note. */
+private fun copiedPicture(context: Context): Pair<Uri, String>? = runCatching {
+    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+    val type = clipboard.primaryClipDescription?.let { about -> (0 until about.mimeTypeCount).map(about::getMimeType).firstOrNull { it.startsWith("image/") } } ?: return null
+    clipboard.primaryClip?.getItemAt(0)?.uri?.let { it to type }
+}.getOrNull()
+
+/** Lets the keyboard put pictures, stickers and GIFs into the fields of [content]. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun PicturesFromKeyboard(take: (uri: Uri, type: String?, release: () -> Unit) -> Unit, content: @Composable () -> Unit) {
+    val taker by rememberUpdatedState(take)
+    // One interceptor for as long as the field lives: a new one would restart the keyboard.
+    val interceptor = remember { androidx.compose.ui.platform.PlatformTextInputInterceptor { request, next ->
+        next.startInputMethod(object : androidx.compose.ui.platform.PlatformTextInputMethodRequest {
+            override fun createInputConnection(outAttributes: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection {
+                val base = request.createInputConnection(outAttributes)
+                androidx.core.view.inputmethod.EditorInfoCompat.setContentMimeTypes(outAttributes, arrayOf("image/*"))
+                @Suppress("DEPRECATION")
+                return androidx.core.view.inputmethod.InputConnectionCompat.createWrapper(base, outAttributes) { info, flags, _ ->
+                    val asks = flags and androidx.core.view.inputmethod.InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION != 0
+                    if (asks && runCatching { info.requestPermission() }.isFailure) false
+                    else {
+                        val about = info.description
+                        taker(info.contentUri, (0 until about.mimeTypeCount).map(about::getMimeType).firstOrNull { it.startsWith("image/") }) { runCatching { info.releasePermission() } }
+                        true
+                    }
+                }
+            }
+        })
+    } }
+    androidx.compose.ui.platform.InterceptPlatformTextInput(interceptor, content)
 }
 
 @Composable
@@ -1350,6 +1441,44 @@ private fun ActiveRefsRow(refs: List<MessageRef>, onRemove: (MessageRef) -> Unit
                 )
                 Spacer(Modifier.width(4.dp))
                 Icon(Icons.Rounded.Close, "Remove", Modifier.size(14.dp), tint = scheme.onSecondaryContainer.copy(alpha = 0.75f))
+            }
+        }
+    }
+}
+
+/** The draft with each tag it still holds written the way the server reads it, longest name first. */
+internal fun withTags(text: String, refs: List<MessageRef>): String {
+    val tags = refs.filter { it.kind in tagKinds && it.id != null && it.label.isNotBlank() }.sortedByDescending { it.label.length }
+    if (tags.isEmpty()) return text
+    val pattern = Regex("@(" + tags.joinToString("|") { Regex.escape(it.label) } + ")(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
+    return pattern.replace(text) { match ->
+        val tag = tags.first { it.label.equals(match.groupValues[1], ignoreCase = true) }
+        if (MessageRefs.isMentionBoundary(text, match.range.first)) writeTag(ChatTag(tag.kind, tag.label, tag.id!!)) else match.value
+    }
+}
+private val tagKinds = linkedMapOf("agent" to "Agents", "tab" to "Open tabs", "thread" to "Threads", "skill" to "Skills", "mcp" to "Apps")
+
+/** At most five of each kind, those that start with what was typed first. */
+internal fun matchTags(all: List<TagChoice>, query: String): List<TagChoice> {
+    val typed = query.trim()
+    fun rank(choice: TagChoice) = when { choice.tag.name.startsWith(typed, true) -> 0; choice.tag.name.contains(typed, true) -> 1; typed.length > 2 && choice.detail.contains(typed, true) -> 2; else -> 3 }
+    return tagKinds.keys.flatMap { kind -> all.filter { it.tag.kind == kind && rank(it) < 3 }.sortedBy(::rank).take(5) }
+}
+
+@Composable
+private fun TagPanel(choices: List<TagChoice>, onPick: (TagChoice) -> Unit) {
+    val haptic = rememberHaptic()
+    LazyColumn(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(max = 260.dp)
+            .glass(RoundedCornerShape(24.dp), surface = Surface.Overlay, style = LocalOpenBot.current.chat).padding(vertical = 6.dp).testTag("tag.picker"),
+    ) {
+        choices.groupBy { it.tag.kind }.forEach { (kind, rows) ->
+            item(key = "head.$kind") { Text(tagKinds.getValue(kind), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            items(rows, key = { "$kind:${it.tag.id}" }) { choice ->
+                Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Tag ${choice.tag.name}") { haptic(Haptic.TAP); onPick(choice) }.padding(horizontal = 16.dp, vertical = 9.dp).testTag("tag.choice")) {
+                    Text(choice.tag.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (choice.detail.isNotBlank()) Text(choice.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
