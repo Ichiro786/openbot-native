@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import bot.openbot.nativeapp.ui.avatar.BotAvatar
 import bot.openbot.nativeapp.ui.common.SectionLabel
 import bot.openbot.nativeapp.ui.common.SettingRow
+import bot.openbot.nativeapp.ui.common.DragColumn
 import io.github.ichiro786.openbotnative.data.openbot.*
 import kotlinx.serialization.json.*
 
@@ -200,14 +201,10 @@ internal fun Panel.modelsPage(id: String, backup: Boolean) {
             switchAt?.let { at ->
                 if (automatic) PickRow("Move on", (listOf(0L, 5, 10, 20, 30, 50) + at).distinct().sorted().map { it to if (it == 0L) "At the limit" else "With $it% left" }, at) { switchAt = it }
             }
-            order.forEachIndexed { index, model ->
-                SettingRow("${index+1}. ${model.label()}",trailing = {
-                    Row {
-                        if (index > 0) TextButton(onClick = {
-                            order = order.toMutableList().apply { add(index-1,removeAt(index)) }
-                        }) { Text("Up") }
-                        TextButton(onClick = { order = order - model }) { Text("Remove") }
-                    }
+            if (order.size > 1) Hint("Hold a model and move it to change the order.")
+            DragColumn(order, { it.label() }, move = { from, to -> order = order.toMutableList().apply { add(to, removeAt(from)) } }) { model ->
+                SettingRow("${order.indexOf(model)+1}. ${model.label()}", icon = Icons.Rounded.DragHandle, trailing = {
+                    TextButton(onClick = { order = order - model }) { Text("Remove") }
                 })
             }
             action("Save backups",close=true) { backups(id,Backups(automatic,order,switchAt)) }

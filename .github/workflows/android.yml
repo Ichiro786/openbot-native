@@ -10,6 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The merge commit and its base, for the motion check.
+          fetch-depth: 2
+      # The pull request's changes must not remove motion. A deliberate change carries the motion-change label.
+      - name: Check that no motion was removed
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'motion-change')
+        run: python3 tools/motion-guard.py HEAD^1 HEAD
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
