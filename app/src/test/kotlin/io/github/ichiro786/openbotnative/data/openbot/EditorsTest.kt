@@ -140,9 +140,6 @@ class EditorsTest {
         api.renameFolder("f","Work")
         checkCall("/v1/library-folders/actions",body="""{"type":"rename","folderId":"f","name":"Work"}""")
         reply = """{"cards":[]}"""
-        assertTrue(api.dashboard().isEmpty())
-        checkCall("/v1/dashboard",body="{}")
-        assertTrue(runCatching { Editors.open(rpc,emptySet(),emptySet()).dashboard() }.exceptionOrNull() is RpcFailure.Unsupported)
     }
 
     @Test fun usageScope() = runBlocking {

@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 /** These pages are for every member, so they don't go through the administrator's editors. */
-internal val memberPages = mapOf("threads" to "Threads", "follow-ups" to "Follow-ups", "offers" to "Offers", "mail" to "Mail", "mail-thread" to "Mail", "mail-write" to "Write a mail", "mail-accounts" to "Mail accounts", "mail-account" to "Mail account", "mail-rules" to "Sorting by sender", "mail-library" to "Templates and signatures")
+internal val memberPages = mapOf("dashboard" to "Dashboard", "threads" to "Threads", "follow-ups" to "Follow-ups", "offers" to "Offers", "mail" to "Mail", "mail-thread" to "Mail", "mail-write" to "Write a mail", "mail-accounts" to "Mail accounts", "mail-account" to "Mail account", "mail-rules" to "Sorting by sender", "mail-library" to "Templates and signatures")
 
 /** One page that reads and changes a single record, for any member. */
 internal class Desk<T>(private val scope: CoroutineScope, private val haptic: (Int) -> Unit) {
@@ -60,6 +60,7 @@ internal fun <T> rememberDesk(key: Any?): Desk<T> {
 @Composable
 internal fun MemberPage(ws: Workspace, peer: IntegrationSession, page: String, id: String, child: String, revision: Long, back: () -> Unit, navigate: (String) -> Unit) {
     when (page) {
+        "dashboard" -> return DashboardScreen(ws, peer, id, revision, navigate)
         "mail" -> return MailBoxPage(ws, peer, revision, navigate)
         "mail-thread" -> return MailThreadPage(ws, peer, child, revision, back, navigate)
         "mail-write" -> return MailWritePage(ws, peer, id, child, back)

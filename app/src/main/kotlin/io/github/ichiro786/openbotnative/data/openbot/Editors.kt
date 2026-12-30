@@ -428,7 +428,6 @@ internal class Editors private constructor(
         }).obj().checked(key="serverId").apply { flag("published"); string("name") }
     }
 
-    suspend fun dashboard() = post("dashboard-v1","dashboard").obj().rows("cards")
     suspend fun deleteLocal(id: String) {
         authorize(ownerOnly = true)
         post("local-servers-v1", "admin/host/local-servers/delete", buildJsonObject { put("serverId", id) }, true)

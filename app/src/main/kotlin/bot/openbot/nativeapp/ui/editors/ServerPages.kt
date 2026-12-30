@@ -15,13 +15,6 @@ private fun JsonObject.number(key: String) = (get(key) as? JsonPrimitive)?.takeU
 internal fun Panel.serverPage(page: String, id: String) {
     when (page) {
         "usage" -> usagePage(id)
-        "dashboard" -> load({ dashboard() }) { cards ->
-            if (!api.has("dashboard-v1")) Text("Dashboard is not offered by this host.")
-            records(cards) { card ->
-                SettingRow(card.label("title", "name", "kind", "type") ?: "Card",
-                    card.label("subtitle", "description", "value", "text"))
-            }
-        }
         "library" -> libraryPage()
         "local-servers" -> load({ localServers() }) { snapshot ->
             Text("Local servers run on this selected online owner computer.",

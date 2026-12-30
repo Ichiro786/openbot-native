@@ -163,6 +163,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import bot.openbot.nativeapp.protocol.Attachment
 import bot.openbot.nativeapp.protocol.Message
+import io.github.ichiro786.openbotnative.data.openbot.isChartLanguage
+import io.github.ichiro786.openbotnative.data.openbot.parseChart
+import io.github.ichiro786.openbotnative.data.openbot.parseStats
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -312,7 +315,11 @@ fun MarkdownText(
                     onOpenRef = onOpenRef,
                 )
             }
-            is Block.Code -> CodeBlock(block.language, block.code)
+            is Block.Code -> {
+                val chart = remember(block) { if (isChartLanguage(block.language)) parseChart(block.code, block.language) else null }
+                val stats = remember(block) { if (block.language.equals("stats", true)) parseStats(block.code) else emptyList() }
+                if (chart != null) ChartCard(chart) else if (stats.isNotEmpty()) StatTiles(stats) else CodeBlock(block.language, block.code)
+            }
             is Block.Table -> TableBlock(block, color)
             Block.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
         } } }
@@ -482,7 +489,7 @@ internal fun CodeBlock(language: String, code: String, copyText: String = code) 
 }
 
 @Composable
-private fun TableBlock(table: Block.Table, color: Color) {
+internal fun TableBlock(table: Block.Table, color: Color) {
     Column(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(14.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))) {
         (listOf(table.header) + table.rows).forEachIndexed { index, row ->
             Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)) {
