@@ -53,6 +53,15 @@ enum class ConnectionStage(val label: String, val timeout: ConnectionError) {
 }
 
 /** The host closed a live browser view and said why. */
+/** What the host answered to one call: JSON, or a file with its kind. */
+internal class HostAnswer(val status: Int, val body: JsonElement, val mime: String?, val file: ByteArray?)
+
+internal interface ScreenStream {
+    suspend fun send(text: String)
+    suspend fun send(bytes: ByteArray)
+    suspend fun close()
+}
+
 internal class BrowserViewEnded(val reason: String) : IOException("Browser view ended")
 
 class ConnectionFailure(
@@ -295,6 +304,67 @@ class OpenBotConnection internal constructor(
         }
     }
 
+    /** One HTTP call whose answer can be a file or plain JSON, whichever the host sends. */
+    internal suspend fun exchange(method: String, path: String, body: JsonElement, transfer: Pair<String, String>?, named: Set<String>, limit: Int): HostAnswer = downloading.withLock {
+        withContext(dispatcher) {
+            val attempt = active?.takeIf { it.authenticated && !closed.get() } ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
+            val id = TeamAuth.randomNonce(16)
+            val receiver = TeamDownload(id, limit)
+            val reply = CompletableDeferred<JsonElement>()
+            attempt.pending[id] = reply
+            attempt.download = receiver
+            try {
+                attempt.send("request") {
+                    put("requestId", id)
+                    put("operation", "http.request")
+                    putJsonObject("payload") {
+                        put("method", method)
+                        put("client", "phone")
+                        put("path", path)
+                        put("body", body)
+                        transfer?.let { (file, mime) -> put("bodyTransferId", file); put("contentType", mime) }
+                        put("capabilities", JsonArray((capabilities + named).map(::JsonPrimitive)))
+                    }
+                }
+                withTimeoutOrNull(60_000) {
+                    val result = reply.await().jsonObject
+                    val status = (result["status"] as? JsonPrimitive)?.intOrNull ?: 502
+                    val file = result["file"] as? JsonObject
+                    if (file == null) HostAnswer(status, result["body"] ?: JsonNull, null, null)
+                    else HostAnswer(status, JsonNull, (file["mimeType"] as? JsonPrimitive)?.contentOrNull, receiver.complete.await())
+                } ?: throw ConnectionFailure(ConnectionError.TIMEOUT)
+            } finally {
+                attempt.pending.remove(id)
+                attempt.download = null
+                if (!receiver.complete.isCompleted) receiver.transfer?.let { runCatching { attempt.fileReply(it, null) } }
+            }
+        }
+    }
+
+    /** The stream that sets up a view of the server's screen. Picture and sound go straight between the page and the host. */
+    internal suspend fun openScreenStream(path: String, text: (String) -> Unit, binary: (ByteArray) -> Unit, end: (String?) -> Unit): ScreenStream {
+        val stream = TeamAuth.randomNonce(16)
+        val opened = CompletableDeferred<Unit>()
+        val attempt = withContext(dispatcher) {
+            val current = active?.takeIf { it.authenticated && !closed.get() } ?: throw ConnectionFailure(ConnectionError.NOT_AUTHENTICATED)
+            current.browserStreams[stream] = BrowserStream(opened, Mailbox(Mailbox.CONFLATED), text, binary, end)
+            current.desktop(stream, "open", "path", path)
+            current
+        }
+        suspend fun close() = withContext(NonCancellable + dispatcher) {
+            attempt.browserStreams.remove(stream)
+            if (active === attempt && !closed.get()) runCatching { attempt.desktop(stream, "close") }
+        }
+        try {
+            if (withTimeoutOrNull(8_000) { opened.await(); true } != true) throw ConnectionFailure(ConnectionError.TIMEOUT)
+        } catch (e: Exception) { close(); throw e }
+        return object : ScreenStream {
+            override suspend fun send(text: String) = withContext(dispatcher) { if (active === attempt && !closed.get()) attempt.desktop(stream, "text", "data", text) }
+            override suspend fun send(bytes: ByteArray) = withContext(dispatcher) { if (active === attempt && !closed.get()) attempt.desktopBytes(screenFrame(stream, bytes)) }
+            override suspend fun close() = close()
+        }
+    }
+
     private val uploading = Mutex()
 
     internal suspend fun upload(name: String, mime: String, bytes: ByteArray, progress: (Float) -> Unit): String =
@@ -363,11 +433,13 @@ class OpenBotConnection internal constructor(
         }
     }
 
-    private class BrowserStream(val opened: CompletableDeferred<Unit>, val frames: Mailbox<BrowserFrame>, val note: (String) -> Unit) {
+    private class BrowserStream(val opened: CompletableDeferred<Unit>, val frames: Mailbox<BrowserFrame>, val note: (String) -> Unit,
+        val raw: ((ByteArray) -> Unit)? = null, val end: (String?) -> Unit = {}) {
         fun close(reason: String? = null) {
             val error = if (reason.isNullOrBlank()) ConnectionFailure(ConnectionError.CLOSED) else BrowserViewEnded(reason)
             opened.completeExceptionally(error)
             frames.close(error)
+            end(reason)
         }
     }
 
@@ -527,9 +599,16 @@ class OpenBotConnection internal constructor(
                 field?.let { put(it, value) }
             }.toString())
 
+        fun desktopBytes(bytes: ByteArray) {
+            // A frame of this size goes whole over either link. The setup messages are far smaller.
+            if (relayed) checkNotNull(relay).sendBinary(Channel.DESKTOP, bytes) else peer!!.sendBinary(Channel.DESKTOP, bytes)
+        }
+
         private fun browserBinary(bytes: ByteArray) {
             browserStreams.forEach { (key, stream) ->
-                if (stream.opened.isCompleted) browserFrame(bytes, key)?.let { stream.frames.trySend(it) }
+                val raw = stream.raw
+                if (raw != null) screenBytes(bytes, key)?.let(raw)
+                else if (stream.opened.isCompleted) browserFrame(bytes, key)?.let { stream.frames.trySend(it) }
             }
         }
 

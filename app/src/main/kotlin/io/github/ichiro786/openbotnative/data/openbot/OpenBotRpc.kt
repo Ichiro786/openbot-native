@@ -86,6 +86,14 @@ class OpenBotRpc internal constructor(private val connection: OpenBotConnection?
         return http(Route("POST", path), JsonNull, named, wait, peer.upload(name, mime, bytes) {} to mime)
     }
 
+    internal suspend fun exchange(method: String, path: String, body: JsonElement, upload: Pair<String, ByteArray>?): bot.openbot.nativeapp.data.openbot.HostAnswer {
+        val peer = connection ?: throw RpcFailure.Unsupported()
+        return peer.exchange(method, path, body, upload?.let { (mime, bytes) -> peer.upload("viewer-request", mime, bytes) {} to mime }, capabilities, 64 * 1024 * 1024)
+    }
+
+    internal suspend fun screenStream(path: String, text: (String) -> Unit, binary: (ByteArray) -> Unit, end: (String?) -> Unit) =
+        connection?.openScreenStream(path, text, binary, end) ?: throw RpcFailure.Unsupported()
+
     internal suspend fun avatarTransfer(bytes: ByteArray): String {
         require(bytes.size in 1..524288)
         val peer = connection ?: throw RpcFailure.Unsupported()

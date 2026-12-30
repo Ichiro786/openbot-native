@@ -149,7 +149,8 @@ class Rc20BrowserTest {
 
     @Test fun profilesAndProxiesAreRead() = runBlocking {
         val api = Editors.open(OpenBotRpc { _, payload, _ ->
-            val body = if (payload.jsonObject.text("path") == "/v1/admin/browser-profiles") """{"profiles":[{"id":"1","name":"Work","hue":30,"agentIds":["a"],"tabCount":2}],"sharedAgentIds":["b"]}"""
+            val path = payload.jsonObject.text("path")
+            val body = if (path == "/v1/me") """{"role":"owner","disabled":false}""" else if (path == "/v1/admin/browser-profiles") """{"profiles":[{"id":"1","name":"Work","hue":30,"agentIds":["a"],"tabCount":2}],"sharedAgentIds":["b"]}"""
                 else """{"proxies":[{"id":"2","scheme":"socks5","host":"p.example","port":1080,"username":"a b!","hasPassword":true,"profileIds":["1"],"failure":"signIn"}],"computers":[{"id":"3","memberId":"m","name":"Ada","online":false,"mine":false,"profileIds":[],"failure":null}]}"""
             Json.parseToJsonElement("""{"status":200,"body":$body}""")
         }, emptySet(), emptySet())

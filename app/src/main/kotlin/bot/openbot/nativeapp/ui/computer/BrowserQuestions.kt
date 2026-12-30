@@ -124,7 +124,7 @@ private fun PageFiles(ask: BrowserNote.Files, ws: Workspace, tab: BrowserTab, se
                     try {
                         withContext(Dispatchers.IO) { checkNotNull(resolver.openInputStream(uri)).use { from -> copy.outputStream().use { from.copyTo(it) } } }
                         if (copy.length() !in 1..100L * 1024 * 1024) throw BrowserFailure("$name is empty or larger than 100 MB.")
-                        sent += ws.uploadAttachment(name, mime, copy) {}.id
+                        sent += ws.uploadAttachment(name, mime, copy) {}.path
                     } finally { copy.delete() }
                 }
                 // The page may have closed its question while the files were on their way.

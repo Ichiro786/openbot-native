@@ -106,6 +106,10 @@ internal class IntegrationSession(
         rpc.browserView(tab, browserViewOptions(viewport, absent, offered), ready, { text -> browserNote(text)?.let(note) }, frame)
     }
 
+    /** The page that shows the server's screen, and what it loads. Only paths of its own session go through. */
+    internal suspend fun screenCall(method: String, path: String, body: JsonElement, upload: Pair<String, ByteArray>?) = run { checkActive(); rpc.exchange(method, path, body, upload) }
+    internal suspend fun screenStream(path: String, text: (String) -> Unit, binary: (ByteArray) -> Unit, end: (String?) -> Unit) = run { checkActive(); rpc.screenStream(path, text, binary, end) }
+
     internal val cached: IntegrationSession?
         get() = if (offline) this else screens?.let { IntegrationSession(rpc, offered, absent, apiUrl, screens = it, offline = true) }
 

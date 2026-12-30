@@ -48,6 +48,7 @@ private val directory = listOf(
 internal fun Panel.serverAdminPage(page: String) {
     when (page) {
         "server" -> {
+            if (api.has("remote-desktop")) SettingRow("Screen", "See and control the server’s computer", Icons.Rounded.DesktopWindows, onClick = { navigate(bot.openbot.nativeapp.ui.Routes.desktopViewer()) })
             for ((title, rows) in directory) {
                 val shown = rows.filter { row -> row.needs.isEmpty() || row.needs.any(api::has) }
                 if (shown.isNotEmpty()) SectionLabel(title)
