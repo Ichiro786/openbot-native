@@ -143,7 +143,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
             "github-repositories" -> "GitHub repositories"
             "transfer-server" -> "Copy or import"
             "import-hermes" -> "Import from Hermes"
-            in memberPages -> memberPages.getValue(page)
+            in memberPages -> if (page == "mail-thread") id.ifBlank { "No subject" } else memberPages.getValue(page)
             in accountPages -> accountPages.getValue(page)
             else -> page.replace('-', ' ').replaceFirstChar { it.uppercase() }
         }
@@ -159,7 +159,7 @@ internal fun EditorScreen(workspace: Workspace?, page: String, id: String, child
                 FilledTonalButton(onClick = { original.retry() }) { Text("Reconnect now") }
             })
         } else if (page in memberPages && peer != null) {
-            MemberPage(original, peer, page, updates ?: 0L, navigate)
+            MemberPage(original, peer, page, id, child, updates ?: 0L, back, navigate)
         } else if (page == "agent-skills" && peer != null) {
             val model = bot.openbot.nativeapp.ui.LocalModel.current
             val state by original.state.collectAsStateWithLifecycle()

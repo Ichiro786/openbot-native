@@ -95,6 +95,8 @@ internal fun mediaFile(context: Context, id: String, name: String?): File {
     return File(File(File(context.cacheDir, "shared/media"), id.replace(Regex("[^A-Za-z0-9_-]"), "_")), clean)
 }
 
+internal fun openFile(context: Context, file: File, mime: String, share: Boolean) = open(context, file, mime, share)
+
 private fun open(context: Context, file: File, mime: String, share: Boolean): Boolean {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val type = mime.ifBlank { "application/octet-stream" }

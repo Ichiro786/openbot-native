@@ -204,7 +204,7 @@ internal class IntegrationHub {
             "status", "bots-changed", "agents-changed", "channels-changed", "message-pins-changed", "dashboard-changed",
             "channel-memories-changed", "provider-accounts-changed", "skills-changed", "library-folders-changed",
             "agent-access-changed", "workflows-changed", "routines-changed", "channel-routines-changed",
-            "workflow-folders-changed", "usage-changed", "usage-credits-changed" -> invalidate()
+            "workflow-folders-changed", "email-changed", "email-templates-changed", "email-sync-changed", "follow-ups-changed", "proactive-assistance-changed", "usage-changed", "usage-credits-changed" -> invalidate()
         }
     }
 

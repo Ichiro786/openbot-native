@@ -188,3 +188,5 @@ internal fun mailReply(account: MailAccount, thread: List<MailMessage>, all: Boo
 }
 internal fun mailForward(account: MailAccount, message: MailMessage) = MailDraft(account.id, account.address, emptyList(), emptyList(), emptyList(), if (message.subject.startsWith("fwd: ", true)) message.subject else "Fwd: ${message.subject}".take(1000),
     "\n\n---------- Forwarded message ----------\nFrom: ${message.from.shown} <${message.from.address}>\nDate: ${java.util.Date(message.at)}\nSubject: ${message.subject}\nTo: ${message.to.joinToString { it.address }}\n\n${message.text}", null)
+internal suspend fun IntegrationSession.setMailRule(rule: MailRule, folder: String?) =
+    changeMail(if (rule.domain) "domain-rule-set" else "rule-set", rule.account) { put(if (rule.domain) "domain" else "address", rule.from.lowercase()); put("folderPath", folder) }

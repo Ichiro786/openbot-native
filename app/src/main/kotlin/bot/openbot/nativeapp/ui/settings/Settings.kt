@@ -99,6 +99,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Delete
@@ -291,6 +292,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
             if (workspace?.isOpenBot == true) add(Entry("Account & places", "Server settings", "Members, roles, updates, storage and defaults", Icons.Rounded.Dns, Routes.editors("server"), "invite people audit restart backup export import limit mcp github google logo"))
             if (workspace?.isOpenBot == true) {
                 add(Entry("Bots & AI", "Threads", "All separate conversations on this server", Icons.Rounded.Forum, Routes.editors("threads"), "tasks work running"))
+                add(Entry("Bots & AI", "Mail", "The mailboxes of this server", Icons.Rounded.Mail, Routes.editors("mail"), "email inbox send"))
                 add(Entry("Bots & AI", "Follow-ups", "What still waits in your chats", Icons.Rounded.TaskAlt, Routes.editors("follow-ups"), "remind waiting promise"))
                 add(Entry("Bots & AI", "Offers", "Let an agent offer its help", Icons.Rounded.AutoAwesome, Routes.editors("offers"), "proactive suggestions"))
             }

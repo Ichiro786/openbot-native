@@ -295,7 +295,7 @@ fun SearchScreen(
 }
 
 
-private val searchPages = listOf("Settings" to Routes.SETTINGS, "Server settings" to Routes.editors("server"), "Members" to Routes.editors("members"), "Usage" to Routes.editors("usage"), "Calendar" to Routes.editors("calendar"), "Dashboard" to Routes.editors("dashboard"),
+private val searchPages = listOf("Settings" to Routes.SETTINGS, "Server settings" to Routes.editors("server"), "Members" to Routes.editors("members"), "Usage" to Routes.editors("usage"), "Calendar" to Routes.editors("calendar"), "Dashboard" to Routes.editors("dashboard"), "Mail" to Routes.editors("mail"), "Follow-ups" to Routes.editors("follow-ups"), "Offers" to Routes.editors("offers"),
     "Threads" to Routes.editors("threads"), "Deleted channels" to Routes.editors("deleted-chats"), "Library" to Routes.editors("library"), "Workflows" to Routes.editors("workflows"), "Vault" to Routes.VAULT, "Account" to Routes.ACCOUNT, "Account sessions" to Routes.PHONES,
     "Marketplace" to Routes.TEMPLATES, "Notifications" to Routes.editors("notifications"), "Appearance" to Routes.APPEARANCE, "Tables" to Routes.editors("tables"), "Storage" to Routes.editors("storage"))
 
